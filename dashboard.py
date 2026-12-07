@@ -46,9 +46,9 @@ def main() -> None:
     """Wire the sidebar + five tabs together."""
     st.title("Workforce Intelligence")
     st.caption(
-        "Predicting employee attrition with flight-risk tiers, survival "
-        "curves, fairness auditing, and retention-programme ROI — IBM HR "
-        "Analytics dataset."
+        "Who is likely to leave, why, and when — and what it is worth "
+        "doing about it. Built on IBM's public HR dataset of 1,470 "
+        "example employees."
     )
     # Demonstration intro — frames this replication for visitors without
     # claiming the original research or model development as new work.
@@ -56,19 +56,49 @@ def main() -> None:
         "**A demonstration of AI in HR — presented by Melissa Weiss, "
         "Principal HR Consultant.**\n\n"
         "This live dashboard shows, in practical terms, what modern people "
-        "analytics can do: predict employee attrition risk, explain that "
-        "risk for an individual employee (SHAP), show *when* attrition is "
-        "likely (survival analysis), and audit the model for fairness "
-        "across protected groups — before any intervention is made.\n\n"
-        "Explore the tabs below: **Overview** for workforce patterns, "
-        "**Risk Explorer** for explainable per-employee risk, "
-        "**Survival Curves** for tenure timing, **Fairness Audit** for "
-        "responsible-AI checks, and **ROI Calculator** for the cost of "
-        "intervention.\n\n"
+        "analytics can do: predict who is likely to leave, explain that "
+        "risk for an individual employee in plain reasons (the explainer "
+        "is called SHAP), show *when* someone is likely to leave, and "
+        "check the model treats every group fairly — before any action "
+        "is taken.\n\n"
+        "Explore the tabs below: **Overview** for the big picture, "
+        "**Risk Explorer** for one employee at a time and the reasons "
+        "behind their risk, **Survival Curves** for *when* people leave, "
+        "**Fairness Audit** for the check that the model is fair, and "
+        "**ROI Calculator** for what it costs to act — and what it saves.\n\n"
         "*Demonstration / replication of the open-source (MIT-licensed) "
         "Workforce Intelligence project, run on the public IBM HR Analytics "
         "dataset. No real employees are identified, and no performance "
         "metrics beyond those shown in the app are claimed.*"
+    )
+
+    # "Start here" guide — visible by default, directly under the intro,
+    # so a first-time visitor knows what to click, in what order.
+    st.info(
+        "**Start here — how to use this dashboard**\n\n"
+        "Work through the five tabs at the top, in order:\n\n"
+        "1. **Overview** — read the headline findings box first, then the "
+        "four numbers at the top. Scroll down to see which departments "
+        "and jobs lose the most people, and what drives people to leave "
+        "overall.\n\n"
+        "2. **Risk Explorer** — look at one employee at a time. First use "
+        "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
+        "or Low), *Department* (you can pick one or more — the "
+        "departments in this data are Human Resources, Research & "
+        "Development, and Sales), *Overtime*, *Years at company*, and "
+        "the sort order. Then pick a person from the **Select an "
+        "employee** list in the main area to see why they are at risk "
+        "and what to do about it.\n\n"
+        "3. **Survival Curves** — use the **Split people by** list to "
+        "compare groups (for example, people who work overtime vs. "
+        "people who don't) and see *when* each group tends to leave.\n\n"
+        "4. **Fairness Audit** — nothing to click here. Just read the "
+        "tables: they check that the model does not treat any group "
+        "unfairly.\n\n"
+        "5. **ROI Calculator** — pick the risk groups to act on, then "
+        "move the sliders: how well the help works, what it costs per "
+        "person, and what it costs to replace someone who leaves. The "
+        "money result updates as you move them."
     )
 
     # The sidebar is global across tabs, so it's rendered once here.
