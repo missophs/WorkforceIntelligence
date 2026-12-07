@@ -21,12 +21,16 @@ What the dashboard demonstrates:
 > Demonstration / replication note: This app — hosted on Streamlit
 > Community Cloud from this GitHub repository — replicates the
 > open-source, MIT-licensed Workforce Intelligence project
-> (https://github.com/BigDataProject8/WorkforceIntelligence) and runs on
-> the public IBM HR Analytics Employee Attrition dataset (1,470 records;
-> no real individuals are identified). It is presented as a demonstration
-> of applied AI in HR — not as original research, and no metrics beyond
-> those displayed in the app itself are claimed. The original MIT
-> LICENSE is retained in this repository.
+> (https://github.com/BigDataProject8/WorkforceIntelligence). The company
+> in this version — Meridian Group, 2,500 employees across 20
+> departments — is fictional: every employee is made up for this
+> demonstration, generated to behave like a real workforce, and the
+> models were trained on that made-up data (the original version ran on
+> the public IBM HR Analytics dataset). No real individuals are
+> involved. It is presented as a demonstration of applied AI in HR —
+> not as original research, and no metrics beyond those displayed in
+> the app itself are claimed. The original MIT LICENSE is retained in
+> this repository.
 
 ---
 

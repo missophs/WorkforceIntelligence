@@ -64,9 +64,12 @@ def _render_intro() -> None:
         "**Fairness Audit** for the check that the model is fair, and "
         "**ROI Calculator** for what it costs to act — and what it saves.\n\n"
         "*Demonstration / replication of the open-source (MIT-licensed) "
-        "Workforce Intelligence project, run on the public IBM HR Analytics "
-        "dataset. No real employees are identified, and no performance "
-        "metrics beyond those shown in the app are claimed.*"
+        "Workforce Intelligence project. The company in this demo — "
+        "Meridian Group, with 2,500 employees across 20 departments — is "
+        "fictional: every employee is made up for this demonstration, "
+        "generated to behave like a real workforce, and the models were "
+        "trained on that made-up data. No real people are involved, and "
+        "no performance metrics beyond those shown in the app are claimed.*"
     )
 
 
@@ -86,9 +89,11 @@ def _render_start_here() -> None:
         "overall.\n\n"
         "2. **Risk Explorer** — look at one employee at a time. First use "
         "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
-        "or Low), *Department* (you can pick one or more — the "
-        "departments in this data are Human Resources, Research & "
-        "Development, and Sales), *Gender (women / men)*, *Age group*, "
+        "or Low), *Department* (you can pick one or more — this "
+        "fictional company has 20 departments, from Engineering and "
+        "Sales & Business Development to Legal & Compliance and "
+        "Health, Safety & Environment), *Gender (women / men)*, "
+        "*Age group*, "
         "*Overtime*, *Years at company*, and "
         "the sort order. Then pick a person from the **Select an "
         "employee** list in the main area to see why they are at risk "
@@ -117,8 +122,9 @@ def main() -> None:
     st.title("Workforce Intelligence")
     st.caption(
         "Who is likely to leave, why, and when — and what it is worth "
-        "doing about it. Built on IBM's public HR dataset of 1,470 "
-        "example employees."
+        "doing about it. Built on a fictional example company — "
+        "Meridian Group, 2,500 made-up employees in 20 departments. "
+        "No real people."
     )
 
     # The sidebar is global across tabs, so it's rendered once here.
