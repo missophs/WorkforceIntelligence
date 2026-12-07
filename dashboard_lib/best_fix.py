@@ -80,16 +80,30 @@ def _apply_lever(raw: pd.DataFrame, lever: str,
                  emp_row: pd.Series) -> pd.DataFrame:
     """Return a copy of the raw record with one field changed."""
     changed = raw.copy()
+    # Work on a float copy of every numeric column. The raw record
+    # keeps whole-number fields (pay, years, ratings) as integers, and
+    # pandas 3 refuses outright to write a float into an integer
+    # column (older pandas only warned) — the pay lever's band
+    # midpoint is a float such as 3672.0000000000005. Casting first
+    # makes every lever assignment legal on any pandas version, and
+    # the feature engineering downstream casts to float anyway, so
+    # the engineered features are unchanged.
+    for col in changed.columns:
+        if pd.api.types.is_numeric_dtype(changed[col]):
+            changed[col] = changed[col].astype(float)
+    row = changed.index[0]
     if lever == "pay":
-        changed.loc[changed.index[0], "MonthlyIncome"] = float(
-            emp_row["BandMidpoint"])
+        # Pay is whole dollars: round the band midpoint to the
+        # nearest dollar (3672.0000000000005 -> 3672).
+        changed.loc[row, "MonthlyIncome"] = float(
+            round(float(emp_row["BandMidpoint"])))
     elif lever == "benefits":
-        changed.loc[changed.index[0], "BenefitsSatisfaction"] = int(
-            emp_row["BenefitsSatisfaction"]) + 1
+        changed.loc[row, "BenefitsSatisfaction"] = float(
+            int(emp_row["BenefitsSatisfaction"]) + 1)
     elif lever == "overtime":
-        changed.loc[changed.index[0], "OverTime"] = "No"
+        changed.loc[row, "OverTime"] = "No"
     elif lever == "promotion":
-        changed.loc[changed.index[0], "YearsSinceLastPromotion"] = 0
+        changed.loc[row, "YearsSinceLastPromotion"] = 0.0
     return changed
 
 
