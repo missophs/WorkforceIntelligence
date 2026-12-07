@@ -91,7 +91,7 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
     Returns a dict of every filter's current value. Kept in the sidebar (not
     the main area) to leave the centre column for the employee detail view.
 
-    Additional filters beyond the basic tier selector keep the 1,470-row
+    Additional filters beyond the basic tier selector keep the 2,500-row
     employee dropdown navigable:
       - Department (derived from one-hot columns)
       - Gender (from the GenderLabel column: Female / Male)

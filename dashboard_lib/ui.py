@@ -177,8 +177,10 @@ def render_sidebar() -> None:
             "whether acting is worth the money."
         )
         st.markdown(
-            "**Data:** 1,470 employees from the public IBM HR Analytics "
-            "Employee Attrition dataset. No real individuals are identified."
+            "**Data:** 2,500 employees of Meridian Group, a fictional "
+            "example company invented for this demo — every employee is "
+            "made up, generated to behave like a real workforce across "
+            "20 departments. No real individuals are involved."
         )
         with st.expander("Glossary — plain English"):
             st.markdown(_GLOSSARY)
