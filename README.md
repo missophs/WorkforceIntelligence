@@ -15,6 +15,12 @@ What the dashboard demonstrates:
   likely, with log-rank significance testing (Survival Curves)
 - **Fairness audit** — parity, calibration, and C-index gaps across
   protected groups (Fairness Audit)
+- **Pay & equity** — where pay sits against the pay bands: compa-ratio
+  and the share of people paid below / within / above their band, by
+  department and by gender (Pay & Equity). The Overview also reports
+  how many leavers left early, in their first year or two
+- **Hiring funnel** — candidates by source through the hiring stages,
+  with yield, time-to-fill, and time-to-hire (Hiring Funnel)
 - **ROI modelling** — the estimated return on targeted retention
   interventions (ROI Calculator)
 
@@ -39,6 +45,16 @@ What the dashboard demonstrates:
 > (https://github.com/AmirhosseinHonardoust/Exit-Narrative-Generator,
 > MIT licence). The implementation here is original to this codebase
 > and runs on Meridian Group's own data and models.
+
+> The **Pay & Equity** page, the **Hiring Funnel** page, and the
+> Overview's **leaving-early** figures use standard HR measures —
+> compa-ratio and band position, early turnover, funnel yield,
+> time-to-fill, and time-to-hire — whose use here was inspired by the
+> open-source hr-people-analytics-pipeline by gastonjrodriguez
+> (https://github.com/gastonjrodriguez/hr-people-analytics-pipeline).
+> That project carries no licence file, so only the measures and
+> ideas were borrowed — no code. The implementation here is original
+> to this codebase and runs on Meridian Group's own fictional data.
 
 ---
 
@@ -70,11 +86,14 @@ The Streamlit app (`dashboard.py`) reads pickled models and preprocessed data fr
    streamlit run dashboard.py
    ```
 
-   The app opens at <http://localhost:8501> with four tabs:
+   The app opens at <http://localhost:8501> with seven tabs:
 
-   - **Overview** — headline attrition stats, department/role breakdowns, and LASSO Logistic Regression test metrics.
+   - **Overview** — headline attrition stats, department/role breakdowns, leaving-early figures, and LASSO Logistic Regression test metrics.
    - **Risk Explorer** — per-employee Cox survival forecast + SHAP explanation.
    - **Survival Curves** — Kaplan-Meier comparisons with log-rank significance.
    - **Fairness Audit** — parity, calibration, and C-index gaps across protected groups.
+   - **Pay & Equity** — compa-ratio and band position by department and gender.
+   - **Hiring Funnel** — candidates by source and stage, with yield, time-to-fill, and time-to-hire.
+   - **ROI Calculator** — estimated return on targeted retention interventions.
 
 Re-run the notebook's export cell any time the models change — the dashboard will pick up the new artifacts on the next reload (`R` in the Streamlit UI).

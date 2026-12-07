@@ -18,6 +18,8 @@ small and easy to navigate:
         risk_explorer.py   — "Risk Explorer" tab
         survival.py        — "Survival Curves" tab
         fairness.py        — "Fairness Audit" tab
+        pay_equity.py      — "Pay & Equity" tab
+        hiring.py          — "Hiring Funnel" tab
         roi.py             — "ROI Calculator" tab
 
 This entry point only wires things together — no business logic lives here.
@@ -28,7 +30,9 @@ import streamlit as st
 
 from dashboard_lib.artifacts import load_frames, load_models
 from dashboard_lib.fairness import render_fairness_audit
+from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
+from dashboard_lib.pay_equity import render_pay_equity
 from dashboard_lib.risk_explorer import render_risk_explorer
 from dashboard_lib.roi import render_roi_calculator
 from dashboard_lib.survival import render_survival_curves
@@ -59,11 +63,14 @@ def _render_intro() -> None:
         "is called SHAP), show *when* someone is likely to leave, and "
         "check the model treats every group fairly — before any action "
         "is taken.\n\n"
-        "Explore the five tabs at the top of this page: **Overview** "
+        "Explore the seven tabs at the top of this page: **Overview** "
         "for the big picture, "
         "**Risk Explorer** for one employee at a time and the reasons "
         "behind their risk, **Survival Curves** for *when* people leave, "
-        "**Fairness Audit** for the check that the model is fair, and "
+        "**Fairness Audit** for the check that the model is fair, "
+        "**Pay & Equity** for where pay sits against the pay bands, "
+        "**Hiring Funnel** for how hiring works — who applies, who is "
+        "hired, and how long it takes — and "
         "**ROI Calculator** for what it costs to act — and what it saves.\n\n"
         "*Demonstration / replication of the open-source (MIT-licensed) "
         "Workforce Intelligence project. The company in this demo — "
@@ -83,12 +90,12 @@ def _render_start_here() -> None:
     """
     st.info(
         "**Start here — how to use this dashboard**\n\n"
-        "Use the five tabs at the top of this page, in order. You are "
+        "Use the seven tabs at the top of this page, in order. You are "
         "on **Overview** now:\n\n"
         "1. **Overview** — read the headline findings box first, then the "
         "four numbers at the top. Scroll down to see which departments "
-        "and jobs lose the most people, and what drives people to leave "
-        "overall.\n\n"
+        "and jobs lose the most people, how many leavers went early, "
+        "and what drives people to leave overall.\n\n"
         "2. **Risk Explorer** — look at one employee at a time. First use "
         "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
         "or Low), *Department* (you can pick one or more — this "
@@ -106,7 +113,13 @@ def _render_start_here() -> None:
         "4. **Fairness Audit** — nothing to click here. Just read the "
         "tables: they check that the model does not treat any group "
         "unfairly.\n\n"
-        "5. **ROI Calculator** — pick the risk groups to act on, then "
+        "5. **Pay & Equity** — also just reading: where pay sits "
+        "against the pay bands (the compa-ratio), by department and "
+        "for women and men.\n\n"
+        "6. **Hiring Funnel** — how hiring works: follow candidates "
+        "from applying to being hired, see which sources send the "
+        "people who get hired, and how long filling a job takes.\n\n"
+        "7. **ROI Calculator** — pick the risk groups to act on, then "
         "move the sliders: how well the help works, what it costs per "
         "person, and what it costs to replace someone who leaves. The "
         "money result updates as you move them."
@@ -114,7 +127,7 @@ def _render_start_here() -> None:
 
 
 def main() -> None:
-    """Wire the title, sidebar + five tabs together.
+    """Wire the title, sidebar + seven tabs together.
 
     The tab bar comes straight after the title and caption, at the very
     top of the page, so visitors can see where to click without
@@ -136,12 +149,22 @@ def main() -> None:
     frames = load_frames()
     models = load_models()
 
-    overview_tab, risk_tab, survival_tab, fairness_tab, roi_tab = st.tabs(
+    (
+        overview_tab,
+        risk_tab,
+        survival_tab,
+        fairness_tab,
+        pay_tab,
+        hiring_tab,
+        roi_tab,
+    ) = st.tabs(
         [
             "Overview",
             "Risk Explorer",
             "Survival Curves",
             "Fairness Audit",
+            "Pay & Equity",
+            "Hiring Funnel",
             "ROI Calculator",
         ]
     )
@@ -155,6 +178,10 @@ def main() -> None:
         render_survival_curves(frames)
     with fairness_tab:
         render_fairness_audit(frames)
+    with pay_tab:
+        render_pay_equity(frames)
+    with hiring_tab:
+        render_hiring_funnel(frames)
     with roi_tab:
         render_roi_calculator(frames)
 
