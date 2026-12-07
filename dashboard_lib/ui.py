@@ -162,13 +162,13 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
 
     Returns ``(updatemenus, sliders)`` layout fragments with one slider
     step per frame. ``updatemenus`` is always empty: since v8 the
-    charts play themselves (see :func:`autoplay_chart`), so there are
-    no Play/Pause buttons — the slider remains for dragging to a
-    single frame by hand. The two-tuple return is kept so the three
-    chart builders' call sites don't change shape.
+    charts play themselves (see :func:`animated_chart_component`), so
+    there are no Play/Pause buttons — the slider remains for dragging
+    to a single frame by hand. The two-tuple return is kept so the
+    three chart builders' call sites don't change shape.
 
     The slider starts on the *last* frame, so the chart first appears
-    complete (and prints sensibly); the autoplay then rewinds it and
+    complete (and prints sensibly); the component then rewinds it and
     plays the build-up. Shared by the Board View trend, the Overview
     department chart, and the Survival Curves tab so the slider
     behaves identically everywhere.
@@ -208,123 +208,148 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
 # v8 showpiece helpers: self-playing charts and rolling headline numbers
 # ---------------------------------------------------------------------------
 
-_AUTOPLAY_PAUSE_MS = 2500
+# How long an animated chart rests on its final frame before looping.
+_ANIMATED_PAUSE_MS = 2500
 
 
-def _autoplay_html(frame_names, frame_ms: int, transition_ms: int,
-                   pause_ms: int = _AUTOPLAY_PAUSE_MS) -> str:
-    """The invisible component that auto-plays the chart just above it.
+def _animated_chart_html(fig, div_id: str, frame_ms: int,
+                         transition_ms: int,
+                         pause_ms: int = _ANIMATED_PAUSE_MS) -> str:
+    """One self-contained component: the chart + its driver script.
 
-    Kept separate from :func:`autoplay_chart` so the generated script
-    can be unit-checked (syntax + key behaviours) without a browser.
+    Kept separate from :func:`animated_chart_component` so the
+    generated HTML can be unit-checked (structure + script syntax)
+    without a browser.
 
-    How it finds its chart: the script runs in a component iframe
-    inside the app page. It locates its *own* iframe in the parent
-    document (the one whose ``contentWindow`` is this window), then
-    walks the document in order and takes the last Plotly graph div
-    seen before that iframe — which is the chart rendered immediately
-    above the component. Everything is wrapped so that any failure
-    (no Plotly yet, no frames, reduced-motion preference) simply
-    leaves the chart sitting static on its final frame, which is how
-    every animated figure is built to open.
+    Why one document: v8 rendered the chart with ``st.plotly_chart``
+    and a *separate* zero-height component whose script reached into
+    the parent document to drive the chart above it. On Streamlit
+    Cloud that cross-frame reach silently did nothing. Here the
+    chart markup (``fig.to_html`` with Plotly's own autoplay off —
+    this script owns playback) and the loop script live in the SAME
+    html, so the script talks to its own window's Plotly and its own
+    graph div.
+
+    The figure opens on its final frame (that is how every animated
+    figure is built — complete data, final-frame label, slider on
+    the last step). The script waits for Plotly and the registered
+    frames, hides the "Chart is loading" fallback text, then loops:
+    animate through every frame, rest on the final frame for
+    ``pause_ms``, repeat. Visitors who prefer reduced motion just
+    keep the complete final frame. Any failure leaves the chart
+    sitting complete and static, with its slider still working.
     """
-    names_js = _json.dumps([str(n) for n in frame_names])
-    return f"""<script>
+    names_js = _json.dumps([str(f.name) for f in fig.frames])
+    chart_html = fig.to_html(
+        include_plotlyjs="cdn", full_html=False, auto_play=False,
+        div_id=div_id,
+        config={"responsive": True, "displayModeBar": False},
+    )
+    return f"""<style>body {{ margin: 0; }}</style>
+<div style="position:relative">
+  <div id="{div_id}-loading" style="position:absolute; top:10px; left:2px;
+       font-family:'Source Sans Pro',sans-serif; font-size:0.9rem;
+       color:rgba(49,51,63,0.6)">Chart is loading…</div>
+  {chart_html}
+</div>
+<script>
 (function () {{
   "use strict";
-  try {{
+  var DIV_ID = {_json.dumps(div_id)};
+  var FRAME_MS = {int(frame_ms)};
+  var TRANS_MS = {int(transition_ms)};
+  var PAUSE_MS = {int(pause_ms)};
+  var EMBEDDED_NAMES = {names_js};
+
+  function frameNames(gd) {{
+    var td = gd && gd._transitionData;
+    var frames = (td && td._frames) || [];
+    var names = [];
+    for (var i = 0; i < frames.length; i++) {{
+      if (frames[i] && frames[i].name != null) {{
+        names.push(String(frames[i].name));
+      }}
+    }}
+    return names.length ? names : EMBEDDED_NAMES;
+  }}
+
+  var tries = 0;
+  function start() {{
+    var gd = document.getElementById(DIV_ID);
+    if (!gd || !window.Plotly) {{
+      if (++tries < 100) setTimeout(start, 200);  // Plotly still loading
+      return;
+    }}
+    var loading = document.getElementById(DIV_ID + "-loading");
+    if (loading) loading.style.display = "none";
     if (window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches) {{
       return;  // the visitor asked for less motion: leave the final frame
     }}
-    var FRAME_MS = {int(frame_ms)};
-    var TRANS_MS = {int(transition_ms)};
-    var PAUSE_MS = {int(pause_ms)};
-    var EMBEDDED_NAMES = {names_js};
-
-    function findChart() {{
-      var doc = window.parent.document;
-      var mine = null;
-      var iframes = doc.querySelectorAll("iframe");
-      for (var i = 0; i < iframes.length; i++) {{
-        try {{
-          if (iframes[i].contentWindow === window) {{ mine = iframes[i]; break; }}
-        }} catch (e) {{ /* cross-origin guard: not ours, skip */ }}
-      }}
-      if (!mine) return null;
-      var all = doc.querySelectorAll(".js-plotly-plot, iframe");
-      var target = null;
-      for (var j = 0; j < all.length; j++) {{
-        if (all[j] === mine) break;
-        if (all[j].classList &&
-            all[j].classList.contains("js-plotly-plot")) {{
-          target = all[j];
-        }}
-      }}
-      return target;
+    if (!frameNames(gd).length) {{
+      if (++tries < 100) setTimeout(start, 200);  // frames still registering
+      return;
     }}
-
-    function frameNames(gd) {{
-      var td = gd && gd._transitionData;
-      var frames = (td && td._frames) || [];
-      var names = [];
-      for (var i = 0; i < frames.length; i++) {{
-        if (frames[i] && frames[i].name != null) names.push(frames[i].name);
-      }}
-      return names.length ? names : EMBEDDED_NAMES;
+    if (gd.__wiSelfPlay) return;  // already looping
+    gd.__wiSelfPlay = true;
+    var names = frameNames(gd);
+    function rest() {{
+      return new Promise(function (resolve) {{
+        setTimeout(resolve, PAUSE_MS);
+      }});
     }}
-
-    var tries = 0;
-    function start() {{
-      var gd = findChart();
-      var Plotly = window.parent.Plotly;
-      if (!gd || !Plotly || !frameNames(gd).length) {{
-        if (++tries < 40) setTimeout(start, 300);  // chart still rendering
+    function play() {{
+      if (!gd.isConnected) {{ gd.__wiSelfPlay = false; return; }}
+      var p;
+      try {{
+        p = window.Plotly.animate(gd, names, {{
+          frame: {{ duration: FRAME_MS, redraw: true }},
+          transition: {{ duration: TRANS_MS, easing: "cubic-in-out" }},
+          mode: "immediate"
+        }});
+      }} catch (e) {{
+        setTimeout(play, PAUSE_MS);  // try again after the rest pause
         return;
       }}
-      if (gd.__wiAutoplay) return;  // already looping (component re-render)
-      gd.__wiAutoplay = true;
-      var names = frameNames(gd);
-      // One full play-through, then the pause on the final frame.
-      var cycleMs = names.length * FRAME_MS + TRANS_MS + PAUSE_MS;
-      function play() {{
-        if (!gd.isConnected) {{ gd.__wiAutoplay = false; return; }}
-        try {{
-          Plotly.animate(gd, names, {{
-            frame: {{ duration: FRAME_MS, redraw: true }},
-            transition: {{ duration: TRANS_MS, easing: "cubic-in-out" }},
-            mode: "immediate"
-          }});
-        }} catch (e) {{ return; }}  // leave the chart as it stands
-        setTimeout(play, cycleMs);
-      }}
-      play();
+      // Finished or interrupted (the visitor dragged the slider):
+      // either way, rest on the current frame, then loop again.
+      Promise.resolve(p).then(rest, rest).then(play);
     }}
-    start();
-  }} catch (e) {{ /* any failure: the chart stays on its final frame */ }}
+    play();
+  }}
+  start();
 }})();
 </script>"""
 
 
-def autoplay_chart(frame_names, frame_ms: int, transition_ms: int,
-                   pause_ms: int = _AUTOPLAY_PAUSE_MS) -> None:
-    """Make the animated Plotly chart rendered just above play itself.
+def animated_chart_component(fig, div_id: str, frame_ms: int,
+                             transition_ms: int,
+                             height: int | None = None,
+                             pause_ms: int = _ANIMATED_PAUSE_MS) -> None:
+    """Render an animated figure as ONE self-contained component.
 
-    Renders a zero-height component whose script (see
-    :func:`_autoplay_html`) finds that chart in the page, jumps it to
-    its first frame, plays through to the end, rests on the final
-    frame for ``pause_ms``, and loops. The frame names are embedded
-    in the component, so when the chart above changes (another
-    company, another survival split) the component changes too and
-    the script re-runs against the new chart.
+    The v8.1 replacement for the ``st.plotly_chart`` + separate
+    autoplay-component pair: chart and driver script share one
+    component document (see :func:`_animated_chart_html`), so the
+    chart reliably plays itself — loops through its frames, rests
+    ~2.5s on the final frame, repeats — while the figure's own
+    slider still lets the visitor drag to a single frame by hand.
+    ``div_id`` must be unique per chart ("anim-board-trend",
+    "anim-overview-bars", "anim-survival-km"). ``height`` defaults
+    to the figure's own layout height.
     """
+    if height is None:
+        height = int(fig.layout.height) if fig.layout.height else 540
     components.html(
-        _autoplay_html(frame_names, frame_ms, transition_ms, pause_ms),
-        height=0,
+        _animated_chart_html(fig, div_id, frame_ms, transition_ms,
+                             pause_ms),
+        height=height,
+        scrolling=False,
     )
 
 
-_COUNT_UP_MS = 1600
+_COUNT_UP_MS = 2000
+_COUNT_UP_DELAY_MS = 250
 
 _COUNT_UP_FORMATS = {
     "money": lambda v: f"${v:,.0f}",
@@ -381,6 +406,7 @@ def _count_up_html(label: str, target: float, kind: str,
     var TARGET = {float(target)!r};
     var FINAL = {_json.dumps(final)};
     var DURATION = {_COUNT_UP_MS};
+    var START_DELAY = {_COUNT_UP_DELAY_MS};
     function fmt(v) {{ {_COUNT_UP_JS_FORMAT[kind]} }}
     var el = document.getElementById("wi-value");
     var t0 = null;
@@ -392,7 +418,10 @@ def _count_up_html(label: str, target: float, kind: str,
       el.textContent = fmt(TARGET * eased);
       requestAnimationFrame(tick);
     }}
-    requestAnimationFrame(tick);
+    // A short beat first, then roll — the pause makes the start of
+    // the roll (and the roll itself) easier to catch.
+    setTimeout(function () {{ requestAnimationFrame(tick); }},
+               START_DELAY);
   }} catch (e) {{ /* the final value in the markup stays */ }}
 }})();
 </script>"""
@@ -404,12 +433,13 @@ def count_up_metric(label: str, target: float, kind: str,
 
     A drop-in replacement for ``st.metric`` for the few numbers that
     headline a page (Board View's top row, Overview's KPI row): same
-    label, same value, same small sub-line — but the value counts up
-    over ~1.6 seconds with an ease-out and lands exactly on the
-    formatted target. ``kind`` is one of ``"money"`` ($ + commas),
-    ``"int"`` (commas), ``"pct"`` (1 decimal + %) or ``"yrs"``
-    (1 decimal + " yrs"). Visitors who prefer reduced motion — and
-    anyone without JavaScript — simply see the final value.
+    label, same value, same small sub-line — but after a short beat
+    (250 ms) the value counts up over ~2 seconds with an ease-out and
+    lands exactly on the formatted target. ``kind`` is one of
+    ``"money"`` ($ + commas), ``"int"`` (commas), ``"pct"`` (1 decimal
+    + %) or ``"yrs"`` (1 decimal + " yrs"). Visitors who prefer
+    reduced motion — and anyone without JavaScript — simply see the
+    final value.
     """
     components.html(
         _count_up_html(label, target, kind, sub),

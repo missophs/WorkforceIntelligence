@@ -33,7 +33,7 @@ from .config import CHART_ACCENT, CHART_GRID
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
-    autoplay_chart,
+    animated_chart_component,
     count_up_metric,
     frame_annotation,
     plotly_animation_controls,
@@ -43,8 +43,8 @@ REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
 LATEST_YEAR = 2025
 
-# How slowly the trend chart plays itself (v8 autoplay): slow enough
-# to read each year as the line grows.
+# How slowly the trend chart plays itself (v8.1 self-contained
+# component): slow enough to read each year as the line grows.
 TREND_FRAME_MS = 900
 TREND_TRANSITION_MS = 550
 
@@ -392,9 +392,10 @@ def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
     One frame per year: frame *k* shows the line drawn up to year *k*,
     so the build-up is progressive. The figure opens on the final
     frame — the complete series, with exactly the values the previous
-    static chart plotted — and the autoplay component rendered after
-    it rewinds and replays the build-up on a loop (v8; there are no
-    Play/Pause buttons). There is deliberately no in-figure title
+    static chart plotted — and the self-contained component that
+    renders it (chart + driver script in one document) rewinds and
+    replays the build-up on a loop (v8.1; there are no Play/Pause
+    buttons). There is deliberately no in-figure title
     (the subheader above the chart names it); instead each frame
     carries the year in large type above the plot, and the slider
     sits below the plot area.
@@ -464,9 +465,8 @@ def _render_trend(n: dict) -> None:
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    st.plotly_chart(_animated_trend_figure(trend), use_container_width=True)
-    autoplay_chart(
-        [str(int(y)) for y in trend["Year"]],
+    animated_chart_component(
+        _animated_trend_figure(trend), "anim-board-trend",
         TREND_FRAME_MS, TREND_TRANSITION_MS,
     )
     st.caption(

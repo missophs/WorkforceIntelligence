@@ -28,7 +28,7 @@ from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
-    autoplay_chart,
+    animated_chart_component,
     count_up_metric,
     frame_annotation,
     plotly_animation_controls,
@@ -40,8 +40,8 @@ from .ui import (
 # chart steps through these one year at a time.
 EXIT_YEARS = [2021, 2022, 2023, 2024, 2025]
 
-# How slowly the department bars play themselves (v8 autoplay): slow
-# enough to watch each department grow year by year.
+# How slowly the department bars play themselves (v8.1 self-contained
+# component): slow enough to watch each department grow year by year.
 DEPT_FRAME_MS = 900
 DEPT_TRANSITION_MS = 550
 
@@ -294,8 +294,9 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
     instead each frame carries "By end of <year>" in large type
     above the plot, the biggest department's bar is picked out in
     orange, and the slider sits below the plot area. The figure
-    opens on the final frame; the autoplay component rendered after
-    it rewinds and replays the build-up on a loop (v8).
+    opens on the final frame; the self-contained component that
+    renders it (chart + driver script in one document) rewinds and
+    replays the build-up on a loop (v8.1).
     """
     departments = list(cum.index)
     years = [int(y) for y in cum.columns]
@@ -371,10 +372,8 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
-        st.plotly_chart(
-            _animated_department_figure(cum), use_container_width=True)
-        autoplay_chart(
-            [str(int(y)) for y in cum.columns],
+        animated_chart_component(
+            _animated_department_figure(cum), "anim-overview-bars",
             DEPT_FRAME_MS, DEPT_TRANSITION_MS,
         )
         st.caption(

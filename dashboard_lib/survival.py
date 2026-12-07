@@ -20,14 +20,14 @@ from .config import CHART_GRID, PALETTE
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
-    autoplay_chart,
+    animated_chart_component,
     frame_annotation,
     plotly_animation_controls,
 )
 
 
 def _km_timing(n_frames: int) -> tuple[int, int]:
-    """(frame_ms, transition_ms) for the survival draw (v8 autoplay).
+    """(frame_ms, transition_ms) for the survival draw (v8.1).
 
     Paced so the whole draw — however many event-time frames the
     chosen split has — takes about six seconds: each frame gets an
@@ -173,9 +173,10 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
     One frame per event time on the shared timeline: each frame
     reveals the curves up to that year, so the draw is progressive.
     The figure opens on the final frame — the complete curves,
-    identical to what the static chart plotted — and the autoplay
-    component rendered after it rewinds and redraws them on a loop
-    (v8; there are no Play/Pause buttons). ``title`` (the log-rank
+    identical to what the static chart plotted — and the
+    self-contained component that renders it (chart + driver script
+    in one document) rewinds and redraws them on a loop
+    (v8.1; there are no Play/Pause buttons). ``title`` (the log-rank
     summary) is *not* drawn inside the figure — the panel renders it
     as text above the chart. Instead each frame carries "After N
     years" in large type above the plot, and the slider sits below
@@ -271,11 +272,9 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     # and the big "After N years" label never cover it.
     st.markdown(f"**{title}**")
     fig = _animated_km_figure(curves, title)
-    st.plotly_chart(fig, use_container_width=True)
     frame_ms, transition_ms = _km_timing(len(fig.frames))
-    autoplay_chart(
-        [f.name for f in fig.frames],
-        frame_ms, transition_ms,
+    animated_chart_component(
+        fig, "anim-survival-km", frame_ms, transition_ms,
     )
     st.caption(
         "The lines draw themselves, year by year, and keep replaying "
