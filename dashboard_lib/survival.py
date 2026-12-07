@@ -11,31 +11,19 @@ flags for protected attributes.
 from __future__ import annotations
 
 import numpy as np
-import plotly.graph_objects as go
 import streamlit as st
 from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
+from streamlit_echarts import st_echarts
 
-from .config import CHART_GRID, PALETTE
-from .ui import (
-    ANIMATION_BOTTOM_MARGIN,
-    ANIMATION_TOP_MARGIN,
-    animated_chart_component,
-    frame_annotation,
-    plotly_animation_controls,
-)
+from .config import CHART_ACCENT, CHART_GRID, PALETTE
+from .ui import echarts_timeline, js_fn
 
-
-def _km_timing(n_frames: int) -> tuple[int, int]:
-    """(frame_ms, transition_ms) for the survival draw (v8.1).
-
-    Paced so the whole draw — however many event-time frames the
-    chosen split has — takes about six seconds: each frame gets an
-    equal share, with the tween at three-quarters of the frame time
-    so the lines keep moving smoothly.
-    """
-    frame_ms = max(60, round(6000 / max(1, n_frames)))
-    return frame_ms, round(frame_ms * 0.75)
+# How the survival draw plays itself (v9: an ECharts timeline native
+# to the chart — see dashboard_lib.ui.echarts_timeline): a new
+# year-mark every ~0.9s, each step eased so the lines keep growing.
+KM_PLAY_INTERVAL_MS = 900
+KM_ANIM_MS = 650
 
 
 # Each entry: display label → (column in the processed df, encoded→label map).
@@ -136,28 +124,6 @@ def _revealed(x: np.ndarray, y: np.ndarray, t: float):
     return xs, ys
 
 
-def _km_frame_traces(curves: list[dict], t: float) -> list:
-    """Plotly traces (confidence band + line per curve) revealed to ``t``."""
-    traces = []
-    for c in curves:
-        xs, lo = _revealed(c["x"], c["lower"], t)
-        _, hi = _revealed(c["x"], c["upper"], t)
-        traces.append(go.Scatter(
-            x=xs + xs[::-1], y=lo + hi[::-1],
-            fill="toself", fillcolor=c["color"], opacity=0.12,
-            line=dict(width=0), hoverinfo="skip", showlegend=False,
-            name=f"{c['label']} range",
-        ))
-        xs, ys = _revealed(c["x"], c["y"], t)
-        traces.append(go.Scatter(
-            x=xs, y=ys, mode="lines", name=c["label"],
-            line=dict(color=c["color"], width=3, shape="hv"),
-            hovertemplate=("Year %{x}<br>Share still here: %{y:.0%}"
-                           "<extra></extra>"),
-        ))
-    return traces
-
-
 def _time_label(t: float) -> str:
     """Plain-words label for how far the draw has got: "After 3 years"."""
     if t <= 0:
@@ -167,66 +133,168 @@ def _time_label(t: float) -> str:
     return f"After {t:g} years"
 
 
-def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
-    """Animated draw of the survival curves (Plotly).
+def _step_value(x: np.ndarray, y: np.ndarray, t: float) -> float:
+    """A step curve's value at ``t``: its value at the last event ≤ t."""
+    k = int(np.searchsorted(x, t, side="right")) - 1
+    return float(y[max(k, 0)])
 
-    One frame per event time on the shared timeline: each frame
-    reveals the curves up to that year, so the draw is progressive.
-    The figure opens on the final frame — the complete curves,
-    identical to what the static chart plotted — and the
-    self-contained component that renders it (chart + driver script
-    in one document) rewinds and redraws them on a loop
-    (v8.1; there are no Play/Pause buttons). ``title`` (the log-rank
-    summary) is *not* drawn inside the figure — the panel renders it
-    as text above the chart. Instead each frame carries "After N
-    years" in large type above the plot, and the slider sits below
-    the plot area.
+
+def _km_marks(xmax: float) -> list[float]:
+    """The timeline's year-marks for the survival draw.
+
+    Every five years up to the longest time anyone in the data spent
+    at the company, plus that final year itself if it isn't already
+    a mark (e.g. 0, 5, …, 35, 38). Stepping mark to mark keeps the
+    draw to a handful of readable stages instead of one per event
+    time.
     """
-    all_x = np.unique(np.concatenate([c["x"] for c in curves]))
-    thresholds = [float(v) for v in all_x]
-    xmax = thresholds[-1]
-    plot_height = 300
-    frame_ms, transition_ms = _km_timing(len(thresholds))
+    marks = [float(t) for t in range(0, int(xmax) + 1, 5)]
+    if marks[-1] != float(xmax):
+        marks.append(float(xmax))
+    return marks
 
-    fig = go.Figure(data=_km_frame_traces(curves, xmax))
-    fig.frames = [
-        go.Frame(
-            data=_km_frame_traces(curves, t), name=f"{t:g}",
-            layout=go.Layout(
-                annotations=[frame_annotation(_time_label(t))]),
-        )
-        for t in thresholds
-    ]
-    menus, sliders = plotly_animation_controls(
-        [f"{t:g}" for t in thresholds],
-        step_labels=[f"{t:.0f}" for t in thresholds],
-        prefix="After ",
-        suffix=" years",
-        plot_height=plot_height,
-        frame_ms=frame_ms,
-        transition_ms=transition_ms,
-    )
-    fig.update_layout(
-        annotations=[frame_annotation(_time_label(xmax))],
-        xaxis=dict(title="Years at Company", range=[0, xmax],
-                   tickfont=dict(size=12), title_font=dict(size=14),
-                   showgrid=False),
-        yaxis=dict(title="Share still at the company", range=[0, 1.05],
-                   tickfont=dict(size=12), title_font=dict(size=14),
-                   gridcolor=CHART_GRID),
-        shapes=[dict(type="line", x0=0, x1=xmax, y0=0.5, y1=0.5,
-                     line=dict(color="gray", width=1, dash="dash"),
-                     opacity=0.5)],
-        updatemenus=menus, sliders=sliders,
-        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
-        height=(ANIMATION_TOP_MARGIN + plot_height
-                + ANIMATION_BOTTOM_MARGIN),
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(size=13),
-        transition=dict(duration=transition_ms, easing="cubic-in-out"),
-        legend=dict(font=dict(size=11)),
-    )
-    return fig
+
+def _km_option_series(curves: list[dict], t: float) -> list[dict]:
+    """ECharts series for every curve, revealed only up to year ``t``.
+
+    Per group: an invisible base series carrying the confidence
+    band's lower edge, a fill series stacked on it carrying the
+    band's thickness (upper − lower) with a translucent fill — the
+    standard ECharts way to draw a band — and the stepped survival
+    line itself (width 3). The first group's line also carries the
+    dashed 50% reference line.
+    """
+    series: list[dict] = []
+    for i, c in enumerate(curves):
+        xs, lo = _revealed(c["x"], c["lower"], t)
+        hi = [_step_value(c["x"], c["upper"], x) for x in xs]
+        band = {
+            "type": "line",
+            "step": "end",
+            "symbol": "none",
+            "silent": True,
+            "stack": f"band{i}",
+            "name": f"{c['label']} range",
+            "tooltip": {"show": False},
+            "lineStyle": {"width": 0, "opacity": 0},
+        }
+        series.append({**band, "data": [[x, v] for x, v in zip(xs, lo)],
+                       "areaStyle": {"opacity": 0}})
+        series.append({**band, "data": [[x, h - l] for x, h, l
+                                        in zip(xs, hi, lo)],
+                       "areaStyle": {"color": c["color"], "opacity": 0.12}})
+        xs, ys = _revealed(c["x"], c["y"], t)
+        line = {
+            "type": "line",
+            "step": "end",
+            "symbol": "none",
+            "name": c["label"],
+            "data": [[x, v] for x, v in zip(xs, ys)],
+            "lineStyle": {"width": 3, "color": c["color"]},
+            "itemStyle": {"color": c["color"]},
+            "tooltip": {
+                "formatter": js_fn(
+                    "function (p) { return p.seriesName + "
+                    "'<br/>Year ' + p.value[0] + "
+                    "'<br/>Share still here: ' + "
+                    "Math.round(p.value[1] * 100) + '%'; }"
+                ),
+            },
+        }
+        if i == 0:
+            line["markLine"] = {
+                "silent": True,
+                "symbol": "none",
+                "label": {"show": False},
+                "lineStyle": {"color": "gray", "type": "dashed",
+                              "width": 1},
+                "data": [{"yAxis": 0.5}],
+            }
+        series.append(line)
+    return series
+
+
+def _km_echarts_options(curves: list[dict]) -> dict:
+    """ECharts options for the animated Kaplan-Meier draw (v9).
+
+    A timeline chart: one option per year-mark (0, 5, 10, …, the
+    longest tenure in the data), each option revealing the curves
+    only up to that year, and the ECharts timeline (autoPlay + loop,
+    no buttons) stepping through them on its own. The timeline opens
+    on the final option — the complete curves, identical to what the
+    static chart plotted — and cycles from there. Each option
+    carries "After N years" as a big title. The log-rank summary is
+    *not* part of the chart: the panel renders it as text above.
+    Kept separate from rendering so the options can be unit-checked
+    directly.
+    """
+    xmax = float(max(c["x"].max() for c in curves))
+    marks = _km_marks(xmax)
+    labels = [c["label"] for c in curves]
+
+    options = []
+    for t in marks:
+        options.append({
+            "title": {
+                "text": _time_label(t),
+                "left": "3%",
+                "top": 0,
+                "textStyle": {
+                    "color": CHART_ACCENT,
+                    "fontSize": 20,
+                    "fontWeight": "bold",
+                },
+            },
+            "series": _km_option_series(curves, t),
+        })
+
+    return {
+        "baseOption": {
+            "timeline": echarts_timeline(
+                [f"{t:g}" for t in marks], KM_PLAY_INTERVAL_MS),
+            "animationDurationUpdate": KM_ANIM_MS,
+            "animationEasingUpdate": "cubicOut",
+            "grid": {
+                "left": "3%",
+                "right": "4%",
+                "top": 64,
+                "bottom": 80,
+                "containLabel": True,
+            },
+            "tooltip": {"trigger": "item"},
+            "legend": {
+                "data": labels,
+                "top": 4,
+                "right": "3%",
+                "textStyle": {"fontSize": 11},
+            },
+            "xAxis": {
+                "type": "value",
+                "min": 0,
+                "max": xmax,
+                "name": "Years at Company",
+                "axisLabel": {"fontSize": 12},
+                "nameTextStyle": {"fontSize": 14},
+                "splitLine": {"show": False},
+            },
+            "yAxis": {
+                "type": "value",
+                "min": 0,
+                "max": 1,
+                "name": "Share still at the company",
+                "axisLabel": {
+                    "fontSize": 12,
+                    "formatter": js_fn(
+                        "function (v) { return Math.round(v * 100) "
+                        "+ '%'; }"
+                    ),
+                },
+                "nameTextStyle": {"fontSize": 14},
+                "splitLine": {"lineStyle": {"color": CHART_GRID}},
+            },
+        },
+        "options": options,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -268,17 +336,17 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     )
     curves = km_curves(df, group_col, label_map)
     # The log-rank summary used to be the chart's in-figure title; it
-    # now sits as text above the chart so the slider (below the plot)
-    # and the big "After N years" label never cover it.
+    # now sits as text above the chart so the chart's own big
+    # "After N years" title never covers it.
     st.markdown(f"**{title}**")
-    fig = _animated_km_figure(curves, title)
-    frame_ms, transition_ms = _km_timing(len(fig.frames))
-    animated_chart_component(
-        fig, "anim-survival-km", frame_ms, transition_ms,
+    st_echarts(
+        _km_echarts_options(curves),
+        height="480px",
+        key=f"survival-km-{group_col}",
     )
     st.caption(
-        "The lines draw themselves, year by year, and keep replaying "
-        "— drag the slider to hold a moment."
+        "The lines draw themselves as the years pass, and keep "
+        "replaying. The years along the bottom show where it is."
     )
 
 
