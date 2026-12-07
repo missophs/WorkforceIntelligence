@@ -45,11 +45,13 @@ def render_fairness_audit(frames: dict) -> None:
     risk = frames["risk"]
 
     st.markdown(
-        "This tab audits the **fairness-constrained Cox model** (gender and "
-        "age excluded as inputs) against four fairness metrics. We keep the "
-        "audit because other features — income, job level, tenure — correlate "
-        "with protected attributes and can reconstruct demographic patterns "
-        "even when the attributes themselves aren't in the model."
+        "This tab checks the **fair Cox model** for bias. \"Fair\" means "
+        "the model (the one that predicts *when* someone will leave) was "
+        "built without using gender or age, and this tab puts it through "
+        "four fairness checks. We still check, because other facts — pay, "
+        "job level, time at the company — are linked to gender and age "
+        "and can quietly rebuild the same group patterns even when gender "
+        "and age themselves are left out."
     )
 
     _render_audit_summary(risk)
@@ -76,9 +78,10 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
     """
     st.subheader("Audit summary")
     st.caption(
-        "Each row is one check against one protected attribute. **PASS** means "
-        "the metric is within its common fairness threshold; **FLAG** means it "
-        "warrants review before the model is used for individual decisions."
+        "Each row is one check on one protected characteristic (gender or "
+        "age group). **PASS** means the result is inside the usual "
+        "fairness limit; **FLAG** means someone should look closely "
+        "before the model is used to make decisions about individuals."
     )
 
     rows = []
@@ -128,13 +131,13 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
 
         rows.append(
             {
-                "Protected attribute": label,
+                "Protected characteristic": label,
                 "Disparity ratio": f"{disparity:.2f}",
-                "Disparity": disparity_status,
-                "Calibration max gap": f"{max_gap:.1f}pp",
-                "Calibration": calibration_status,
-                "C-index gap": f"{c_gap:.3f}",
-                "Discrimination": c_status,
+                "Unequal treatment": disparity_status,
+                "Biggest prediction gap": f"{max_gap:.1f}pp",
+                "Predictions match reality": calibration_status,
+                "Accuracy gap (C-index)": f"{c_gap:.3f}",
+                "Accuracy is equal": c_status,
             }
         )
 
@@ -149,7 +152,12 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
         return ""
 
     styled = summary_df.style.map(
-        _colour, subset=["Disparity", "Calibration", "Discrimination"]
+        _colour,
+        subset=[
+            "Unequal treatment",
+            "Predictions match reality",
+            "Accuracy is equal",
+        ],
     )
     st.dataframe(styled, hide_index=True, use_container_width=True)
 
@@ -160,11 +168,13 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
 
 def _render_parity_section(risk: pd.DataFrame) -> None:
     """Per-group mean predicted risk, actual attrition rate, and High-Risk share."""
-    st.subheader("Demographic parity")
+    st.subheader("Does the model predict similar risk for every group? (demographic parity)")
     st.caption(
-        "The model passes **demographic parity** when predicted risk is "
-        "similar across groups. The **disparity ratio** (max / min mean "
-        "predicted probability) is flagged above 1.25."
+        "This check — its technical name is **demographic parity** — is "
+        "passed when the model's predicted risk is similar across "
+        "groups. The **disparity ratio** takes the highest group's "
+        "average predicted chance of leaving and divides it by the "
+        "lowest group's. Above 1.25 is flagged as a warning."
     )
 
     for group_col, _values, label in _GROUPINGS:
@@ -186,7 +196,8 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         )
 
         st.markdown(
-            f"**{label}** — disparity ratio (max/min mean pred prob): "
+            f"**{label}** — disparity ratio (highest group's average "
+            f"predicted chance ÷ lowest group's): "
             f"`{disparity:.3f}` {verdict}"
         )
 
@@ -200,6 +211,14 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         display["HighRiskRate"] = (
             (display["HighRiskRate"] * 100).round(1).astype(str) + "%"
         )
+        display = display.rename(
+            columns={
+                "n": "People",
+                "ActualAttrRate": "Share who actually left",
+                "MeanPredProb": "Average predicted chance of leaving",
+                "HighRiskRate": "Share in High Risk group",
+            }
+        )
         st.dataframe(display, hide_index=True, use_container_width=True)
 
 
@@ -209,12 +228,14 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
 
 def _render_calibration_section(risk: pd.DataFrame) -> None:
     """Actual vs predicted attrition rate within each risk tier, per group."""
-    st.subheader("Calibration within risk tiers")
+    st.subheader("Do the predictions match reality, group by group? (calibration)")
     st.caption(
-        "Within each risk tier (High / Moderate / Low), does the model's "
-        "predicted probability match the actual attrition rate? A large gap "
-        "for a specific subgroup means the model is unreliable for that group "
-        "— dangerous because it still looks accurate overall."
+        "Within each risk group (High / Moderate / Low), does the "
+        "model's predicted chance of leaving match the share who "
+        "actually left? This matching check is called calibration. A "
+        "large gap for one particular group means the model cannot be "
+        "trusted for that group — dangerous, because it can still look "
+        "accurate for everyone overall."
     )
 
     for group_col, values, label in _GROUPINGS:
@@ -258,7 +279,7 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
             )
             ax.set_xticks(x)
             ax.set_xticklabels(["High", "Mod.", "Low"], fontsize=9)
-            ax.set_title(f"{gval} (n={len(sub)})")
+            ax.set_title(f"{gval} (number of people: {len(sub)})")
             ax.set_ylim(0, 80)
             ax.legend(fontsize=8)
 
@@ -269,7 +290,7 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
             ax.text(
                 0.5,
                 0.95,
-                f"Max gap: {max_gap:.1f}pp",
+                f"Biggest gap: {max_gap:.1f}pp",
                 transform=ax.transAxes,
                 ha="center",
                 va="top",
@@ -278,8 +299,8 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
                 bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.85),
             )
 
-        axes[0].set_ylabel("Attrition rate (%)")
-        fig.suptitle(f"Calibration by {label}", fontweight="bold")
+        axes[0].set_ylabel("Share who left (%)")
+        fig.suptitle(f"Predicted vs. actual, by {label}", fontweight="bold")
         fig.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
@@ -291,12 +312,14 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
 
 def _render_c_index_section(risk: pd.DataFrame) -> None:
     """Does the model rank employees equally well for every demographic group?"""
-    st.subheader("Discrimination — C-index per group")
+    st.subheader("Is the model equally accurate for every group? (C-index)")
     st.caption(
-        "The **C-index** measures how well the model *ranks* employees by "
-        "risk. A gap greater than 0.05 between groups means the model is "
-        "more accurate for one group than another — HR actions based on its "
-        "top-N list would miss-target the lower-performing group."
+        "The **C-index** measures how well the model puts employees in "
+        "the right order by risk — most likely to leave at the top. A gap "
+        "greater than 0.05 between groups means the model is more "
+        "accurate for one group than another — so if HR acted on its "
+        "\"highest risk\" list, the group it is worse for would be "
+        "missed more often."
     )
 
     # Overall C-index as a reference point for the per-group values.
@@ -313,7 +336,7 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
             # Require a meaningful sample to report a C-index.
             if len(sub) < 20:
                 rows.append(
-                    {"Group": gval, "n": len(sub), "C-index": "—", "Rating": "n/a"}
+                    {"Group": gval, "People": len(sub), "C-index": "—", "Rating": "n/a"}
                 )
                 continue
             c = concordance_index(
@@ -328,7 +351,7 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
                 else "Poor"
             )
             rows.append(
-                {"Group": gval, "n": len(sub), "C-index": f"{c:.3f}", "Rating": rating}
+                {"Group": gval, "People": len(sub), "C-index": f"{c:.3f}", "Rating": rating}
             )
 
         numeric = [float(r["C-index"]) for r in rows if r["C-index"] != "—"]
@@ -338,7 +361,7 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
         )
 
         st.markdown(
-            f"**{label}** — overall C-index: `{c_all:.3f}` • "
-            f"subgroup gap: `{gap:.4f}` {verdict}"
+            f"**{label}** — accuracy score (C-index) for everyone: `{c_all:.3f}` • "
+            f"gap between groups: `{gap:.4f}` {verdict}"
         )
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)

@@ -25,23 +25,24 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("OverTime", 0) == 1,
         "OverTime",
         "Reduce overtime load",
-        "Redistribute workload across the team; overtime is the strongest "
-        "modifiable risk factor in the Cox model.",
+        "Share the workload across the team; overtime is the biggest "
+        "reason for leaving that a company can actually change, according "
+        "to the Cox model (the one that predicts when people leave).",
     ),
     (
         # Catches a severe single-issue pain-point even if the mean looks OK.
         lambda r: r.get("SatisfactionMin", 4) <= 1,
         "SatisfactionMin",
-        "Address critical satisfaction pain-point",
-        "At least one satisfaction dimension is at the lowest level. Hold a "
-        "diagnostic 1:1 to identify the specific issue.",
+        "Fix the one thing they are most unhappy about",
+        "At least one part of job satisfaction is at the lowest level. "
+        "Hold a one-to-one meeting to find out exactly what it is.",
     ),
     (
         lambda r: r.get("SatisfactionMean", 4) <= 2.5,
         "SatisfactionMean",
         "Schedule engagement conversation",
-        "Composite satisfaction is below the midpoint. Career, recognition, "
-        "and team-fit topics should be on the agenda.",
+        "Overall satisfaction is below the middle. Put career, "
+        "recognition, and whether the team is a good fit on the agenda.",
     ),
     (
         lambda r: r.get("YearsSinceLastPromotion", 0) >= 3,
@@ -55,8 +56,9 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("YearsAtCompany", 99) < 2,
         "YearsAtCompany",
         "Reinforce onboarding",
-        "Employee is in the first two years — the highest-risk window. Pair "
-        "with a mentor and schedule 90/180-day check-ins.",
+        "Employee is in the first two years — the period when people are "
+        "most likely to leave. Pair them with a mentor and schedule "
+        "check-ins at 90 and 180 days.",
     ),
     (
         lambda r: r.get("JobInvolvement", 4) <= 2,
@@ -76,8 +78,9 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("DistanceFromHome", 0) >= 20,
         "DistanceFromHome",
         "Hybrid / remote arrangement",
-        "Commute is long enough to create daily friction. A hybrid schedule "
-        "often meaningfully improves retention for this cohort.",
+        "Commute is long enough to wear on them every day. A hybrid "
+        "schedule often clearly improves retention for people in this "
+        "situation.",
     ),
     (
         lambda r: r.get("TrainingTimesLastYear", 99) == 0,
@@ -98,8 +101,9 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("AvgTenurePerCompany", 99) < 2,
         "AvgTenurePerCompany",
         "Understand mobility pattern",
-        "Short average tenure across prior employers. Probe motivators and "
-        "tie growth opportunities to retention milestones.",
+        "They stayed only a short time at each past employer. Ask what "
+        "really motivates them, and link growth opportunities to staying "
+        "milestones.",
     ),
 ]
 
@@ -156,9 +160,10 @@ def build_recommendations(
                     {
                         "headline": "Compensation review",
                         "detail": (
-                            f"Income is {gap_pct:.0f}% below the Job Level "
-                            f"{int(job_level)} median (${peer_median:,.0f}). "
-                            "Flag for benchmarking."
+                            f"Income is {gap_pct:.0f}% below the typical pay "
+                            f"for Job Level {int(job_level)} "
+                            f"(${peer_median:,.0f}). "
+                            "Flag it for a pay comparison check."
                         ),
                         "feature": "MonthlyIncome",
                         "priority": float(shap_contrib.get("MonthlyIncome", 0.0)),

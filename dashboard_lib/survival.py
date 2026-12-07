@@ -37,14 +37,16 @@ def render_survival_curves(frames: dict) -> None:
     lr = frames["logrank"]
 
     st.markdown(
-        "**Survival curves** show the percentage of employees still with the "
-        "company as tenure grows. A curve that drops faster means people in "
-        "that group leave sooner. The **log-rank test** asks whether the gap "
-        "between two curves is big enough to be real rather than noise — "
-        "*p < 0.05* is the common threshold for \"yes, this is a real gap.\""
+        "**Survival curves** (the technical name for the lines on this "
+        "chart, from a method called Kaplan-Meier) show the share of "
+        "employees still with the company as the years pass. A line that "
+        "drops faster means people in that group leave sooner. The "
+        "**log-rank test** is a check that asks whether the gap between "
+        "two lines is big enough to be real rather than just chance — "
+        "*p < 0.05* is the usual cut-off for \"yes, this gap is real.\""
     )
 
-    choice = st.selectbox("Stratify by", list(_GROUP_OPTIONS.keys()))
+    choice = st.selectbox("Split people by", list(_GROUP_OPTIONS.keys()))
     group_col, label_map = _GROUP_OPTIONS[choice]
 
     left, right = st.columns([2, 1])
@@ -93,7 +95,7 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
         else "ns"
     )
     ax.set_title(
-        f"Stratified by {choice} — log-rank χ²={chi2:.1f}, p={p:.4f} {sig}"
+        f"Split by {choice} — is the gap real? (log-rank test) χ²={chi2:.1f}, p={p:.4f} {sig}"
     )
     fig.tight_layout()
     st.pyplot(fig)
@@ -102,10 +104,11 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
 
 def _render_logrank_summary(lr) -> None:
     """Static table of every log-rank test we ran in the notebook."""
-    st.markdown("#### Log-rank summary")
+    st.markdown("#### Is each gap real? (log-rank test results)")
     st.caption(
-        "One row per stratification studied in the notebook. "
-        "*Protected = True* means the split is on a legally protected attribute."
+        "One row for each way of splitting people that was studied in the "
+        "underlying analysis. *Protected = True* means the split uses a "
+        "legally protected characteristic, such as gender or age."
     )
     st.dataframe(
         lr.style.format({"chi2": "{:.2f}", "p": "{:.4f}"}),
@@ -113,7 +116,8 @@ def _render_logrank_summary(lr) -> None:
         use_container_width=True,
     )
     st.caption(
-        "A significant result on a protected attribute isn't automatically "
-        "discrimination — it's a red flag that the *data* already carries a "
-        "group gap, which the model will learn from unless we intervene."
+        "A real gap on a protected characteristic is not automatically "
+        "discrimination — it is a warning that the *data itself* already "
+        "contains a group gap, and the model will learn that gap unless "
+        "we act on it."
     )

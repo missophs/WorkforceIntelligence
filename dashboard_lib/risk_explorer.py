@@ -31,12 +31,15 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     cph_fair = models["cph_fair"]
 
     st.markdown(
-        "Pick any employee to see their predicted attrition risk, the "
-        "features driving that risk, and suggested retention actions. The "
-        "**risk tier** and **1-year attrition probability** come from the "
-        "fair Cox survival model; the **SHAP driver chart** is generated "
-        "from the LASSO classifier. Filters in the sidebar narrow the "
-        "selector."
+        "Pick any employee to see how likely they are to leave, the "
+        "reasons behind that risk, and what you could do to keep them. "
+        "Their **risk group** and their **chance of leaving within 1 "
+        "year** come from the fair Cox model (the model that predicts "
+        "*when* someone will leave, built without using gender or age). "
+        "The **chart of reasons** comes from a different model — the "
+        "LASSO model (the one that predicts *who* will leave) — explained "
+        "in plain terms by the explainer called SHAP. Use the filters on "
+        "the left to narrow down the list of employees."
     )
 
     # Tier thresholds are repeated here (and not just on the Overview tab)
@@ -128,7 +131,7 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
         )
         sort_mode = st.selectbox(
             "Sort employees by",
-            ["Predicted risk (desc)", "Predicted risk (asc)", "Row index"],
+            ["Highest risk first", "Lowest risk first", "Row index"],
         )
     return {
         "tiers": tier_filter,
@@ -175,9 +178,9 @@ def _filter_candidates(
     candidates["row"] = candidates.index
 
     sort_mode = filters["sort_mode"]
-    if sort_mode == "Predicted risk (desc)":
+    if sort_mode == "Highest risk first":
         return candidates.sort_values("AttritionProb1Yr", ascending=False)
-    if sort_mode == "Predicted risk (asc)":
+    if sort_mode == "Lowest risk first":
         return candidates.sort_values("AttritionProb1Yr", ascending=True)
     return candidates.sort_values("row")
 
@@ -202,10 +205,10 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         unsafe_allow_html=True,
     )
     header[1].metric(
-        "Predicted 1-yr attrition", f"{emp_risk['AttritionProb1Yr'] * 100:.1f}%"
+        "Chance of leaving within 1 year", f"{emp_risk['AttritionProb1Yr'] * 100:.1f}%"
     )
     header[2].metric(
-        "Actual outcome", "Left" if emp_risk["Attrition"] else "Still employed"
+        "What actually happened", "Left" if emp_risk["Attrition"] else "Still employed"
     )
     # Tenure here is ``YearsAtCompany`` (renamed ``SurvivalTime`` for the
     # survival-analysis pipeline). The dataset stores it as a whole number of
@@ -221,14 +224,14 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         tenure_delta = None
 
     header[3].metric(
-        "Tenure (yrs)",
+        "Time at company (yrs)",
         tenure_value,
         delta=tenure_delta,
         delta_color="off",
         help=(
-            "Years at the company. The dataset rounds to whole years, so a "
-            "tenure of <1 means an employee in their first year — these "
-            "tend to dominate the High Risk tier (see headline finding #2)."
+            "Years at the company. The data uses whole years, so <1 means "
+            "an employee in their first year — people in their first year "
+            "make up much of the High Risk group (see headline finding #2)."
         ),
     )
 
@@ -265,11 +268,13 @@ def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int) -> pd.Series:
 
 def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     """Cox-predicted individual survival curve, with their observed tenure overlaid."""
-    st.subheader("Predicted survival curve")
+    st.subheader("How likely is this person to still be here, year by year?")
     st.caption(
-        "The curve shows the model's forecast of this employee's probability "
-        "of still being with the company over time. The red dotted line marks "
-        "their *actual* tenure — useful as a sanity check for the model's shape."
+        "This line is the model's forecast of this employee's chance of "
+        "still being with the company as the years pass. (Its technical "
+        "name is a survival curve.) The red dotted line marks how long "
+        "they *actually* stayed — a simple way to check whether the "
+        "model's forecast looks sensible."
     )
 
     emp_cox = cox_fair.iloc[[emp_id]].drop(columns=["SurvivalTime", "EventObserved"])
@@ -283,13 +288,13 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
         color="red",
         ls=":",
         lw=1.2,
-        label=f"Observed tenure = {emp_row['SurvivalTime']:.0f}y",
+        label=f"How long they actually stayed = {emp_row['SurvivalTime']:.0f}y",
     )
     ax.set(
         xlabel="Years",
-        ylabel="S(t)",
+        ylabel="Chance of still being here",
         ylim=(0, 1.02),
-        title="Fair Cox model — individual forecast",
+        title="Fair Cox model (predicts when people leave) — forecast for this person",
     )
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -299,7 +304,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
 
 def _render_shap_panel(shap_series: pd.Series) -> None:
     """Top-12 SHAP bar chart for the selected employee."""
-    st.subheader("Top drivers (SHAP, LASSO)")
+    st.subheader("Top reasons behind this person's risk")
 
     # Sort by absolute impact, keep the top 12, then re-sort by signed value so
     # the bar chart reads cleanly from negative (bottom) to positive (top).
@@ -316,16 +321,19 @@ def _render_shap_panel(shap_series: pd.Series) -> None:
     ax.barh(contrib.index, contrib["shap"], color=colors)
     ax.axvline(0, color="black", lw=0.7)
     ax.set(
-        xlabel="SHAP contribution (→ pushes toward attrition)",
-        title="Top 12 features — this employee",
+        xlabel="How much each reason pushes toward leaving (→) or staying (←)",
+        title="Top 12 reasons — this employee",
     )
     fig.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
 
     st.caption(
-        "Red bars push the classifier toward *Attrition = Yes*, blue bars push "
-        "toward *No*. Magnitudes are log-odds contributions."
+        "Red bars push this person toward leaving, blue bars push toward "
+        "staying. The longer the bar, the stronger the push. These pushes "
+        "come from the explainer called SHAP, applied to the LASSO model "
+        "(the model that predicts who will leave); the exact unit is "
+        "called log-odds, but the length and direction are what matter."
     )
 
 
@@ -340,31 +348,32 @@ def _render_recommendations(
 
     if emp_risk["RiskTier"] == "Low Risk":
         st.success(
-            "This employee is in the Low Risk tier. No targeted intervention "
-            "is recommended — continue standard engagement practices."
+            "This employee is in the Low Risk group. No special action is "
+            "recommended — just keep up normal good management."
         )
         return
 
     recs = build_recommendations(emp_row, shap_series, df)
     if not recs:
         st.info(
-            "No rule-based triggers fired for this employee despite their "
-            "elevated risk score. Review the SHAP drivers above and consider "
-            "a qualitative 1:1 to surface issues not captured in the data."
+            "None of the standard warning signs apply to this employee, "
+            "even though their risk score is high. Look at the reasons in "
+            "the chart above and consider a one-to-one conversation to "
+            "surface issues the data does not capture."
         )
         return
 
     st.caption(
-        "Actions are ranked by this employee's SHAP contribution for the "
-        "underlying feature — the action at the top targets the strongest "
-        "driver of their predicted flight risk."
+        "Actions are ranked by how strongly each reason is pushing this "
+        "employee toward leaving (worked out by the explainer, SHAP) — "
+        "so the action at the top tackles their biggest reason first."
     )
     for i, rec in enumerate(recs, start=1):
         arrow = "↑" if rec["priority"] > 0 else "↓" if rec["priority"] < 0 else "·"
         st.markdown(
             f"**{i}. {rec['headline']}**  "
             f"<span style='color:#888;font-size:0.85em'>"
-            f"(driver: `{rec['feature']}` · SHAP {arrow} {rec['priority']:+.2f})</span>  \n"
+            f"(reason: `{rec['feature']}` · push toward leaving {arrow} {rec['priority']:+.2f})</span>  \n"
             f"{rec['detail']}",
             unsafe_allow_html=True,
         )

@@ -36,14 +36,20 @@ def tier_thresholds_markdown() -> str:
     writes ``risk_scores.parquet``.
     """
     return (
-        "Risk tiers come from the **fair Cox model**'s predicted 1-year "
-        "attrition probability — the survival model fitted *without* gender "
-        "or age as inputs. The LASSO classifier is a separate model used only "
-        "for the SHAP-based driver attribution and recommendations.\n\n"
-        f"- **High Risk** — predicted probability **above {_HIGH_PCT}%**\n"
-        f"- **Moderate Risk** — predicted probability "
+        "Each employee's group — High, Moderate, or Low Risk — comes from "
+        "the **fair Cox model** (the model that predicts *when* someone "
+        "will leave). \"Fair\" means it was built *without* using gender "
+        "or age. It gives each person a chance of leaving within 1 year, "
+        "and the group depends on how high that chance is. A different "
+        "model, the **LASSO model** (the one that predicts *who* will "
+        "leave), is used only to work out the reasons behind a person's "
+        "risk and to suggest actions.\n\n"
+        f"- **High Risk** — chance of leaving within 1 year "
+        f"**above {_HIGH_PCT}%**\n"
+        f"- **Moderate Risk** — chance of leaving within 1 year "
         f"**above {_MOD_PCT}% up to {_HIGH_PCT}%**\n"
-        f"- **Low Risk** — predicted probability **at or below {_MOD_PCT}%**"
+        f"- **Low Risk** — chance of leaving within 1 year "
+        f"**at or below {_MOD_PCT}%**"
     )
 
 
@@ -107,7 +113,7 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
             ax=ax, color=PALETTE[i % len(PALETTE)], ci_show=True, ci_alpha=0.10
         )
     ax.axhline(0.5, color="gray", ls="--", lw=0.8, alpha=0.5)
-    ax.set(xlabel="Years at Company", ylabel="S(t)", ylim=(0, 1.05))
+    ax.set(xlabel="Years at Company", ylabel="Share still at the company", ylim=(0, 1.05))
     ax.legend(fontsize=8)
 
 
@@ -118,37 +124,41 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
 _GLOSSARY = f"""
 **Attrition** — an employee leaves the company.
 
-**Flight risk / risk tier** — the fair Cox model's estimate of how likely
-someone is to leave in the next year. *High Risk* means **> {_HIGH_PCT}%**
-predicted probability, *Moderate Risk* **> {_MOD_PCT}% up to {_HIGH_PCT}%**,
-*Low Risk* **≤ {_MOD_PCT}%**.
+**Flight risk / risk group** — how likely someone is to leave in the next
+year, as estimated by the fair Cox model (see below). *High Risk* means a
+chance of **> {_HIGH_PCT}%**, *Moderate Risk* **> {_MOD_PCT}% up to
+{_HIGH_PCT}%**, *Low Risk* **≤ {_MOD_PCT}%**.
 
-**Cox Proportional Hazards** — a survival model that estimates *when* each
-employee is likely to leave, not just whether.
+**Cox model (full name: Cox Proportional Hazards)** — the model that
+estimates *when* each employee is likely to leave, not just whether.
 
-**Kaplan-Meier curve** — the percentage of employees still employed over time.
-Steeper = faster attrition.
+**Kaplan-Meier curve** — a chart showing the share of employees still at the
+company as time passes. A line that drops faster means that group leaves
+sooner.
 
-**Log-rank test** — a hypothesis test: "are two survival curves really
-different, or could the gap be noise?" *p < 0.05* means the gap is unlikely
-to be coincidence.
+**Log-rank test** — a check that asks: "is the gap between two of those
+lines real, or could it just be chance?" *p < 0.05* means the gap is
+unlikely to be chance.
 
-**SHAP** — per-employee feature attributions. A positive SHAP value for
-*OverTime* means overtime is pushing the model toward predicting this
-employee will leave.
+**SHAP** — the explainer. For each employee it shows how much each fact
+about them (pay, overtime, and so on) pushed their risk up or down. For
+example, a positive SHAP value for *OverTime* means overtime is pushing
+this employee toward leaving.
 
-**C-index (concordance)** — how well the model ranks employees by risk.
-0.5 = random, 1.0 = perfect. Above 0.70 is useful.
+**C-index** — how well the model puts employees in the right order, from
+most likely to least likely to leave. 0.5 = no better than guessing,
+1.0 = perfect. Above 0.70 is useful.
 
-**Calibration** — when the model says "30% chance," do 30% of those employees
-actually leave? Good calibration = yes.
+**Calibration** — do the model's numbers match reality? When it says
+"30% chance," do about 30% of those employees actually leave? If yes,
+it is well calibrated.
 
-**Disparity ratio** — highest group-average predicted risk divided by the
-lowest. Above 1.25 is the common fairness red flag.
+**Disparity ratio** — the highest group's average predicted risk divided
+by the lowest group's. Above 1.25 is the usual warning sign for unfairness.
 
-**Fair model** — the Cox model fit *without* gender or age as inputs. We
-still audit it for bias because other features (income, job level) correlate
-with protected attributes.
+**Fair model** — the Cox model built *without* using gender or age. We
+still check it for bias, because other facts (pay, job level) are linked
+to things like gender and age and can carry the same patterns in quietly.
 """
 
 
@@ -161,10 +171,10 @@ def render_sidebar() -> None:
     with st.sidebar:
         st.markdown("### About this dashboard")
         st.markdown(
-            "A workforce-intelligence tool that predicts which employees are at "
-            "risk of leaving, explains *why*, suggests retention actions, audits "
-            "the model for demographic fairness, and estimates the ROI of "
-            "targeted interventions."
+            "A tool that predicts which employees are at risk of leaving, "
+            "explains *why* in plain reasons, suggests what to do about it, "
+            "checks the model treats every group fairly, and works out "
+            "whether acting is worth the money."
         )
         st.markdown(
             "**Data:** 1,470 employees from the public IBM HR Analytics "
@@ -173,6 +183,7 @@ def render_sidebar() -> None:
         with st.expander("Glossary — plain English"):
             st.markdown(_GLOSSARY)
         st.caption(
-            "Built with Streamlit · lifelines · scikit-learn · SHAP. Re-run "
-            "the notebook's export cell and refresh to update the artifacts."
+            "A live demo built with Streamlit. Every number comes from "
+            "models trained in advance on the dataset above — the app "
+            "loads those saved results, it does not learn as you click."
         )

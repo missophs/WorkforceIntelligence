@@ -31,12 +31,14 @@ def render_overview(frames: dict, models: dict) -> None:
     risk = frames["risk"]
 
     st.markdown(
-        "This tab gives a top-down view of the workforce and the two models "
-        "we run on it. Start here to understand *who* is leaving, *where* "
-        "they cluster, and *how well* the LASSO classifier distinguishes "
-        "leavers from stayers. The risk tiers shown throughout the dashboard "
-        "are produced by a separate **fair Cox** survival model — see the "
-        "tier-definition table below."
+        "Start here for the big picture: *who* is leaving, *where* they "
+        "are concentrated, and *how good* the predictions are. Two models "
+        "do the work. The **LASSO model** (the one that predicts *who* "
+        "will leave) tells leavers apart from stayers. The **fair Cox "
+        "model** (the one that predicts *when* someone will leave, built "
+        "without using gender or age) puts every employee into a risk "
+        "group — High, Moderate, or Low. The table below shows exactly "
+        "how those groups are set."
     )
 
     _render_headline_findings()
@@ -70,24 +72,32 @@ def _render_headline_findings() -> None:
     """
     st.info(
         "**Headline findings**\n\n"
-        "1. **Pay and overtime are the two biggest modifiable drivers.** "
-        "Under the LASSO classifier, **MonthlyIncome (log)** tops the SHAP "
-        "global importance ranking — low pay carries the largest "
-        "attribution toward attrition — with raw MonthlyIncome and OverTime "
-        "right behind it. Overtime also shows up strongly in the Cox "
-        "hazards and KM curves, so compensation review and schedule relief "
-        "are the two highest-leverage retention levers.\n\n"
-        "2. **The first two years are the danger zone.** Both the KM curves "
-        "and at-risk tables show the steepest drop in retention in years "
-        "1–2, so onboarding and early-career investment has the highest "
-        "marginal value.\n\n"
-        "3. **Satisfaction is a strong protective factor.** Employees with a "
-        "composite satisfaction score above the midpoint show materially "
-        "higher retention than those below — and *LowSatisfactionFlag* sits "
-        "in the LASSO classifier's top ten drivers.\n\n"
-        "4. **The fair model loses almost no accuracy.** Removing gender and "
-        "age as Cox inputs barely moves the C-index — we recommend deploying "
-        "the fair model as the default."
+        "1. **Low pay is the #1 reason people leave. Overtime is close "
+        "behind.** These are also the two biggest reasons a company can "
+        "actually change. Here is the technical version: when the "
+        "explainer (called SHAP) added up every reason for every employee "
+        "into one overall ranking, pay came out on top — the model's pay "
+        "measure, *MonthlyIncome (log)*, is monthly pay on a squished "
+        "scale, where a rise from $2,000 to $4,000 counts for more than a "
+        "rise from $20,000 to $22,000, because the first changes a life "
+        "more. Monthly pay in plain dollars and *OverTime* were right "
+        "behind it. Overtime also stands out in the *when-will-they-leave* "
+        "model and in the leaving curves below, so reviewing pay and "
+        "easing schedules are the two moves most likely to keep people.\n\n"
+        "2. **The first two years are the danger zone.** The leaving "
+        "curves and the at-risk tables both show people leaving fastest "
+        "in years 1–2, so money spent on onboarding and early-career "
+        "support does the most good.\n\n"
+        "3. **Happy employees stay.** Employees whose overall satisfaction "
+        "score is above the middle stay at a clearly higher rate than "
+        "those below it — and a low-satisfaction warning flag "
+        "(*LowSatisfactionFlag*) is in the *who-will-leave* model's top "
+        "ten reasons.\n\n"
+        "4. **The fair model is almost as accurate.** Taking gender and "
+        "age out of the *when-will-they-leave* model barely changed its "
+        "accuracy score (the C-index, which measures how well it ranks "
+        "people by risk) — so we recommend using the fair model as the "
+        "standard one."
     )
 
 
@@ -100,8 +110,8 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Employees", f"{total:,}")
-    c2.metric("Attrition rate", f"{attrition_rate * 100:.1f}%")
-    c3.metric("Median tenure (yrs)", f"{median_tenure:.1f}")
+    c2.metric("Share who left", f"{attrition_rate * 100:.1f}%")
+    c3.metric("Typical time at company (yrs)", f"{median_tenure:.1f}")
     c4.metric(
         "High-risk employees",
         f"{high_risk}",
@@ -120,10 +130,13 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     """
     st.subheader("How risk tiers are assigned")
     st.caption(
-        "Tiers come from the **fair Cox model**'s predicted 1-year attrition "
-        "probability — the survival model fitted *without* gender or age. "
-        "The Cox model decides who lands in which band; the LASSO classifier "
-        "supplies the SHAP-based driver attribution shown below."
+        "Groups come from the **fair Cox model** (the model that predicts "
+        "*when* someone will leave, built *without* using gender or age). "
+        "It gives each person a chance of leaving within 1 year, and that "
+        "chance decides their group. A different model — the LASSO model "
+        "(the one that predicts *who* will leave) — provides the reasons "
+        "behind each risk, worked out by the explainer (called SHAP) and "
+        "shown further down this page."
     )
 
     # Aggregate per tier. Using a fixed reindex keeps the table in High → Low
@@ -144,17 +157,17 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     table = pd.DataFrame(
         {
             "Tier": summary.index,
-            "Threshold (1-yr predicted prob.)": [
+            "Cut-off (chance of leaving within 1 year)": [
                 threshold_lookup[t] for t in summary.index
             ],
             "Employees": summary["count"].astype(int).map("{:,}".format),
             "Share of workforce": (summary["count"] / total * 100).map(
                 "{:.1f}%".format
             ),
-            "Actual attrition rate": (summary["actual"] * 100).map(
+            "Share who actually left": (summary["actual"] * 100).map(
                 "{:.1f}%".format
             ),
-            "Avg predicted prob.": (summary["avg_pred"] * 100).map(
+            "Average predicted chance": (summary["avg_pred"] * 100).map(
                 "{:.1f}%".format
             ),
         }
@@ -163,8 +176,10 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     # rather than a queryable dataframe.
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.caption(
-        "A well-calibrated set of tiers should show actual attrition rising "
-        "monotonically from Low → Moderate → High Risk."
+        "If the groups are set well, the share who actually left should "
+        "rise steadily from Low → Moderate → High Risk. That is also what "
+        "\"well calibrated\" means: the model's numbers match what "
+        "really happened."
     )
 
 
@@ -178,8 +193,9 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     """
     st.subheader("Where is attrition concentrated?")
     st.caption(
-        "Attrition rate is the share of employees in each group who have left. "
-        "Groups with both a high bar and a large *n* deserve the earliest attention."
+        "Each bar is the share of employees in that group who have left. "
+        "Start with the groups that have both a high bar and a large "
+        "*n* — *n* is simply the number of people in the group."
     )
 
     seg_cols = st.columns(2)
@@ -204,7 +220,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         ax.barh(agg.index, agg["mean"] * 100, color=PALETTE[0], alpha=0.85)
         for i, (rate, n) in enumerate(zip(agg["mean"], agg["size"])):
             ax.text(rate * 100 + 0.3, i, f"n={n}", va="center", fontsize=8, color="#555")
-        ax.set(xlabel="Attrition rate (%)", title=f"Attrition by {title}")
+        ax.set(xlabel="Share who left (%)", title=f"Share who left, by {title.lower()}")
         ax.grid(axis="x", alpha=0.3)
         fig.tight_layout()
         ax_col.pyplot(fig)
@@ -221,9 +237,12 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
     """
     st.subheader("What drives attrition overall?")
     st.caption(
-        "Average of the absolute SHAP contribution per feature across the "
-        "test split. A feature at the top influenced the classifier the most, "
-        "regardless of which direction it pushed for each individual."
+        "For each fact about an employee (pay, overtime, and so on), this "
+        "adds up how much that fact moved the model's predictions across "
+        "everyone in the test group — the 20% of employees the model had "
+        "never seen, used to check it honestly. The explainer that works "
+        "this out is called SHAP. A fact at the top moved the *who-will-"
+        "leave* model the most, whichever way it pushed each person."
     )
 
     shap_test = models["shap_test"]
@@ -240,8 +259,8 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
     fig, ax = plt.subplots(figsize=(8, 6))
     ax.barh(importance["feature"], importance["importance"], color=PALETTE[4], alpha=0.85)
     ax.set(
-        xlabel="Mean |SHAP value| (log-odds impact on attrition)",
-        title="Top 15 attrition drivers across the workforce",
+        xlabel="Average push toward or away from leaving (bigger = stronger reason)",
+        title="Top 15 reasons people leave, across the whole workforce",
     )
     ax.grid(axis="x", alpha=0.3)
     fig.tight_layout()
@@ -251,11 +270,20 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
 
 def _render_classifier_metrics(frames: dict, models: dict) -> None:
     """Headline metrics for the class-weighted LASSO classifier."""
-    st.subheader("Classifier performance — LASSO Logistic Regression (class-weighted)")
+    st.subheader("How good is the \"who will leave\" model? (the LASSO model)")
     st.caption(
-        "These numbers describe how well the classifier separates leavers from "
-        "stayers on an unseen 20% test split. **Recall** is the most operational "
-        "metric — of everyone who actually leaves, what fraction did we catch?"
+        "These scores come from the 20% of employees the model had never "
+        "seen during training, so they are an honest test. In plain "
+        "words: **Accuracy** — how often it was right overall. "
+        "**Precision** — when it said \"will leave,\" how often it was "
+        "right. **Recall** — of everyone who actually left, how many did "
+        "it catch? Recall matters most here: missing a leaver costs far "
+        "more than a false alarm. **F1** — one combined score for "
+        "precision and recall. **AUROC** (also called ROC AUC) — how well "
+        "it separates leavers from stayers overall; 0.5 is no better than "
+        "guessing and 1.0 is perfect. The model is \"class-weighted,\" "
+        "which means leavers counted extra during training because there "
+        "are fewer of them."
     )
 
     lasso = models["lasso"]
@@ -278,6 +306,6 @@ def _render_classifier_metrics(frames: dict, models: dict) -> None:
     m5.metric("AUROC", f"{roc_auc_score(y_test, y_prob):.3f}")
 
     st.caption(
-        f"Evaluated on the held-out 20% test split "
-        f"(n={len(y_test)} employees, {int(y_test.sum())} positives)."
+        f"Tested on the unseen 20% of employees "
+        f"(n={len(y_test)} employees, {int(y_test.sum())} of whom left)."
     )
