@@ -42,16 +42,12 @@ st.set_page_config(
 )
 
 
-def main() -> None:
-    """Wire the sidebar + five tabs together."""
-    st.title("Workforce Intelligence")
-    st.caption(
-        "Who is likely to leave, why, and when — and what it is worth "
-        "doing about it. Built on IBM's public HR dataset of 1,470 "
-        "example employees."
-    )
-    # Demonstration intro — frames this replication for visitors without
-    # claiming the original research or model development as new work.
+def _render_intro() -> None:
+    """Demonstration intro box — rendered inside the Overview tab.
+
+    Frames this replication for visitors without claiming the original
+    research or model development as new work.
+    """
     st.info(
         "**A demonstration of AI in HR — presented by Melissa Weiss, "
         "Principal HR Consultant.**\n\n"
@@ -61,7 +57,8 @@ def main() -> None:
         "is called SHAP), show *when* someone is likely to leave, and "
         "check the model treats every group fairly — before any action "
         "is taken.\n\n"
-        "Explore the tabs below: **Overview** for the big picture, "
+        "Explore the five tabs at the top of this page: **Overview** "
+        "for the big picture, "
         "**Risk Explorer** for one employee at a time and the reasons "
         "behind their risk, **Survival Curves** for *when* people leave, "
         "**Fairness Audit** for the check that the model is fair, and "
@@ -72,11 +69,17 @@ def main() -> None:
         "metrics beyond those shown in the app are claimed.*"
     )
 
-    # "Start here" guide — visible by default, directly under the intro,
-    # so a first-time visitor knows what to click, in what order.
+
+def _render_start_here() -> None:
+    """'Start here' guide box — rendered inside the Overview tab.
+
+    Visible by default, directly under the intro, so a first-time
+    visitor knows what to click, in what order.
+    """
     st.info(
         "**Start here — how to use this dashboard**\n\n"
-        "Work through the five tabs at the top, in order:\n\n"
+        "Use the five tabs at the top of this page, in order. You are "
+        "on **Overview** now:\n\n"
         "1. **Overview** — read the headline findings box first, then the "
         "four numbers at the top. Scroll down to see which departments "
         "and jobs lose the most people, and what drives people to leave "
@@ -85,7 +88,8 @@ def main() -> None:
         "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
         "or Low), *Department* (you can pick one or more — the "
         "departments in this data are Human Resources, Research & "
-        "Development, and Sales), *Overtime*, *Years at company*, and "
+        "Development, and Sales), *Gender (women / men)*, *Age group*, "
+        "*Overtime*, *Years at company*, and "
         "the sort order. Then pick a person from the **Select an "
         "employee** list in the main area to see why they are at risk "
         "and what to do about it.\n\n"
@@ -99,6 +103,22 @@ def main() -> None:
         "move the sliders: how well the help works, what it costs per "
         "person, and what it costs to replace someone who leaves. The "
         "money result updates as you move them."
+    )
+
+
+def main() -> None:
+    """Wire the title, sidebar + five tabs together.
+
+    The tab bar comes straight after the title and caption, at the very
+    top of the page, so visitors can see where to click without
+    scrolling. The intro and "Start here" boxes live inside the
+    Overview tab (the tab shown first), before the Overview content.
+    """
+    st.title("Workforce Intelligence")
+    st.caption(
+        "Who is likely to leave, why, and when — and what it is worth "
+        "doing about it. Built on IBM's public HR dataset of 1,470 "
+        "example employees."
     )
 
     # The sidebar is global across tabs, so it's rendered once here.
@@ -118,6 +138,8 @@ def main() -> None:
         ]
     )
     with overview_tab:
+        _render_intro()
+        _render_start_here()
         render_overview(frames, models)
     with risk_tab:
         render_risk_explorer(frames, models)
