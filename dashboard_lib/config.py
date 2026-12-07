@@ -25,6 +25,13 @@ def tenant_artifacts(tenant_id: str) -> Path:
 # between the written report and the live app.
 PALETTE = ["#2196F3", "#F44336", "#4CAF50", "#FF9800", "#9C27B0", "#00BCD4"]
 
+# Animated-chart styling (v7 polish): a deeper blue than PALETTE[0] so the
+# moving charts stand out on the page, plus one contrasting highlight for
+# the single most important bar in a frame (the biggest department).
+CHART_ACCENT = "#1F6FD6"
+CHART_HIGHLIGHT = "#E8833A"
+CHART_GRID = "#E3E8EF"
+
 # Risk-tier colour mapping. Red = High (act now), amber = Moderate (monitor),
 # green = Low (standard engagement).
 TIER_COLORS = {

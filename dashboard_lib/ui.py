@@ -12,6 +12,7 @@ import streamlit as st
 from lifelines import KaplanMeierFitter
 
 from .config import (
+    CHART_ACCENT,
     HIGH_RISK_THRESHOLD,
     MODERATE_RISK_THRESHOLD,
     PALETTE,
@@ -117,8 +118,42 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
     ax.legend(fontsize=8)
 
 
+# Layout room the animated figures must reserve: a tall top margin for the
+# big per-frame label (see ``frame_annotation``) and a deep bottom margin
+# for the axis labels plus the Play/Pause buttons and slider, which now
+# live *below* the plot area instead of on top of it.
+ANIMATION_TOP_MARGIN = 88
+ANIMATION_BOTTOM_MARGIN = 190
+
+# Pixel budget below the plot area, top to bottom: axis tick labels and
+# title, a gap, the Play/Pause buttons, the slider's current-value readout,
+# then the slider track and its step labels. The controls helper turns
+# these into paper-coordinate offsets for a given plot height.
+_AXIS_PX = 50
+_BUTTONS_PX = 38
+_READOUT_PX = 30
+
+
+def frame_annotation(text: str) -> dict:
+    """The big per-frame label for an animated chart (e.g. the year).
+
+    Sits in the top margin, above the plot, in the accent colour at a
+    size nobody can miss — it answers "which year am I looking at?"
+    without squinting at the slider. Each animation frame carries its
+    own copy with its own text; the figure's base layout carries the
+    final frame's, matching the data the chart opens on.
+    """
+    return {
+        "x": 0.0, "y": 1.04, "xref": "paper", "yref": "paper",
+        "xanchor": "left", "yanchor": "bottom",
+        "text": text, "showarrow": False,
+        "font": {"size": 30, "color": CHART_ACCENT},
+    }
+
+
 def plotly_animation_controls(frame_names, step_labels=None, prefix="",
-                              frame_ms: int = 700):
+                              frame_ms: int = 700, transition_ms: int = 450,
+                              plot_height: int | None = None):
     """Play/Pause buttons + a slider for an animated Plotly figure.
 
     Returns ``(updatemenus, sliders)`` layout fragments with one slider
@@ -127,15 +162,30 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
     the build-up from the first frame. Shared by the Board View trend,
     the Overview department chart, and the Survival Curves tab so the
     controls behave identically everywhere.
+
+    Both controls sit *below* the plot area (negative paper y) so they
+    can never cover the chart or its labels; ``plot_height`` (the plot
+    area's height in pixels) converts the pixel budget above into paper
+    offsets that clear the axis labels at any figure size. Frame
+    transitions are eased over ``transition_ms`` so bars and lines
+    visibly grow instead of jumping between frames. The slider's
+    current-value readout is large and accent-coloured so the year (or
+    time reached) is readable at the slider too.
     """
     labels = list(step_labels) if step_labels is not None else list(frame_names)
+    if plot_height:
+        buttons_y = -(_AXIS_PX + 8) / plot_height
+        slider_y = -(_AXIS_PX + 8 + _BUTTONS_PX + _READOUT_PX) / plot_height
+    else:
+        buttons_y, slider_y = -0.18, -0.42
     updatemenus = [{
         "type": "buttons", "direction": "left", "showactive": False,
-        "x": 0.0, "y": 1.18, "xanchor": "left", "yanchor": "top",
+        "x": 0.0, "y": buttons_y, "xanchor": "left", "yanchor": "top",
         "buttons": [
             {"label": "▶ Play", "method": "animate",
              "args": [None, {"frame": {"duration": frame_ms, "redraw": True},
-                             "transition": {"duration": 350},
+                             "transition": {"duration": transition_ms,
+                                            "easing": "cubic-in-out"},
                              "fromcurrent": True, "mode": "immediate"}]},
             {"label": "⏸ Pause", "method": "animate",
              "args": [[None], {"frame": {"duration": 0, "redraw": False},
@@ -145,11 +195,12 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
     }]
     sliders = [{
         "active": len(frame_names) - 1,
-        "x": 0.0, "y": -0.25, "len": 0.95,
+        "x": 0.0, "y": slider_y, "len": 0.95,
         "xanchor": "left", "yanchor": "top",
         "currentvalue": {"prefix": prefix, "visible": True,
-                         "xanchor": "left"},
-        "transition": {"duration": 300},
+                         "xanchor": "left",
+                         "font": {"size": 17, "color": CHART_ACCENT}},
+        "transition": {"duration": transition_ms, "easing": "cubic-in-out"},
         "steps": [
             {"label": str(label), "method": "animate",
              "args": [[name], {"frame": {"duration": 300, "redraw": True},

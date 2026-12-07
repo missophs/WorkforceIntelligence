@@ -24,8 +24,14 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from .config import PALETTE
-from .ui import plotly_animation_controls, tier_threshold_rows
+from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
+from .ui import (
+    ANIMATION_BOTTOM_MARGIN,
+    ANIMATION_TOP_MARGIN,
+    frame_annotation,
+    plotly_animation_controls,
+    tier_threshold_rows,
+)
 
 # Exit years present in the generated data (leavers carry an ExitYear;
 # everyone still at the company has none). The cumulative department
@@ -99,7 +105,9 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Employees", f"{total:,}")
     c2.metric("Share who left", f"{attrition_rate * 100:.1f}%")
-    c3.metric("Typical time at company (yrs)", f"{median_tenure:.1f}")
+    # Short label: the full "Typical time at company (yrs)" was clipped
+    # to "Typical time at company …" in the metric card.
+    c3.metric("Typical time here", f"{median_tenure:.1f} yrs")
     c4.metric(
         "High-risk employees",
         f"{high_risk}",
@@ -171,6 +179,20 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     )
 
 
+def _segment_figsize(n_groups: int) -> tuple[float, float]:
+    """Figure size for the side-by-side segment charts.
+
+    These render two to a row, so the width is sized for a half column
+    (≈5.5in) rather than a full-width figure — at full width the right
+    chart overflowed its column and its right edge (and the ``n=``
+    labels) were cut off. Rendering also passes
+    ``use_container_width=True`` so the figure scales to the column
+    exactly. Height grows with the number of groups so bar labels stay
+    readable.
+    """
+    return (5.5, max(3.0, 0.34 * n_groups))
+
+
 def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     """Horizontal bar charts of attrition rate by department and job role.
 
@@ -204,14 +226,19 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
             .sort_values("mean", ascending=True)
         )
 
-        fig, ax = plt.subplots(figsize=(6, max(3, 0.35 * len(agg))))
+        fig, ax = plt.subplots(figsize=_segment_figsize(len(agg)))
         ax.barh(agg.index, agg["mean"] * 100, color=PALETTE[0], alpha=0.85)
         for i, (rate, n) in enumerate(zip(agg["mean"], agg["size"])):
             ax.text(rate * 100 + 0.3, i, f"n={n}", va="center", fontsize=8, color="#555")
+        # Headroom past the longest bar so the "n=" labels beside the
+        # bars always land inside the axes instead of past the edge.
+        ax.set_xlim(0, float(agg["mean"].max()) * 100 * 1.22)
         ax.set(xlabel="Share who left (%)", title=f"Share who left, by {title.lower()}")
+        ax.tick_params(labelsize=9)
+        ax.title.set_size(11)
         ax.grid(axis="x", alpha=0.3)
         fig.tight_layout()
-        ax_col.pyplot(fig)
+        ax_col.pyplot(fig, use_container_width=True)
         plt.close(fig)
 
 
@@ -250,17 +277,29 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
     One frame per exit year; each frame's bars are the running totals
     up to that year. The figure opens on the final frame — every
     department's total leavers, the same counts as the table below it.
+    No in-figure title (the bold line above the chart names it, and a
+    title is what the Play buttons used to cover); instead each frame
+    carries "By end of <year>" in large type above the plot, the
+    biggest department's bar is picked out in orange, and the
+    Play/Pause buttons and slider sit below the plot area.
     """
     departments = list(cum.index)
     years = [int(y) for y in cum.columns]
     max_value = float(cum.iloc[:, -1].max())
+    plot_height = max(320, 26 * len(departments))
 
     def _trace(year: int) -> go.Bar:
         vals = [float(v) for v in cum[year]]
+        biggest = max(vals) if vals else 0.0
+        colors = [
+            CHART_HIGHLIGHT if v == biggest and biggest > 0 else CHART_ACCENT
+            for v in vals
+        ]
         return go.Bar(
             x=vals, y=departments, orientation="h",
-            marker=dict(color=PALETTE[0], opacity=0.85),
+            marker=dict(color=colors),
             text=[f"{v:,.0f}" for v in vals], textposition="outside",
+            textfont=dict(size=11, color="#333333"),
             hovertemplate=("%{y}<br>People who had left: %{x:,.0f}"
                            "<extra></extra>"),
             name=str(year),
@@ -268,18 +307,32 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
 
     fig = go.Figure(data=[_trace(years[-1])])
     fig.frames = [
-        go.Frame(data=[_trace(year)], name=str(year)) for year in years
+        go.Frame(
+            data=[_trace(year)], name=str(year),
+            layout=go.Layout(
+                annotations=[frame_annotation(f"By end of {year}")]),
+        )
+        for year in years
     ]
     menus, sliders = plotly_animation_controls(
-        [str(y) for y in years], prefix="By end of year: ")
+        [str(y) for y in years], prefix="By end of year: ",
+        plot_height=plot_height)
     fig.update_layout(
-        title="People who left, adding up year by year",
-        xaxis=dict(title="People who had left", range=[0, max_value * 1.15]),
+        annotations=[frame_annotation(f"By end of {years[-1]}")],
+        xaxis=dict(title="People who had left",
+                   range=[0, max_value * 1.15],
+                   tickfont=dict(size=12), title_font=dict(size=14),
+                   gridcolor=CHART_GRID, automargin=True),
         yaxis=dict(title="", categoryorder="array",
-                   categoryarray=departments),
+                   categoryarray=departments,
+                   tickfont=dict(size=12), automargin=True),
         updatemenus=menus, sliders=sliders,
-        margin=dict(t=90, b=100),
-        height=max(320, 34 * len(departments)),
+        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
+        height=(ANIMATION_TOP_MARGIN + plot_height
+                + ANIMATION_BOTTOM_MARGIN),
+        plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(size=13),
+        transition=dict(duration=450, easing="cubic-in-out"),
         showlegend=False,
     )
     return fig
@@ -307,7 +360,8 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         st.caption(
             "Press play to watch it build, year by year. Each bar is "
             "the total number of people who had left that department "
-            "by the end of the year on the slider."
+            "by the end of the year on the slider. The slider and Play "
+            "button drive the chart above only."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the
@@ -347,6 +401,10 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     )
     table = pd.concat([table, total_row], ignore_index=True)
 
+    st.markdown(
+        "The table and charts below cover all five years together — "
+        "they don't move with the slider."
+    )
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.caption(
         "Turnover here means the share of that department's people who "

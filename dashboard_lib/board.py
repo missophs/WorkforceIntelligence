@@ -29,8 +29,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from .config import PALETTE
-from .ui import plotly_animation_controls
+from .config import CHART_ACCENT, CHART_GRID
+from .ui import (
+    ANIMATION_BOTTOM_MARGIN,
+    ANIMATION_TOP_MARGIN,
+    frame_annotation,
+    plotly_animation_controls,
+)
 
 REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
@@ -374,35 +379,54 @@ def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
     One frame per year: frame *k* shows the line drawn up to year *k*,
     so pressing Play builds the trend progressively. The figure opens
     on the final frame — the complete series, with exactly the values
-    the previous static chart plotted.
+    the previous static chart plotted. There is deliberately no
+    in-figure title (the subheader above the chart names it, and a
+    title is what the Play buttons used to cover); instead each frame
+    carries the year in large type above the plot, and the Play/Pause
+    buttons and slider sit below the plot area.
     """
     years = [int(y) for y in trend["Year"]]
     values = [float(v) for v in trend["Turnover"]]
+    plot_height = 300
 
     def _trace(k: int) -> go.Scatter:
         return go.Scatter(
             x=years[:k], y=values[:k],
             mode="lines+markers",
-            line=dict(color=PALETTE[0], width=2),
-            marker=dict(color=PALETTE[0], size=7),
+            line=dict(color=CHART_ACCENT, width=4),
+            marker=dict(color=CHART_ACCENT, size=9,
+                        line=dict(color="white", width=1)),
             hovertemplate="Year %{x}<br>Turnover %{y:.1f}%<extra></extra>",
             name="Turnover",
         )
 
     fig = go.Figure(data=[_trace(len(years))])
     fig.frames = [
-        go.Frame(data=[_trace(k)], name=str(years[k - 1]))
+        go.Frame(
+            data=[_trace(k)], name=str(years[k - 1]),
+            layout=go.Layout(
+                annotations=[frame_annotation(str(years[k - 1]))]),
+        )
         for k in range(1, len(years) + 1)
     ]
     menus, sliders = plotly_animation_controls(
-        [str(y) for y in years], prefix="Year: ")
+        [str(y) for y in years], prefix="Year: ", plot_height=plot_height)
     fig.update_layout(
-        title="Turnover by year (approximate — see note below)",
+        annotations=[frame_annotation(str(years[-1]))],
         xaxis=dict(title="Year", tickvals=years,
-                   range=[years[0] - 0.2, years[-1] + 0.2]),
-        yaxis=dict(title="Turnover (%)", range=[0, max(values) * 1.15]),
+                   range=[years[0] - 0.2, years[-1] + 0.2],
+                   tickfont=dict(size=12), title_font=dict(size=14),
+                   showgrid=False),
+        yaxis=dict(title="Turnover (%)", range=[0, max(values) * 1.15],
+                   tickfont=dict(size=12), title_font=dict(size=14),
+                   gridcolor=CHART_GRID),
         updatemenus=menus, sliders=sliders,
-        margin=dict(t=90, b=100),
+        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
+        height=(ANIMATION_TOP_MARGIN + plot_height
+                + ANIMATION_BOTTOM_MARGIN),
+        plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(size=13),
+        transition=dict(duration=450, easing="cubic-in-out"),
         showlegend=False,
     )
     return fig
