@@ -16,8 +16,13 @@ import streamlit as st
 from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 
-from .config import PALETTE
-from .ui import plotly_animation_controls
+from .config import CHART_GRID, PALETTE
+from .ui import (
+    ANIMATION_BOTTOM_MARGIN,
+    ANIMATION_TOP_MARGIN,
+    frame_annotation,
+    plotly_animation_controls,
+)
 
 
 # Each entry: display label → (column in the processed df, encoded→label map).
@@ -133,11 +138,20 @@ def _km_frame_traces(curves: list[dict], t: float) -> list:
         xs, ys = _revealed(c["x"], c["y"], t)
         traces.append(go.Scatter(
             x=xs, y=ys, mode="lines", name=c["label"],
-            line=dict(color=c["color"], width=2, shape="hv"),
+            line=dict(color=c["color"], width=3, shape="hv"),
             hovertemplate=("Year %{x}<br>Share still here: %{y:.0%}"
                            "<extra></extra>"),
         ))
     return traces
+
+
+def _time_label(t: float) -> str:
+    """Plain-words label for how far the draw has got: "After 3 years"."""
+    if t <= 0:
+        return "Year 0 — the start"
+    if t == 1:
+        return "After 1 year"
+    return f"After {t:g} years"
 
 
 def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
@@ -146,32 +160,52 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
     One frame per event time on the shared timeline: each frame
     reveals the curves up to that year, so pressing Play draws them
     progressively. The figure opens on the final frame — the complete
-    curves, identical to what the static chart plotted.
+    curves, identical to what the static chart plotted. ``title`` (the
+    log-rank summary) is *not* drawn inside the figure — the panel
+    renders it as text above the chart, because an in-figure title is
+    what the Play buttons used to cover. Instead each frame carries
+    "After N years" in large type above the plot, and the Play/Pause
+    buttons and slider sit below the plot area.
     """
     all_x = np.unique(np.concatenate([c["x"] for c in curves]))
     thresholds = [float(v) for v in all_x]
     xmax = thresholds[-1]
+    plot_height = 300
 
     fig = go.Figure(data=_km_frame_traces(curves, xmax))
     fig.frames = [
-        go.Frame(data=_km_frame_traces(curves, t), name=f"{t:g}")
+        go.Frame(
+            data=_km_frame_traces(curves, t), name=f"{t:g}",
+            layout=go.Layout(
+                annotations=[frame_annotation(_time_label(t))]),
+        )
         for t in thresholds
     ]
     menus, sliders = plotly_animation_controls(
         [f"{t:g}" for t in thresholds],
         step_labels=[f"{t:.0f}" for t in thresholds],
         prefix="Years at company: ",
+        plot_height=plot_height,
     )
     fig.update_layout(
-        title=title,
-        xaxis=dict(title="Years at Company", range=[0, xmax]),
-        yaxis=dict(title="Share still at the company", range=[0, 1.05]),
+        annotations=[frame_annotation(_time_label(xmax))],
+        xaxis=dict(title="Years at Company", range=[0, xmax],
+                   tickfont=dict(size=12), title_font=dict(size=14),
+                   showgrid=False),
+        yaxis=dict(title="Share still at the company", range=[0, 1.05],
+                   tickfont=dict(size=12), title_font=dict(size=14),
+                   gridcolor=CHART_GRID),
         shapes=[dict(type="line", x0=0, x1=xmax, y0=0.5, y1=0.5,
                      line=dict(color="gray", width=1, dash="dash"),
                      opacity=0.5)],
         updatemenus=menus, sliders=sliders,
-        margin=dict(t=90, b=100),
-        legend=dict(font=dict(size=10)),
+        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
+        height=(ANIMATION_TOP_MARGIN + plot_height
+                + ANIMATION_BOTTOM_MARGIN),
+        plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(size=13),
+        transition=dict(duration=450, easing="cubic-in-out"),
+        legend=dict(font=dict(size=11)),
     )
     return fig
 
@@ -214,6 +248,10 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
         f"χ²={chi2:.1f}, p={p:.4f} {sig}"
     )
     curves = km_curves(df, group_col, label_map)
+    # The log-rank summary used to be the chart's in-figure title; it
+    # now sits as text above the chart so the Play controls (moved
+    # below the plot) and the big "After N years" label never cover it.
+    st.markdown(f"**{title}**")
     st.plotly_chart(
         _animated_km_figure(curves, title), use_container_width=True)
     st.caption("Press play to watch the lines draw themselves, year by year.")
