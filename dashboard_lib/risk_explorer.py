@@ -629,10 +629,15 @@ def _render_recommendations(
     )
     for i, rec in enumerate(recs, start=1):
         arrow = "↑" if rec["priority"] > 0 else "↓" if rec["priority"] < 0 else "·"
+        # The reason is named exactly as the chart above names it —
+        # the plain-English label for this driver from the same
+        # mapping/grouping (_reason_for), carrying the person's own
+        # value — never the raw column name.
+        reason_label = _reason_for(rec["feature"], emp_row)[1]
         st.markdown(
             f"**{i}. {rec['headline']}**  "
             f"<span style='color:#888;font-size:0.85em'>"
-            f"(reason: `{rec['feature']}` · push toward leaving {arrow} {rec['priority']:+.2f})</span>  \n"
+            f"(reason: {reason_label} · push toward leaving {arrow} {rec['priority']:+.2f})</span>  \n"
             f"{rec['detail']}",
             unsafe_allow_html=True,
         )

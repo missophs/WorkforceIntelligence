@@ -14,10 +14,9 @@ import numpy as np
 import streamlit as st
 from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
-from streamlit_echarts import st_echarts
 
 from .config import CHART_ACCENT, CHART_GRID, PALETTE, SURVIVAL_XMAX_YEARS
-from .ui import echarts_timeline, js_fn
+from .ui import echarts_html, echarts_timeline, js_fn
 
 # How the survival draw plays itself (v9: an ECharts timeline native
 # to the chart — see dashboard_lib.ui.echarts_timeline): a new
@@ -347,11 +346,14 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     # now sits as text above the chart so the chart's own big
     # "After N years" title never covers it.
     st.markdown(f"**{title}**")
-    st_echarts(
-        _km_echarts_options(curves),
-        height="480px",
-        key=f"survival-km-{group_col}",
-    )
+    # v11: rendered through a self-sizing HTML frame, not st_echarts
+    # — this tab's content mounts while hidden, and streamlit-echarts
+    # sized its iframe from that hidden container and never recovered
+    # (the chart sat blank live). See dashboard_lib.ui.echarts_html.
+    # Height preserved from the st_echarts call it replaces (480px).
+    # The options' js_fn placeholders are resolved to real JS
+    # functions inside the generated document by the same helper.
+    echarts_html(_km_echarts_options(curves), 480)
     st.caption(
         "The lines draw themselves as the years pass, and keep "
         "replaying. The years along the bottom show where it is."

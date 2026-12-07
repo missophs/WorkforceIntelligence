@@ -22,10 +22,10 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from streamlit_echarts import st_echarts
-
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
-from .ui import count_up_metric, echarts_timeline, tier_threshold_rows
+from .ui import (
+    count_up_metric, echarts_html, echarts_timeline, tier_threshold_rows,
+)
 
 # Exit years present in the generated data (leavers carry an ExitYear;
 # everyone still at the company has none). The cumulative department
@@ -424,11 +424,13 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
-        st_echarts(
-            _department_echarts_options(cum),
-            height="560px",
-            key="overview-dept-bars",
-        )
+        # v11: rendered through a self-sizing HTML frame, not
+        # st_echarts — this tab's content mounts while hidden, and
+        # streamlit-echarts sized its iframe from that hidden
+        # container and never recovered (the chart sat blank live).
+        # See dashboard_lib.ui.echarts_html. Height preserved from
+        # the st_echarts call it replaces (560px).
+        echarts_html(_department_echarts_options(cum), 560)
         st.caption(
             "It plays on its own, year by year, and keeps replaying. "
             "The years along the bottom show where it is — the orange "

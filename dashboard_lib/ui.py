@@ -10,9 +10,11 @@ from __future__ import annotations
 import html as _html
 import itertools
 import json as _json
+import re
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from lifelines import KaplanMeierFitter
 from streamlit_echarts import JsCode
 
@@ -193,6 +195,106 @@ def echarts_timeline(labels, play_interval_ms: int) -> dict:
         "right": "3%",
         "bottom": 4,
     }
+
+
+# ---------------------------------------------------------------------------
+# v11: self-sizing ECharts frames for the charts on hidden tabs
+#
+# streamlit-echarts 0.4.0 sizes its iframe once, when the component
+# mounts. The Overview and Survival tabs' content mounts while the
+# tab is still hidden, so those two charts measured a collapsed
+# container (~130px instead of their full height) and never
+# recovered — live, their iframes sat blank even after the tab was
+# opened and scrolled into view. (A control change that forced a
+# rerun while the tab was visible remounted the component and it
+# drew correctly, which pinned the cause on mount-time sizing.)
+# ``components.v1.html`` honours its declared height argument
+# regardless of tab visibility, so the two hidden-tab charts render
+# through :func:`echarts_html` instead: one self-contained document
+# with an explicit pixel height, ECharts loaded from CDN, the
+# options inlined, and a resize handler. The Board chart sits on
+# the default (visible) tab and works as-is — it keeps using
+# ``st_echarts`` untouched.
+# ---------------------------------------------------------------------------
+
+_ECHARTS_CDN = (
+    "https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"
+)
+
+# streamlit-echarts wraps every JS function value in this marker
+# pair (``JsCode(code).js_code``); its frontend strips the markers
+# and evaluates the code between them. The HTML path below performs
+# the same substitution itself, in the generated script text.
+_JS_PLACEHOLDER = "--x_x--0_0--"
+_JS_PLACEHOLDER_RE = re.compile(
+    '"' + _JS_PLACEHOLDER + "(.*?)" + _JS_PLACEHOLDER + '"',
+    re.DOTALL,
+)
+
+
+def _options_script(options: dict) -> str:
+    """The options as JavaScript source for an inline ``<script>``.
+
+    ``json.dumps`` first — the department-bars options are pure JSON,
+    and the survival options carry their JS functions as
+    placeholder-wrapped strings. Each placeholder string is then
+    swapped, in the script text, for the raw function source it
+    wraps (JSON-decoded first, so any escaping put the code back
+    exactly as written). The result is a JavaScript object literal,
+    not JSON: functions sit unquoted where ECharts expects them.
+    """
+    blob = _json.dumps(options)
+
+    def _unwrap(match: re.Match) -> str:
+        return _json.loads(f'"{match.group(1)}"')
+
+    return _JS_PLACEHOLDER_RE.sub(_unwrap, blob)
+
+
+def echarts_document(options: dict, height_px: int) -> str:
+    """One self-contained HTML document drawing a single ECharts
+    figure at an explicit pixel height.
+
+    Kept separate from :func:`echarts_html` so the tests can assert
+    on the exact document (CDN, height, ``setOption``, resize
+    handler, resolved JS functions) without rendering anything.
+    """
+    height_px = int(height_px)
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="{_ECHARTS_CDN}"></script>
+<style>
+  html, body {{ margin: 0; padding: 0; }}
+  #chart {{ width: 100%; height: {height_px}px; }}
+</style>
+</head>
+<body>
+<div id="chart"></div>
+<script>
+  var chart = echarts.init(document.getElementById("chart"));
+  chart.setOption({_options_script(options)});
+  window.addEventListener("resize", function () {{ chart.resize(); }});
+</script>
+</body>
+</html>"""
+
+
+def echarts_html(options: dict, height_px: int) -> None:
+    """Render an ECharts figure through a self-sizing frame.
+
+    The drop-in replacement for ``st_echarts`` on tabs whose content
+    mounts while hidden (see the section note above): the frame's
+    height is the declared ``height_px`` whatever the tab's
+    visibility, so the chart measures a real container at mount and
+    draws immediately. Timeline autoPlay/loop behaviour lives in
+    the options themselves and is unchanged.
+    """
+    components.html(
+        echarts_document(options, height_px),
+        height=int(height_px),
+    )
 
 
 _COUNT_UP_MS = 2000
