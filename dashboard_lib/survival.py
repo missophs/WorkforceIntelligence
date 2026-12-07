@@ -20,9 +20,22 @@ from .config import CHART_GRID, PALETTE
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
+    autoplay_chart,
     frame_annotation,
     plotly_animation_controls,
 )
+
+
+def _km_timing(n_frames: int) -> tuple[int, int]:
+    """(frame_ms, transition_ms) for the survival draw (v8 autoplay).
+
+    Paced so the whole draw — however many event-time frames the
+    chosen split has — takes about six seconds: each frame gets an
+    equal share, with the tween at three-quarters of the frame time
+    so the lines keep moving smoothly.
+    """
+    frame_ms = max(60, round(6000 / max(1, n_frames)))
+    return frame_ms, round(frame_ms * 0.75)
 
 
 # Each entry: display label → (column in the processed df, encoded→label map).
@@ -158,19 +171,21 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
     """Animated draw of the survival curves (Plotly).
 
     One frame per event time on the shared timeline: each frame
-    reveals the curves up to that year, so pressing Play draws them
-    progressively. The figure opens on the final frame — the complete
-    curves, identical to what the static chart plotted. ``title`` (the
-    log-rank summary) is *not* drawn inside the figure — the panel
-    renders it as text above the chart, because an in-figure title is
-    what the Play buttons used to cover. Instead each frame carries
-    "After N years" in large type above the plot, and the Play/Pause
-    buttons and slider sit below the plot area.
+    reveals the curves up to that year, so the draw is progressive.
+    The figure opens on the final frame — the complete curves,
+    identical to what the static chart plotted — and the autoplay
+    component rendered after it rewinds and redraws them on a loop
+    (v8; there are no Play/Pause buttons). ``title`` (the log-rank
+    summary) is *not* drawn inside the figure — the panel renders it
+    as text above the chart. Instead each frame carries "After N
+    years" in large type above the plot, and the slider sits below
+    the plot area.
     """
     all_x = np.unique(np.concatenate([c["x"] for c in curves]))
     thresholds = [float(v) for v in all_x]
     xmax = thresholds[-1]
     plot_height = 300
+    frame_ms, transition_ms = _km_timing(len(thresholds))
 
     fig = go.Figure(data=_km_frame_traces(curves, xmax))
     fig.frames = [
@@ -187,6 +202,8 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
         prefix="After ",
         suffix=" years",
         plot_height=plot_height,
+        frame_ms=frame_ms,
+        transition_ms=transition_ms,
     )
     fig.update_layout(
         annotations=[frame_annotation(_time_label(xmax))],
@@ -205,7 +222,7 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
                 + ANIMATION_BOTTOM_MARGIN),
         plot_bgcolor="white", paper_bgcolor="white",
         font=dict(size=13),
-        transition=dict(duration=450, easing="cubic-in-out"),
+        transition=dict(duration=transition_ms, easing="cubic-in-out"),
         legend=dict(font=dict(size=11)),
     )
     return fig
@@ -250,12 +267,20 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     )
     curves = km_curves(df, group_col, label_map)
     # The log-rank summary used to be the chart's in-figure title; it
-    # now sits as text above the chart so the Play controls (moved
-    # below the plot) and the big "After N years" label never cover it.
+    # now sits as text above the chart so the slider (below the plot)
+    # and the big "After N years" label never cover it.
     st.markdown(f"**{title}**")
-    st.plotly_chart(
-        _animated_km_figure(curves, title), use_container_width=True)
-    st.caption("Press play to watch the lines draw themselves, year by year.")
+    fig = _animated_km_figure(curves, title)
+    st.plotly_chart(fig, use_container_width=True)
+    frame_ms, transition_ms = _km_timing(len(fig.frames))
+    autoplay_chart(
+        [f.name for f in fig.frames],
+        frame_ms, transition_ms,
+    )
+    st.caption(
+        "The lines draw themselves, year by year, and keep replaying "
+        "— drag the slider to hold a moment."
+    )
 
 
 def _render_logrank_summary(lr) -> None:

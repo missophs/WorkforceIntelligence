@@ -7,8 +7,12 @@ would make it disappear when the user navigates away).
 """
 from __future__ import annotations
 
+import html as _html
+import json as _json
+
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from lifelines import KaplanMeierFitter
 
 from .config import (
@@ -120,17 +124,16 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
 
 # Layout room the animated figures must reserve: a tall top margin for the
 # big per-frame label (see ``frame_annotation``) and a deep bottom margin
-# for the axis labels plus the Play/Pause buttons and slider, which now
-# live *below* the plot area instead of on top of it.
+# for the axis labels plus the slider, which lives *below* the plot area
+# instead of on top of it.
 ANIMATION_TOP_MARGIN = 88
 ANIMATION_BOTTOM_MARGIN = 190
 
 # Pixel budget below the plot area, top to bottom: axis tick labels and
-# title, a gap, the Play/Pause buttons, the slider's current-value readout,
-# then the slider track and its step labels. The controls helper turns
-# these into paper-coordinate offsets for a given plot height.
+# title, a gap, the slider's current-value readout, then the slider track
+# and its step labels. The controls helper turns these into paper-
+# coordinate offsets for a given plot height.
 _AXIS_PX = 50
-_BUTTONS_PX = 38
 _READOUT_PX = 30
 
 
@@ -155,45 +158,33 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
                               suffix="", frame_ms: int = 700,
                               transition_ms: int = 450,
                               plot_height: int | None = None):
-    """Play/Pause buttons + a slider for an animated Plotly figure.
+    """Slider for an animated Plotly figure (v8: no Play/Pause buttons).
 
     Returns ``(updatemenus, sliders)`` layout fragments with one slider
-    step per frame. The slider starts on the *last* frame, so the chart
-    first appears complete (and prints sensibly); pressing Play replays
-    the build-up from the first frame. Shared by the Board View trend,
-    the Overview department chart, and the Survival Curves tab so the
-    controls behave identically everywhere.
+    step per frame. ``updatemenus`` is always empty: since v8 the
+    charts play themselves (see :func:`autoplay_chart`), so there are
+    no Play/Pause buttons — the slider remains for dragging to a
+    single frame by hand. The two-tuple return is kept so the three
+    chart builders' call sites don't change shape.
 
-    Both controls sit *below* the plot area (negative paper y) so they
-    can never cover the chart or its labels; ``plot_height`` (the plot
-    area's height in pixels) converts the pixel budget above into paper
-    offsets that clear the axis labels at any figure size. Frame
-    transitions are eased over ``transition_ms`` so bars and lines
-    visibly grow instead of jumping between frames. The slider's
-    current-value readout is large and accent-coloured so the year (or
-    time reached) is readable at the slider too.
+    The slider starts on the *last* frame, so the chart first appears
+    complete (and prints sensibly); the autoplay then rewinds it and
+    plays the build-up. Shared by the Board View trend, the Overview
+    department chart, and the Survival Curves tab so the slider
+    behaves identically everywhere.
+
+    The slider sits *below* the plot area (negative paper y) so it can
+    never cover the chart or its labels; ``plot_height`` (the plot
+    area's height in pixels) converts the pixel budget above into
+    paper offsets that clear the axis labels at any figure size. The
+    slider's current-value readout is large and accent-coloured so
+    the year (or time reached) is readable at the slider too.
     """
     labels = list(step_labels) if step_labels is not None else list(frame_names)
     if plot_height:
-        buttons_y = -(_AXIS_PX + 8) / plot_height
-        slider_y = -(_AXIS_PX + 8 + _BUTTONS_PX + _READOUT_PX) / plot_height
+        slider_y = -(_AXIS_PX + 8 + _READOUT_PX) / plot_height
     else:
-        buttons_y, slider_y = -0.18, -0.42
-    updatemenus = [{
-        "type": "buttons", "direction": "left", "showactive": False,
-        "x": 0.0, "y": buttons_y, "xanchor": "left", "yanchor": "top",
-        "buttons": [
-            {"label": "▶ Play", "method": "animate",
-             "args": [None, {"frame": {"duration": frame_ms, "redraw": True},
-                             "transition": {"duration": transition_ms,
-                                            "easing": "cubic-in-out"},
-                             "fromcurrent": True, "mode": "immediate"}]},
-            {"label": "⏸ Pause", "method": "animate",
-             "args": [[None], {"frame": {"duration": 0, "redraw": False},
-                               "transition": {"duration": 0},
-                               "mode": "immediate"}]},
-        ],
-    }]
+        slider_y = -0.30
     sliders = [{
         "active": len(frame_names) - 1,
         "x": 0.0, "y": slider_y, "len": 0.95,
@@ -210,7 +201,220 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
             for name, label in zip(frame_names, labels)
         ],
     }]
-    return updatemenus, sliders
+    return [], sliders
+
+
+# ---------------------------------------------------------------------------
+# v8 showpiece helpers: self-playing charts and rolling headline numbers
+# ---------------------------------------------------------------------------
+
+_AUTOPLAY_PAUSE_MS = 2500
+
+
+def _autoplay_html(frame_names, frame_ms: int, transition_ms: int,
+                   pause_ms: int = _AUTOPLAY_PAUSE_MS) -> str:
+    """The invisible component that auto-plays the chart just above it.
+
+    Kept separate from :func:`autoplay_chart` so the generated script
+    can be unit-checked (syntax + key behaviours) without a browser.
+
+    How it finds its chart: the script runs in a component iframe
+    inside the app page. It locates its *own* iframe in the parent
+    document (the one whose ``contentWindow`` is this window), then
+    walks the document in order and takes the last Plotly graph div
+    seen before that iframe — which is the chart rendered immediately
+    above the component. Everything is wrapped so that any failure
+    (no Plotly yet, no frames, reduced-motion preference) simply
+    leaves the chart sitting static on its final frame, which is how
+    every animated figure is built to open.
+    """
+    names_js = _json.dumps([str(n) for n in frame_names])
+    return f"""<script>
+(function () {{
+  "use strict";
+  try {{
+    if (window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {{
+      return;  // the visitor asked for less motion: leave the final frame
+    }}
+    var FRAME_MS = {int(frame_ms)};
+    var TRANS_MS = {int(transition_ms)};
+    var PAUSE_MS = {int(pause_ms)};
+    var EMBEDDED_NAMES = {names_js};
+
+    function findChart() {{
+      var doc = window.parent.document;
+      var mine = null;
+      var iframes = doc.querySelectorAll("iframe");
+      for (var i = 0; i < iframes.length; i++) {{
+        try {{
+          if (iframes[i].contentWindow === window) {{ mine = iframes[i]; break; }}
+        }} catch (e) {{ /* cross-origin guard: not ours, skip */ }}
+      }}
+      if (!mine) return null;
+      var all = doc.querySelectorAll(".js-plotly-plot, iframe");
+      var target = null;
+      for (var j = 0; j < all.length; j++) {{
+        if (all[j] === mine) break;
+        if (all[j].classList &&
+            all[j].classList.contains("js-plotly-plot")) {{
+          target = all[j];
+        }}
+      }}
+      return target;
+    }}
+
+    function frameNames(gd) {{
+      var td = gd && gd._transitionData;
+      var frames = (td && td._frames) || [];
+      var names = [];
+      for (var i = 0; i < frames.length; i++) {{
+        if (frames[i] && frames[i].name != null) names.push(frames[i].name);
+      }}
+      return names.length ? names : EMBEDDED_NAMES;
+    }}
+
+    var tries = 0;
+    function start() {{
+      var gd = findChart();
+      var Plotly = window.parent.Plotly;
+      if (!gd || !Plotly || !frameNames(gd).length) {{
+        if (++tries < 40) setTimeout(start, 300);  // chart still rendering
+        return;
+      }}
+      if (gd.__wiAutoplay) return;  // already looping (component re-render)
+      gd.__wiAutoplay = true;
+      var names = frameNames(gd);
+      // One full play-through, then the pause on the final frame.
+      var cycleMs = names.length * FRAME_MS + TRANS_MS + PAUSE_MS;
+      function play() {{
+        if (!gd.isConnected) {{ gd.__wiAutoplay = false; return; }}
+        try {{
+          Plotly.animate(gd, names, {{
+            frame: {{ duration: FRAME_MS, redraw: true }},
+            transition: {{ duration: TRANS_MS, easing: "cubic-in-out" }},
+            mode: "immediate"
+          }});
+        }} catch (e) {{ return; }}  // leave the chart as it stands
+        setTimeout(play, cycleMs);
+      }}
+      play();
+    }}
+    start();
+  }} catch (e) {{ /* any failure: the chart stays on its final frame */ }}
+}})();
+</script>"""
+
+
+def autoplay_chart(frame_names, frame_ms: int, transition_ms: int,
+                   pause_ms: int = _AUTOPLAY_PAUSE_MS) -> None:
+    """Make the animated Plotly chart rendered just above play itself.
+
+    Renders a zero-height component whose script (see
+    :func:`_autoplay_html`) finds that chart in the page, jumps it to
+    its first frame, plays through to the end, rests on the final
+    frame for ``pause_ms``, and loops. The frame names are embedded
+    in the component, so when the chart above changes (another
+    company, another survival split) the component changes too and
+    the script re-runs against the new chart.
+    """
+    components.html(
+        _autoplay_html(frame_names, frame_ms, transition_ms, pause_ms),
+        height=0,
+    )
+
+
+_COUNT_UP_MS = 1600
+
+_COUNT_UP_FORMATS = {
+    "money": lambda v: f"${v:,.0f}",
+    "int": lambda v: f"{v:,.0f}",
+    "pct": lambda v: f"{v:.1f}%",
+    "yrs": lambda v: f"{v:.1f} yrs",
+}
+
+_COUNT_UP_JS_FORMAT = {
+    "money": "return '$' + Math.round(v).toLocaleString('en-US');",
+    "int": "return Math.round(v).toLocaleString('en-US');",
+    "pct": "return v.toFixed(1) + '%';",
+    "yrs": "return v.toFixed(1) + ' yrs';",
+}
+
+
+def _count_up_html(label: str, target: float, kind: str,
+                   sub: str | None = None) -> str:
+    """The rolling-number card's HTML (see :func:`count_up_metric`).
+
+    The final formatted value is in the markup from the start, so
+    the card is correct with no JavaScript at all — and it is the
+    exact string the count-up lands on. When motion is allowed, the
+    script restarts the number at zero and eases it up to that same
+    string.
+    """
+    final = _COUNT_UP_FORMATS[kind](float(target))
+    sub_html = (
+        f"<div class='wi-sub'>{_html.escape(sub)}</div>" if sub else ""
+    )
+    return f"""<style>
+  body {{ margin: 0; }}
+  .wi-metric {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
+               padding: 2px 0; }}
+  .wi-label {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
+              margin-bottom: 0.25rem; }}
+  .wi-value {{ font-size: 2.25rem; font-weight: 600; line-height: 1.15; }}
+  .wi-sub {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
+            margin-top: 0.15rem; }}
+</style>
+<div class="wi-metric">
+  <div class="wi-label">{_html.escape(label)}</div>
+  <div class="wi-value" id="wi-value">{final}</div>
+  {sub_html}
+</div>
+<script>
+(function () {{
+  "use strict";
+  try {{
+    if (window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {{
+      return;  // final value is already on screen
+    }}
+    var TARGET = {float(target)!r};
+    var FINAL = {_json.dumps(final)};
+    var DURATION = {_COUNT_UP_MS};
+    function fmt(v) {{ {_COUNT_UP_JS_FORMAT[kind]} }}
+    var el = document.getElementById("wi-value");
+    var t0 = null;
+    function tick(now) {{
+      if (t0 === null) t0 = now;
+      var t = Math.min((now - t0) / DURATION, 1);
+      var eased = 1 - Math.pow(1 - t, 3);  // ease-out: fast, then settles
+      if (t >= 1) {{ el.textContent = FINAL; return; }}
+      el.textContent = fmt(TARGET * eased);
+      requestAnimationFrame(tick);
+    }}
+    requestAnimationFrame(tick);
+  }} catch (e) {{ /* the final value in the markup stays */ }}
+}})();
+</script>"""
+
+
+def count_up_metric(label: str, target: float, kind: str,
+                    sub: str | None = None) -> None:
+    """A headline number that rolls up from zero, like the website's.
+
+    A drop-in replacement for ``st.metric`` for the few numbers that
+    headline a page (Board View's top row, Overview's KPI row): same
+    label, same value, same small sub-line — but the value counts up
+    over ~1.6 seconds with an ease-out and lands exactly on the
+    formatted target. ``kind`` is one of ``"money"`` ($ + commas),
+    ``"int"`` (commas), ``"pct"`` (1 decimal + %) or ``"yrs"``
+    (1 decimal + " yrs"). Visitors who prefer reduced motion — and
+    anyone without JavaScript — simply see the final value.
+    """
+    components.html(
+        _count_up_html(label, target, kind, sub),
+        height=108 if sub else 84,
+    )
 
 
 # Glossary content kept as a module-level constant so the sidebar function

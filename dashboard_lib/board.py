@@ -33,6 +33,8 @@ from .config import CHART_ACCENT, CHART_GRID
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
+    autoplay_chart,
+    count_up_metric,
     frame_annotation,
     plotly_animation_controls,
 )
@@ -40,6 +42,11 @@ from .ui import (
 REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
 LATEST_YEAR = 2025
+
+# How slowly the trend chart plays itself (v8 autoplay): slow enough
+# to read each year as the line grows.
+TREND_FRAME_MS = 900
+TREND_TRANSITION_MS = 550
 
 
 # ---------------------------------------------------------------------------
@@ -260,27 +267,33 @@ def render_board_view(frames: dict) -> None:
         "other multipliers."
     )
 
+    # Headline numbers roll up from zero (v8) — same labels, values
+    # and sub-lines as the st.metric cards they replaced.
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric(
-        "Cost of everyone who left",
-        f"${n['total_cost']:,.0f}",
-        f"{n['n_leavers']} people",
-    )
-    c2.metric(
-        f"Cost of {LATEST_YEAR}'s leavers alone",
-        f"${n['latest_year_cost']:,.0f}",
-        f"{n['n_latest_year']} people",
-    )
-    c3.metric(
-        "Expected leavers, next 12 months",
-        f"{n['forecast_leavers']:.0f}",
-        "from the fair model's chances",
-    )
-    c4.metric(
-        "Replacement money at risk",
-        f"${n['dollars_at_risk']:,.0f}",
-        "next 12 months",
-    )
+    with c1:
+        count_up_metric(
+            "Cost of everyone who left",
+            n["total_cost"], "money",
+            f"{n['n_leavers']} people",
+        )
+    with c2:
+        count_up_metric(
+            f"Cost of {LATEST_YEAR}'s leavers alone",
+            n["latest_year_cost"], "money",
+            f"{n['n_latest_year']} people",
+        )
+    with c3:
+        count_up_metric(
+            "Expected leavers, next 12 months",
+            n["forecast_leavers"], "int",
+            "from the fair model's chances",
+        )
+    with c4:
+        count_up_metric(
+            "Replacement money at risk",
+            n["dollars_at_risk"], "money",
+            "next 12 months",
+        )
 
     st.info(_summary_paragraph(n, frames["tenant"]["short_name"]))
 
@@ -377,13 +390,14 @@ def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
     """Animated line chart of the yearly turnover trend (Plotly).
 
     One frame per year: frame *k* shows the line drawn up to year *k*,
-    so pressing Play builds the trend progressively. The figure opens
-    on the final frame — the complete series, with exactly the values
-    the previous static chart plotted. There is deliberately no
-    in-figure title (the subheader above the chart names it, and a
-    title is what the Play buttons used to cover); instead each frame
-    carries the year in large type above the plot, and the Play/Pause
-    buttons and slider sit below the plot area.
+    so the build-up is progressive. The figure opens on the final
+    frame — the complete series, with exactly the values the previous
+    static chart plotted — and the autoplay component rendered after
+    it rewinds and replays the build-up on a loop (v8; there are no
+    Play/Pause buttons). There is deliberately no in-figure title
+    (the subheader above the chart names it); instead each frame
+    carries the year in large type above the plot, and the slider
+    sits below the plot area.
     """
     years = [int(y) for y in trend["Year"]]
     values = [float(v) for v in trend["Turnover"]]
@@ -410,7 +424,8 @@ def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
         for k in range(1, len(years) + 1)
     ]
     menus, sliders = plotly_animation_controls(
-        [str(y) for y in years], prefix="Year: ", plot_height=plot_height)
+        [str(y) for y in years], prefix="Year: ", plot_height=plot_height,
+        frame_ms=TREND_FRAME_MS, transition_ms=TREND_TRANSITION_MS)
     fig.update_layout(
         annotations=[frame_annotation(str(years[-1]))],
         xaxis=dict(title="Year", tickvals=years,
@@ -426,7 +441,8 @@ def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
                 + ANIMATION_BOTTOM_MARGIN),
         plot_bgcolor="white", paper_bgcolor="white",
         font=dict(size=13),
-        transition=dict(duration=450, easing="cubic-in-out"),
+        transition=dict(duration=TREND_TRANSITION_MS,
+                        easing="cubic-in-out"),
         showlegend=False,
     )
     return fig
@@ -449,7 +465,14 @@ def _render_trend(n: dict) -> None:
     st.dataframe(table, hide_index=True, use_container_width=True)
 
     st.plotly_chart(_animated_trend_figure(trend), use_container_width=True)
-    st.caption("Press play to watch it build, year by year.")
+    autoplay_chart(
+        [str(int(y)) for y in trend["Year"]],
+        TREND_FRAME_MS, TREND_TRANSITION_MS,
+    )
+    st.caption(
+        "It builds itself, year by year, and keeps replaying — drag "
+        "the slider to hold a single year."
+    )
 
     st.caption(
         "Approximation, stated plainly: this demo's data is a snapshot, "

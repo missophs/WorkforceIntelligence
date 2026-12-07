@@ -28,6 +28,8 @@ from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
 from .ui import (
     ANIMATION_BOTTOM_MARGIN,
     ANIMATION_TOP_MARGIN,
+    autoplay_chart,
+    count_up_metric,
     frame_annotation,
     plotly_animation_controls,
     tier_threshold_rows,
@@ -37,6 +39,11 @@ from .ui import (
 # everyone still at the company has none). The cumulative department
 # chart steps through these one year at a time.
 EXIT_YEARS = [2021, 2022, 2023, 2024, 2025]
+
+# How slowly the department bars play themselves (v8 autoplay): slow
+# enough to watch each department grow year by year.
+DEPT_FRAME_MS = 900
+DEPT_TRANSITION_MS = 550
 
 
 def render_overview(frames: dict, models: dict) -> None:
@@ -102,17 +109,23 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
     median_tenure = float(np.median(df["SurvivalTime"]))
     high_risk = int((risk["RiskTier"] == "High Risk").sum())
 
+    # The four headline numbers roll up from zero (v8) — same labels,
+    # values and sub-line as the st.metric cards they replaced.
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Employees", f"{total:,}")
-    c2.metric("Share who left", f"{attrition_rate * 100:.1f}%")
+    with c1:
+        count_up_metric("Employees", total, "int")
+    with c2:
+        count_up_metric("Share who left", attrition_rate * 100, "pct")
     # Short label: the full "Typical time at company (yrs)" was clipped
     # to "Typical time at company …" in the metric card.
-    c3.metric("Typical time here", f"{median_tenure:.1f} yrs")
-    c4.metric(
-        "High-risk employees",
-        f"{high_risk}",
-        f"{high_risk / total * 100:.1f}% of workforce",
-    )
+    with c3:
+        count_up_metric("Typical time here", median_tenure, "yrs")
+    with c4:
+        count_up_metric(
+            "High-risk employees",
+            high_risk, "int",
+            f"{high_risk / total * 100:.1f}% of workforce",
+        )
 
 
 def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
@@ -277,11 +290,12 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
     One frame per exit year; each frame's bars are the running totals
     up to that year. The figure opens on the final frame — every
     department's total leavers, the same counts as the table below it.
-    No in-figure title (the bold line above the chart names it, and a
-    title is what the Play buttons used to cover); instead each frame
-    carries "By end of <year>" in large type above the plot, the
-    biggest department's bar is picked out in orange, and the
-    Play/Pause buttons and slider sit below the plot area.
+    No in-figure title (the bold line above the chart names it);
+    instead each frame carries "By end of <year>" in large type
+    above the plot, the biggest department's bar is picked out in
+    orange, and the slider sits below the plot area. The figure
+    opens on the final frame; the autoplay component rendered after
+    it rewinds and replays the build-up on a loop (v8).
     """
     departments = list(cum.index)
     years = [int(y) for y in cum.columns]
@@ -316,7 +330,8 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
     ]
     menus, sliders = plotly_animation_controls(
         [str(y) for y in years], prefix="By end of year: ",
-        plot_height=plot_height)
+        plot_height=plot_height,
+        frame_ms=DEPT_FRAME_MS, transition_ms=DEPT_TRANSITION_MS)
     fig.update_layout(
         annotations=[frame_annotation(f"By end of {years[-1]}")],
         xaxis=dict(title="People who had left",
@@ -332,7 +347,8 @@ def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
                 + ANIMATION_BOTTOM_MARGIN),
         plot_bgcolor="white", paper_bgcolor="white",
         font=dict(size=13),
-        transition=dict(duration=450, easing="cubic-in-out"),
+        transition=dict(duration=DEPT_TRANSITION_MS,
+                        easing="cubic-in-out"),
         showlegend=False,
     )
     return fig
@@ -357,11 +373,16 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         st.markdown("**People who left, adding up year by year**")
         st.plotly_chart(
             _animated_department_figure(cum), use_container_width=True)
+        autoplay_chart(
+            [str(int(y)) for y in cum.columns],
+            DEPT_FRAME_MS, DEPT_TRANSITION_MS,
+        )
         st.caption(
-            "Press play to watch it build, year by year. Each bar is "
-            "the total number of people who had left that department "
-            "by the end of the year on the slider. The slider and Play "
-            "button drive the chart above only."
+            "It builds itself, year by year, and keeps replaying. "
+            "Each bar is the total number of people who had left "
+            "that department by the end of the year on the slider. "
+            "The slider drives the chart above only — drag it to "
+            "hold a single year."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the
