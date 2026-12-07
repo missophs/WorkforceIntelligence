@@ -12,6 +12,8 @@ small and easy to navigate:
         artifacts.py       — cached loaders for pickled models and frames
         ui.py              — shared UI helpers and the persistent sidebar
         recommendations.py — rule-based retention action engine
+        exit_story.py      — per-employee narrative (pressures vs
+                             anchors, peer context) for Risk Explorer
         overview.py        — "Overview" tab
         risk_explorer.py   — "Risk Explorer" tab
         survival.py        — "Survival Curves" tab

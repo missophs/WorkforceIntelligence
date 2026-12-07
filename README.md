@@ -32,6 +32,14 @@ What the dashboard demonstrates:
 > the app itself are claimed. The original MIT LICENSE is retained in
 > this repository.
 
+> The Risk Explorer's **Exit Story** view — a per-employee narrative of
+> pressures vs. retention anchors, with peer context ("people like
+> them") — is inspired by the open-source Exit Narrative Generator by
+> Amirhossein Honardoust
+> (https://github.com/AmirhosseinHonardoust/Exit-Narrative-Generator,
+> MIT licence). The implementation here is original to this codebase
+> and runs on Meridian Group's own data and models.
+
 ---
 
 # workforce-intelligence-platform
