@@ -1,0 +1,9 @@
+**Headline findings**
+
+1. **People leave early — and the biggest reasons are ones a company can change.** When the explainer (called SHAP) added up every reason for every employee into one overall ranking, time came out on top: years at the company is the #1 item and career stage is #2, because most leaving happens early. Of the reasons a company can actually change, the heaviest are low overall satisfaction (#5 overall), daily pay rate (#6 overall), environment satisfaction (#7 overall). **Benefits sit at #8 overall**: people with weak benefits (rated 1–2 of 4) left at 28%, against 7% for people with good benefits (rated 3–4) — and the very worst-rated packages lost 44% of their people, against 3% for the best. Waiting too long for a promotion also sits high, at #11. So reviewing pay, benchmarking benefits, and keeping promotions moving are three of the moves most likely to keep people. Top performers (rated 4 of 4) left at 20% and made up 21% of everyone who left, against 21% of the workforce — so they are not leaving out of proportion, though every one lost is expensive to replace. Turnover also varies a lot by department: highest in Customer Success & Support (32% of 80 people) and Manufacturing & Quality (29%); lowest in Legal & Compliance (4%) and IT & Infrastructure (6%).
+
+2. **The first two years are the danger zone.** About 34% of people in their first two years left, against 12% of everyone else, so money spent on onboarding and early-career support does the most good.
+
+3. **Happy employees stay.** People flagged as low in overall satisfaction left at 33%, against 8% for everyone else.
+
+4. **The fair model loses nothing.** Taking gender and age out of the *when-will-they-leave* model did not hurt its accuracy score at all (the C-index, which measures how well it ranks people by risk: 0.95 for the fair model against 0.95 for the full model) — so we recommend using the fair model as the standard one.
