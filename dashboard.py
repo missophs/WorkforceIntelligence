@@ -11,9 +11,15 @@ small and easy to navigate:
         config.py          — colour palette, artifact path, fairness thresholds
         artifacts.py       — cached loaders for pickled models and frames
         ui.py              — shared UI helpers and the persistent sidebar
+        features.py        — the build pipeline's feature engineering,
+                             shared by the offline build and the
+                             Best-Fix Finder so they can never drift
         recommendations.py — rule-based retention action engine
         exit_story.py      — per-employee narrative (pressures vs
                              anchors, peer context) for Risk Explorer
+        best_fix.py        — Best-Fix Finder: re-scores the selected
+                             employee under four single changes
+        board.py           — "Board View" tab
         overview.py        — "Overview" tab
         risk_explorer.py   — "Risk Explorer" tab
         survival.py        — "Survival Curves" tab
@@ -29,6 +35,7 @@ from __future__ import annotations
 import streamlit as st
 
 from dashboard_lib.artifacts import load_frames, load_models
+from dashboard_lib.board import render_board_view
 from dashboard_lib.fairness import render_fairness_audit
 from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
@@ -49,7 +56,7 @@ st.set_page_config(
 
 
 def _render_intro() -> None:
-    """Demonstration intro box — rendered inside the Overview tab.
+    """Demonstration intro box — rendered inside the Board View tab.
 
     Frames this replication for visitors without claiming the original
     research or model development as new work.
@@ -63,7 +70,10 @@ def _render_intro() -> None:
         "is called SHAP), show *when* someone is likely to leave, and "
         "check the model treats every group fairly — before any action "
         "is taken.\n\n"
-        "Explore the seven tabs at the top of this page: **Overview** "
+        "Explore the eight tabs at the top of this page: **Board View** "
+        "for the one-page summary for the top of the company — what "
+        "leaving costs, what is coming next, and whether the company "
+        "is losing its best people — **Overview** "
         "for the big picture, "
         "**Risk Explorer** for one employee at a time and the reasons "
         "behind their risk, **Survival Curves** for *when* people leave, "
@@ -83,20 +93,26 @@ def _render_intro() -> None:
 
 
 def _render_start_here() -> None:
-    """'Start here' guide box — rendered inside the Overview tab.
+    """'Start here' guide box — rendered inside the Board View tab.
 
     Visible by default, directly under the intro, so a first-time
     visitor knows what to click, in what order.
     """
     st.info(
         "**Start here — how to use this dashboard**\n\n"
-        "Use the seven tabs at the top of this page, in order. You are "
-        "on **Overview** now:\n\n"
-        "1. **Overview** — read the headline findings box first, then the "
+        "Use the eight tabs at the top of this page, in order. You are "
+        "on **Board View** now:\n\n"
+        "1. **Board View** — the one-page summary for the top of the "
+        "company: what people leaving costs, what is coming in the "
+        "next 12 months, whether the company is losing its best "
+        "people, the trend over the last five years, and three "
+        "watch-outs picked automatically from the data. Just read "
+        "it — the app even writes the summary paragraph for you.\n\n"
+        "2. **Overview** — read the headline findings box first, then the "
         "four numbers at the top. Scroll down to see which departments "
         "and jobs lose the most people, how many leavers went early, "
         "and what drives people to leave overall.\n\n"
-        "2. **Risk Explorer** — look at one employee at a time. First use "
+        "3. **Risk Explorer** — look at one employee at a time. First use "
         "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
         "or Low), *Department* (you can pick one or more — this "
         "fictional company has 20 departments, from Engineering and "
@@ -106,20 +122,24 @@ def _render_start_here() -> None:
         "*Overtime*, *Years at company*, and "
         "the sort order. Then pick a person from the **Select an "
         "employee** list in the main area to see why they are at risk "
-        "and what to do about it.\n\n"
-        "3. **Survival Curves** — use the **Split people by** list to "
+        "and what to do about it — and, at the bottom, their Exit "
+        "Story and the Best-Fix Finder, which tests four single "
+        "changes (pay, benefits, overtime, promotion) and shows which "
+        "one the model says would help most.\n\n"
+        "4. **Survival Curves** — use the **Split people by** list to "
         "compare groups (for example, people who work overtime vs. "
         "people who don't) and see *when* each group tends to leave.\n\n"
-        "4. **Fairness Audit** — nothing to click here. Just read the "
+        "5. **Fairness Audit** — nothing to click here. Just read the "
         "tables: they check that the model does not treat any group "
         "unfairly.\n\n"
-        "5. **Pay & Equity** — also just reading: where pay sits "
+        "6. **Pay & Equity** — also just reading: where pay sits "
         "against the pay bands (the compa-ratio), by department and "
-        "for women and men.\n\n"
-        "6. **Hiring Funnel** — how hiring works: follow candidates "
+        "for women and men — and, at the bottom, what it would cost "
+        "to lift everyone to the middle of their band.\n\n"
+        "7. **Hiring Funnel** — how hiring works: follow candidates "
         "from applying to being hired, see which sources send the "
         "people who get hired, and how long filling a job takes.\n\n"
-        "7. **ROI Calculator** — pick the risk groups to act on, then "
+        "8. **ROI Calculator** — pick the risk groups to act on, then "
         "move the sliders: how well the help works, what it costs per "
         "person, and what it costs to replace someone who leaves. The "
         "money result updates as you move them."
@@ -127,12 +147,12 @@ def _render_start_here() -> None:
 
 
 def main() -> None:
-    """Wire the title, sidebar + seven tabs together.
+    """Wire the title, sidebar + eight tabs together.
 
     The tab bar comes straight after the title and caption, at the very
     top of the page, so visitors can see where to click without
     scrolling. The intro and "Start here" boxes live inside the
-    Overview tab (the tab shown first), before the Overview content.
+    Board View tab (the tab shown first), before the board content.
     """
     st.title("Workforce Intelligence")
     st.caption(
@@ -150,6 +170,7 @@ def main() -> None:
     models = load_models()
 
     (
+        board_tab,
         overview_tab,
         risk_tab,
         survival_tab,
@@ -159,6 +180,7 @@ def main() -> None:
         roi_tab,
     ) = st.tabs(
         [
+            "Board View",
             "Overview",
             "Risk Explorer",
             "Survival Curves",
@@ -168,9 +190,11 @@ def main() -> None:
             "ROI Calculator",
         ]
     )
-    with overview_tab:
+    with board_tab:
         _render_intro()
         _render_start_here()
+        render_board_view(frames)
+    with overview_tab:
         render_overview(frames, models)
     with risk_tab:
         render_risk_explorer(frames, models)

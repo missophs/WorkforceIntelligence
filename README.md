@@ -8,21 +8,40 @@ identifies flight-risk factors.
 
 What the dashboard demonstrates:
 
+- **Board View** — the one-page summary for the top of the company:
+  what people leaving cost (replacement cost at 1.0 × annual salary),
+  the expected leavers and money at risk over the next 12 months,
+  whether the company is losing its top performers, an approximate
+  five-year turnover trend, three automatically picked watch-outs,
+  and a summary paragraph the app writes itself from those numbers
 - **Attrition prediction** — flight-risk tiers for the workforce (Overview)
 - **Explainable risk** — per-employee Cox survival forecast with SHAP
-  explanations of *why* someone is at risk (Risk Explorer)
+  explanations of *why* someone is at risk (Risk Explorer), plus a
+  **Best-Fix Finder** that re-scores the selected employee under four
+  single changes (pay to band middle, benefits up a level, overtime
+  off, promotion now) using the build pipeline's own feature
+  engineering, behind a verification gate
 - **Survival analysis** — Kaplan-Meier curves showing *when* attrition is
   likely, with log-rank significance testing (Survival Curves)
 - **Fairness audit** — parity, calibration, and C-index gaps across
   protected groups (Fairness Audit)
 - **Pay & equity** — where pay sits against the pay bands: compa-ratio
   and the share of people paid below / within / above their band, by
-  department and by gender (Pay & Equity). The Overview also reports
-  how many leavers left early, in their first year or two
+  department and by gender (Pay & Equity) — and what it would cost to
+  lift everyone below the middle of their band up to the middle. The
+  Overview also reports how many leavers left early, in their first
+  year or two
 - **Hiring funnel** — candidates by source through the hiring stages,
   with yield, time-to-fill, and time-to-hire (Hiring Funnel)
 - **ROI modelling** — the estimated return on targeted retention
   interventions (ROI Calculator)
+
+Every employee also carries a **performance rating (1–4)**. The data
+was generated so that top performers who are under-rewarded (pay below
+the middle of their band, or a weak benefits package) are distinctly
+more likely to leave — "stars get poached" — while rewarded top
+performers and low performers are a little more likely to stay. The
+Board View's regretted-loss figures come from this.
 
 > Demonstration / replication note: This app — hosted on Streamlit
 > Community Cloud from this GitHub repository — replicates the
@@ -86,10 +105,11 @@ The Streamlit app (`dashboard.py`) reads pickled models and preprocessed data fr
    streamlit run dashboard.py
    ```
 
-   The app opens at <http://localhost:8501> with seven tabs:
+   The app opens at <http://localhost:8501> with eight tabs:
 
+   - **Board View** — the one-page board summary: replacement cost of leavers, next-12-months forecast and money at risk, regretted (top-performer) loss, approximate 2021–2025 turnover trend, automatic watch-outs, and an app-written summary paragraph.
    - **Overview** — headline attrition stats, department/role breakdowns, leaving-early figures, and LASSO Logistic Regression test metrics.
-   - **Risk Explorer** — per-employee Cox survival forecast + SHAP explanation.
+   - **Risk Explorer** — per-employee Cox survival forecast + SHAP explanation, Exit Story, and the Best-Fix Finder.
    - **Survival Curves** — Kaplan-Meier comparisons with log-rank significance.
    - **Fairness Audit** — parity, calibration, and C-index gaps across protected groups.
    - **Pay & Equity** — compa-ratio and band position by department and gender.
