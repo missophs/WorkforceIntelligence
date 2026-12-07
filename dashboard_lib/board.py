@@ -26,27 +26,21 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
+from streamlit_echarts import st_echarts
 
 from .config import CHART_ACCENT, CHART_GRID
-from .ui import (
-    ANIMATION_BOTTOM_MARGIN,
-    ANIMATION_TOP_MARGIN,
-    animated_chart_component,
-    count_up_metric,
-    frame_annotation,
-    plotly_animation_controls,
-)
+from .ui import count_up_metric, echarts_timeline, js_fn
 
 REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
 LATEST_YEAR = 2025
 
-# How slowly the trend chart plays itself (v8.1 self-contained
-# component): slow enough to read each year as the line grows.
-TREND_FRAME_MS = 900
-TREND_TRANSITION_MS = 550
+# How the trend chart plays itself (v9: an ECharts timeline native
+# to the chart — see dashboard_lib.ui.echarts_timeline): a new year
+# every ~1.4s, each step eased over 0.9s so the line visibly grows.
+TREND_PLAY_INTERVAL_MS = 1400
+TREND_ANIM_MS = 900
 
 
 # ---------------------------------------------------------------------------
@@ -386,67 +380,103 @@ def _render_regretted_loss(n: dict) -> None:
         st.dataframe(table, hide_index=True, use_container_width=True)
 
 
-def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
-    """Animated line chart of the yearly turnover trend (Plotly).
+def _trend_echarts_options(trend: pd.DataFrame) -> dict:
+    """ECharts options for the yearly turnover trend (v9).
 
-    One frame per year: frame *k* shows the line drawn up to year *k*,
-    so the build-up is progressive. The figure opens on the final
-    frame — the complete series, with exactly the values the previous
-    static chart plotted — and the self-contained component that
-    renders it (chart + driver script in one document) rewinds and
-    replays the build-up on a loop (v8.1; there are no Play/Pause
-    buttons). There is deliberately no in-figure title
-    (the subheader above the chart names it); instead each frame
-    carries the year in large type above the plot, and the slider
-    sits below the plot area.
+    A timeline chart: one option per year, option *k* drawing the
+    line only up to year *k* (later years padded with ``None`` so the
+    line stops there), and the ECharts timeline (autoPlay + loop, no
+    buttons) stepping through them on its own. The timeline opens on
+    the final option — the complete series, with exactly the values
+    the previous static chart plotted — and cycles from there. Each
+    option carries its year as a big title, so "which year am I
+    looking at?" is answered on the chart itself. Kept separate from
+    rendering so the options can be unit-checked directly.
     """
     years = [int(y) for y in trend["Year"]]
     values = [float(v) for v in trend["Turnover"]]
-    plot_height = 300
+    labels = [str(y) for y in years]
 
-    def _trace(k: int) -> go.Scatter:
-        return go.Scatter(
-            x=years[:k], y=values[:k],
-            mode="lines+markers",
-            line=dict(color=CHART_ACCENT, width=4),
-            marker=dict(color=CHART_ACCENT, size=9,
-                        line=dict(color="white", width=1)),
-            hovertemplate="Year %{x}<br>Turnover %{y:.1f}%<extra></extra>",
-            name="Turnover",
-        )
+    options = []
+    for k in range(len(years)):
+        data = values[:k + 1] + [None] * (len(years) - k - 1)
+        options.append({
+            "title": {
+                "text": labels[k],
+                "left": "3%",
+                "top": 0,
+                "textStyle": {
+                    "color": CHART_ACCENT,
+                    "fontSize": 20,
+                    "fontWeight": "bold",
+                },
+            },
+            "series": [{
+                "type": "line",
+                "data": data,
+                "smooth": False,
+                "symbol": "circle",
+                "symbolSize": 9,
+                "lineStyle": {"width": 4, "color": CHART_ACCENT},
+                "itemStyle": {
+                    "color": CHART_ACCENT,
+                    "borderColor": "#FFFFFF",
+                    "borderWidth": 1,
+                },
+                "areaStyle": {"color": "rgba(31, 111, 214, 0.10)"},
+                "label": {
+                    "show": True,
+                    "position": "top",
+                    "fontSize": 12,
+                    "color": "#333333",
+                    "formatter": js_fn(
+                        "function (p) { return p.value == null ? '' : "
+                        "p.value.toFixed(1) + '%'; }"
+                    ),
+                },
+            }],
+        })
 
-    fig = go.Figure(data=[_trace(len(years))])
-    fig.frames = [
-        go.Frame(
-            data=[_trace(k)], name=str(years[k - 1]),
-            layout=go.Layout(
-                annotations=[frame_annotation(str(years[k - 1]))]),
-        )
-        for k in range(1, len(years) + 1)
-    ]
-    menus, sliders = plotly_animation_controls(
-        [str(y) for y in years], prefix="Year: ", plot_height=plot_height,
-        frame_ms=TREND_FRAME_MS, transition_ms=TREND_TRANSITION_MS)
-    fig.update_layout(
-        annotations=[frame_annotation(str(years[-1]))],
-        xaxis=dict(title="Year", tickvals=years,
-                   range=[years[0] - 0.2, years[-1] + 0.2],
-                   tickfont=dict(size=12), title_font=dict(size=14),
-                   showgrid=False),
-        yaxis=dict(title="Turnover (%)", range=[0, max(values) * 1.15],
-                   tickfont=dict(size=12), title_font=dict(size=14),
-                   gridcolor=CHART_GRID),
-        updatemenus=menus, sliders=sliders,
-        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
-        height=(ANIMATION_TOP_MARGIN + plot_height
-                + ANIMATION_BOTTOM_MARGIN),
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(size=13),
-        transition=dict(duration=TREND_TRANSITION_MS,
-                        easing="cubic-in-out"),
-        showlegend=False,
-    )
-    return fig
+    return {
+        "baseOption": {
+            "timeline": echarts_timeline(labels, TREND_PLAY_INTERVAL_MS),
+            "animationDurationUpdate": TREND_ANIM_MS,
+            "animationEasingUpdate": "cubicOut",
+            "grid": {
+                "left": "3%",
+                "right": "4%",
+                "top": 58,
+                "bottom": 80,
+                "containLabel": True,
+            },
+            "tooltip": {
+                "trigger": "axis",
+                "formatter": js_fn(
+                    "function (ps) { var p = ps[0]; return p == null "
+                    "|| p.value == null ? '' : p.axisValue + "
+                    "'<br/>Turnover ' + p.value.toFixed(1) + '%'; }"
+                ),
+            },
+            "xAxis": {
+                "type": "category",
+                "data": labels,
+                "boundaryGap": False,
+                "name": "Year",
+                "axisLabel": {"fontSize": 12},
+                "nameTextStyle": {"fontSize": 14},
+            },
+            "yAxis": {
+                "type": "value",
+                "min": 0,
+                "max": round(max(values) * 1.15, 1),
+                "name": "Turnover (%)",
+                "axisLabel": {"formatter": "{value}%", "fontSize": 12},
+                "nameTextStyle": {"fontSize": 14},
+                "splitLine": {"lineStyle": {"color": CHART_GRID}},
+            },
+        },
+        "options": options,
+    }
 
 
 def _render_trend(n: dict) -> None:
@@ -465,13 +495,14 @@ def _render_trend(n: dict) -> None:
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    animated_chart_component(
-        _animated_trend_figure(trend), "anim-board-trend",
-        TREND_FRAME_MS, TREND_TRANSITION_MS,
+    st_echarts(
+        _trend_echarts_options(trend),
+        height="420px",
+        key="board-trend",
     )
     st.caption(
-        "It builds itself, year by year, and keeps replaying — drag "
-        "the slider to hold a single year."
+        "It plays on its own, year by year, and keeps replaying. "
+        "The years along the bottom show where it is."
     )
 
     st.caption(

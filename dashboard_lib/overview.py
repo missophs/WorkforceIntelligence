@@ -14,7 +14,6 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 from sklearn.metrics import (
     accuracy_score,
@@ -23,27 +22,22 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+from streamlit_echarts import st_echarts
 
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
-from .ui import (
-    ANIMATION_BOTTOM_MARGIN,
-    ANIMATION_TOP_MARGIN,
-    animated_chart_component,
-    count_up_metric,
-    frame_annotation,
-    plotly_animation_controls,
-    tier_threshold_rows,
-)
+from .ui import count_up_metric, echarts_timeline, js_fn, tier_threshold_rows
 
 # Exit years present in the generated data (leavers carry an ExitYear;
 # everyone still at the company has none). The cumulative department
 # chart steps through these one year at a time.
 EXIT_YEARS = [2021, 2022, 2023, 2024, 2025]
 
-# How slowly the department bars play themselves (v8.1 self-contained
-# component): slow enough to watch each department grow year by year.
-DEPT_FRAME_MS = 900
-DEPT_TRANSITION_MS = 550
+# How the department bars play themselves (v9: an ECharts timeline
+# native to the chart — see dashboard_lib.ui.echarts_timeline): a
+# new year every ~1.4s, each step eased over 0.9s so every bar
+# visibly grows.
+DEPT_PLAY_INTERVAL_MS = 1400
+DEPT_ANIM_MS = 900
 
 
 def render_overview(frames: dict, models: dict) -> None:
@@ -284,75 +278,108 @@ def cumulative_department_leavers(df: pd.DataFrame) -> pd.DataFrame:
     return cum.sort_values(EXIT_YEARS[-1])
 
 
-def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
-    """Animated horizontal bars: cumulative leavers per department.
+def _department_echarts_options(cum: pd.DataFrame) -> dict:
+    """ECharts options for the cumulative department bars (v9).
 
-    One frame per exit year; each frame's bars are the running totals
-    up to that year. The figure opens on the final frame — every
-    department's total leavers, the same counts as the table below it.
-    No in-figure title (the bold line above the chart names it);
-    instead each frame carries "By end of <year>" in large type
-    above the plot, the biggest department's bar is picked out in
-    orange, and the slider sits below the plot area. The figure
-    opens on the final frame; the self-contained component that
-    renders it (chart + driver script in one document) rewinds and
-    replays the build-up on a loop (v8.1).
+    A timeline chart: one option per exit year, that year's bars
+    being the running totals up to that year, and the ECharts
+    timeline (autoPlay + loop, no buttons) stepping through them on
+    its own. The timeline opens on the final option — every
+    department's total leavers, the same counts as the table below
+    the chart. Departments are listed biggest-first (the y-axis is
+    inverted so the biggest sits at the top, as in the previous
+    chart), each year's biggest bar is picked out in orange, the
+    counts sit at the bar ends, and each option carries "By end of
+    <year>" as a big title. Kept separate from rendering so the
+    options can be unit-checked directly.
     """
-    departments = list(cum.index)
     years = [int(y) for y in cum.columns]
+    # cum arrives sorted smallest-to-largest by the final year; the
+    # chart lists departments final-year descending, biggest on top.
+    departments = list(cum.index)[::-1]
     max_value = float(cum.iloc[:, -1].max())
-    plot_height = max(320, 26 * len(departments))
 
-    def _trace(year: int) -> go.Bar:
-        vals = [float(v) for v in cum[year]]
+    options = []
+    for year in years:
+        vals = [float(cum.loc[d, year]) for d in departments]
         biggest = max(vals) if vals else 0.0
-        colors = [
-            CHART_HIGHLIGHT if v == biggest and biggest > 0 else CHART_ACCENT
+        data = [
+            {
+                "value": int(v),
+                "itemStyle": {
+                    "color": (
+                        CHART_HIGHLIGHT
+                        if v == biggest and biggest > 0
+                        else CHART_ACCENT
+                    ),
+                },
+            }
             for v in vals
         ]
-        return go.Bar(
-            x=vals, y=departments, orientation="h",
-            marker=dict(color=colors),
-            text=[f"{v:,.0f}" for v in vals], textposition="outside",
-            textfont=dict(size=11, color="#333333"),
-            hovertemplate=("%{y}<br>People who had left: %{x:,.0f}"
-                           "<extra></extra>"),
-            name=str(year),
-        )
+        options.append({
+            "title": {
+                "text": f"By end of {year}",
+                "left": "3%",
+                "top": 0,
+                "textStyle": {
+                    "color": CHART_ACCENT,
+                    "fontSize": 20,
+                    "fontWeight": "bold",
+                },
+            },
+            "series": [{
+                "type": "bar",
+                "data": data,
+                "barWidth": "62%",
+                "label": {
+                    "show": True,
+                    "position": "right",
+                    "fontSize": 11,
+                    "color": "#333333",
+                    "formatter": "{c}",
+                },
+            }],
+        })
 
-    fig = go.Figure(data=[_trace(years[-1])])
-    fig.frames = [
-        go.Frame(
-            data=[_trace(year)], name=str(year),
-            layout=go.Layout(
-                annotations=[frame_annotation(f"By end of {year}")]),
-        )
-        for year in years
-    ]
-    menus, sliders = plotly_animation_controls(
-        [str(y) for y in years], prefix="By end of year: ",
-        plot_height=plot_height,
-        frame_ms=DEPT_FRAME_MS, transition_ms=DEPT_TRANSITION_MS)
-    fig.update_layout(
-        annotations=[frame_annotation(f"By end of {years[-1]}")],
-        xaxis=dict(title="People who had left",
-                   range=[0, max_value * 1.15],
-                   tickfont=dict(size=12), title_font=dict(size=14),
-                   gridcolor=CHART_GRID, automargin=True),
-        yaxis=dict(title="", categoryorder="array",
-                   categoryarray=departments,
-                   tickfont=dict(size=12), automargin=True),
-        updatemenus=menus, sliders=sliders,
-        margin=dict(t=ANIMATION_TOP_MARGIN, b=ANIMATION_BOTTOM_MARGIN),
-        height=(ANIMATION_TOP_MARGIN + plot_height
-                + ANIMATION_BOTTOM_MARGIN),
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(size=13),
-        transition=dict(duration=DEPT_TRANSITION_MS,
-                        easing="cubic-in-out"),
-        showlegend=False,
-    )
-    return fig
+    return {
+        "baseOption": {
+            "timeline": echarts_timeline(
+                [str(y) for y in years], DEPT_PLAY_INTERVAL_MS),
+            "animationDurationUpdate": DEPT_ANIM_MS,
+            "animationEasingUpdate": "cubicOut",
+            "grid": {
+                "left": "3%",
+                "right": "8%",
+                "top": 58,
+                "bottom": 80,
+                "containLabel": True,
+            },
+            "tooltip": {
+                "trigger": "item",
+                "formatter": js_fn(
+                    "function (p) { return p.name + "
+                    "'<br/>People who had left: ' + p.value; }"
+                ),
+            },
+            "xAxis": {
+                "type": "value",
+                "min": 0,
+                "max": round(max_value * 1.15, 1),
+                "name": "People who had left",
+                "axisLabel": {"fontSize": 12},
+                "nameTextStyle": {"fontSize": 14},
+                "splitLine": {"lineStyle": {"color": CHART_GRID}},
+            },
+            "yAxis": {
+                "type": "category",
+                "inverse": True,
+                "data": departments,
+                "axisLabel": {"fontSize": 12},
+                "axisTick": {"show": False},
+            },
+        },
+        "options": options,
+    }
 
 
 def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
@@ -372,16 +399,16 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
-        animated_chart_component(
-            _animated_department_figure(cum), "anim-overview-bars",
-            DEPT_FRAME_MS, DEPT_TRANSITION_MS,
+        st_echarts(
+            _department_echarts_options(cum),
+            height="560px",
+            key="overview-dept-bars",
         )
         st.caption(
-            "It builds itself, year by year, and keeps replaying. "
-            "Each bar is the total number of people who had left "
-            "that department by the end of the year on the slider. "
-            "The slider drives the chart above only — drag it to "
-            "hold a single year."
+            "It plays on its own, year by year, and keeps replaying. "
+            "The years along the bottom show where it is. Each bar "
+            "is the total number of people who had left that "
+            "department by the end of that year."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the
@@ -423,7 +450,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
 
     st.markdown(
         "The table and charts below cover all five years together — "
-        "they don't move with the slider."
+        "they don't move with the chart above."
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.caption(

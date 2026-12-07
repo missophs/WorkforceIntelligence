@@ -8,15 +8,17 @@ would make it disappear when the user navigates away).
 from __future__ import annotations
 
 import html as _html
+import itertools
 import json as _json
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 from lifelines import KaplanMeierFitter
+from streamlit_echarts import JsCode
 
 from .config import (
     CHART_ACCENT,
+    CHART_GRID,
     HIGH_RISK_THRESHOLD,
     MODERATE_RISK_THRESHOLD,
     PALETTE,
@@ -122,234 +124,85 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
     ax.legend(fontsize=8)
 
 
-# Layout room the animated figures must reserve: a tall top margin for the
-# big per-frame label (see ``frame_annotation``) and a deep bottom margin
-# for the axis labels plus the slider, which lives *below* the plot area
-# instead of on top of it.
-ANIMATION_TOP_MARGIN = 88
-ANIMATION_BOTTOM_MARGIN = 190
+# ---------------------------------------------------------------------------
+# v9 moving charts: ECharts timelines + rolling headline numbers
+#
+# The three animated charts (Board trend, Overview department bars,
+# Survival curves) are ECharts figures whose year-by-year TIMELINE is
+# native to the chart itself (``baseOption.timeline`` with autoPlay +
+# loop — see :func:`echarts_timeline`). Two Plotly attempts failed
+# live on Streamlit Cloud: a separate component reaching across
+# frames to drive the chart was silently blocked (v8), and a
+# self-contained Plotly component still never animated and cropped
+# its own slider (v8.1). The timeline needs no driver script at
+# all — the chart plays itself.
+# ---------------------------------------------------------------------------
 
-# Pixel budget below the plot area, top to bottom: axis tick labels and
-# title, a gap, the slider's current-value readout, then the slider track
-# and its step labels. The controls helper turns these into paper-
-# coordinate offsets for a given plot height.
-_AXIS_PX = 50
-_READOUT_PX = 30
+def js_fn(code: str) -> str:
+    """A JavaScript function for an ECharts option value.
 
-
-def frame_annotation(text: str) -> dict:
-    """The big per-frame label for an animated chart (e.g. the year).
-
-    Sits in the top margin, above the plot, in the accent colour at a
-    size nobody can miss — it answers "which year am I looking at?"
-    without squinting at the slider. Each animation frame carries its
-    own copy with its own text; the figure's base layout carries the
-    final frame's, matching the data the chart opens on.
+    streamlit-echarts 0.4.0 does not convert ``JsCode`` objects —
+    option values must be the placeholder-wrapped *string*
+    (``JsCode(code).js_code``); the component's frontend unwraps and
+    evaluates it. Passing the object itself dies with "Object of
+    type JsCode is not JSON serializable" when Streamlit converts
+    the component arguments.
     """
+    return JsCode(code).js_code
+
+
+def echarts_timeline(labels, play_interval_ms: int) -> dict:
+    """The shared ECharts timeline block for the three moving charts.
+
+    ``labels`` are the step names along the bottom (years for the
+    Board/Overview charts, year-marks for Survival). The timeline
+    auto-plays and loops at ``play_interval_ms`` per step, opens on
+    the *last* step (every chart first appears complete, with its
+    verified final values; the timeline cycles on from there), and
+    shows no play/previous/next buttons — the chart runs itself, so
+    there is nothing to press. The step labels are large and bold so
+    "which year am I looking at?" is answerable at a glance.
+    """
+    labels = [str(label) for label in labels]
     return {
-        "x": 0.0, "y": 1.04, "xref": "paper", "yref": "paper",
-        "xanchor": "left", "yanchor": "bottom",
-        "text": text, "showarrow": False,
-        "font": {"size": 30, "color": CHART_ACCENT},
+        "axisType": "category",
+        "autoPlay": True,
+        "loop": True,
+        "playInterval": int(play_interval_ms),
+        "data": labels,
+        "currentIndex": len(labels) - 1,
+        "controlStyle": {
+            "showPlayBtn": False,
+            "showPrevBtn": False,
+            "showNextBtn": False,
+        },
+        "label": {
+            "fontSize": 13,
+            "fontWeight": "bold",
+            "color": CHART_ACCENT,
+        },
+        "symbol": "circle",
+        "symbolSize": 10,
+        "itemStyle": {"color": "#B9CFEF"},
+        "checkpointStyle": {
+            "color": CHART_ACCENT,
+            "borderColor": CHART_ACCENT,
+        },
+        "lineStyle": {"color": CHART_GRID},
+        "left": "3%",
+        "right": "3%",
+        "bottom": 4,
     }
-
-
-def plotly_animation_controls(frame_names, step_labels=None, prefix="",
-                              suffix="", frame_ms: int = 700,
-                              transition_ms: int = 450,
-                              plot_height: int | None = None):
-    """Slider for an animated Plotly figure (v8: no Play/Pause buttons).
-
-    Returns ``(updatemenus, sliders)`` layout fragments with one slider
-    step per frame. ``updatemenus`` is always empty: since v8 the
-    charts play themselves (see :func:`animated_chart_component`), so
-    there are no Play/Pause buttons — the slider remains for dragging
-    to a single frame by hand. The two-tuple return is kept so the
-    three chart builders' call sites don't change shape.
-
-    The slider starts on the *last* frame, so the chart first appears
-    complete (and prints sensibly); the component then rewinds it and
-    plays the build-up. Shared by the Board View trend, the Overview
-    department chart, and the Survival Curves tab so the slider
-    behaves identically everywhere.
-
-    The slider sits *below* the plot area (negative paper y) so it can
-    never cover the chart or its labels; ``plot_height`` (the plot
-    area's height in pixels) converts the pixel budget above into
-    paper offsets that clear the axis labels at any figure size. The
-    slider's current-value readout is large and accent-coloured so
-    the year (or time reached) is readable at the slider too.
-    """
-    labels = list(step_labels) if step_labels is not None else list(frame_names)
-    if plot_height:
-        slider_y = -(_AXIS_PX + 8 + _READOUT_PX) / plot_height
-    else:
-        slider_y = -0.30
-    sliders = [{
-        "active": len(frame_names) - 1,
-        "x": 0.0, "y": slider_y, "len": 0.95,
-        "xanchor": "left", "yanchor": "top",
-        "currentvalue": {"prefix": prefix, "suffix": suffix, "visible": True,
-                         "xanchor": "left",
-                         "font": {"size": 17, "color": CHART_ACCENT}},
-        "transition": {"duration": transition_ms, "easing": "cubic-in-out"},
-        "steps": [
-            {"label": str(label), "method": "animate",
-             "args": [[name], {"frame": {"duration": 300, "redraw": True},
-                               "transition": {"duration": 0},
-                               "mode": "immediate"}]}
-            for name, label in zip(frame_names, labels)
-        ],
-    }]
-    return [], sliders
-
-
-# ---------------------------------------------------------------------------
-# v8 showpiece helpers: self-playing charts and rolling headline numbers
-# ---------------------------------------------------------------------------
-
-# How long an animated chart rests on its final frame before looping.
-_ANIMATED_PAUSE_MS = 2500
-
-
-def _animated_chart_html(fig, div_id: str, frame_ms: int,
-                         transition_ms: int,
-                         pause_ms: int = _ANIMATED_PAUSE_MS) -> str:
-    """One self-contained component: the chart + its driver script.
-
-    Kept separate from :func:`animated_chart_component` so the
-    generated HTML can be unit-checked (structure + script syntax)
-    without a browser.
-
-    Why one document: v8 rendered the chart with ``st.plotly_chart``
-    and a *separate* zero-height component whose script reached into
-    the parent document to drive the chart above it. On Streamlit
-    Cloud that cross-frame reach silently did nothing. Here the
-    chart markup (``fig.to_html`` with Plotly's own autoplay off —
-    this script owns playback) and the loop script live in the SAME
-    html, so the script talks to its own window's Plotly and its own
-    graph div.
-
-    The figure opens on its final frame (that is how every animated
-    figure is built — complete data, final-frame label, slider on
-    the last step). The script waits for Plotly and the registered
-    frames, hides the "Chart is loading" fallback text, then loops:
-    animate through every frame, rest on the final frame for
-    ``pause_ms``, repeat. Visitors who prefer reduced motion just
-    keep the complete final frame. Any failure leaves the chart
-    sitting complete and static, with its slider still working.
-    """
-    names_js = _json.dumps([str(f.name) for f in fig.frames])
-    chart_html = fig.to_html(
-        include_plotlyjs="cdn", full_html=False, auto_play=False,
-        div_id=div_id,
-        config={"responsive": True, "displayModeBar": False},
-    )
-    return f"""<style>body {{ margin: 0; }}</style>
-<div style="position:relative">
-  <div id="{div_id}-loading" style="position:absolute; top:10px; left:2px;
-       font-family:'Source Sans Pro',sans-serif; font-size:0.9rem;
-       color:rgba(49,51,63,0.6)">Chart is loading…</div>
-  {chart_html}
-</div>
-<script>
-(function () {{
-  "use strict";
-  var DIV_ID = {_json.dumps(div_id)};
-  var FRAME_MS = {int(frame_ms)};
-  var TRANS_MS = {int(transition_ms)};
-  var PAUSE_MS = {int(pause_ms)};
-  var EMBEDDED_NAMES = {names_js};
-
-  function frameNames(gd) {{
-    var td = gd && gd._transitionData;
-    var frames = (td && td._frames) || [];
-    var names = [];
-    for (var i = 0; i < frames.length; i++) {{
-      if (frames[i] && frames[i].name != null) {{
-        names.push(String(frames[i].name));
-      }}
-    }}
-    return names.length ? names : EMBEDDED_NAMES;
-  }}
-
-  var tries = 0;
-  function start() {{
-    var gd = document.getElementById(DIV_ID);
-    if (!gd || !window.Plotly) {{
-      if (++tries < 100) setTimeout(start, 200);  // Plotly still loading
-      return;
-    }}
-    var loading = document.getElementById(DIV_ID + "-loading");
-    if (loading) loading.style.display = "none";
-    if (window.matchMedia &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {{
-      return;  // the visitor asked for less motion: leave the final frame
-    }}
-    if (!frameNames(gd).length) {{
-      if (++tries < 100) setTimeout(start, 200);  // frames still registering
-      return;
-    }}
-    if (gd.__wiSelfPlay) return;  // already looping
-    gd.__wiSelfPlay = true;
-    var names = frameNames(gd);
-    function rest() {{
-      return new Promise(function (resolve) {{
-        setTimeout(resolve, PAUSE_MS);
-      }});
-    }}
-    function play() {{
-      if (!gd.isConnected) {{ gd.__wiSelfPlay = false; return; }}
-      var p;
-      try {{
-        p = window.Plotly.animate(gd, names, {{
-          frame: {{ duration: FRAME_MS, redraw: true }},
-          transition: {{ duration: TRANS_MS, easing: "cubic-in-out" }},
-          mode: "immediate"
-        }});
-      }} catch (e) {{
-        setTimeout(play, PAUSE_MS);  // try again after the rest pause
-        return;
-      }}
-      // Finished or interrupted (the visitor dragged the slider):
-      // either way, rest on the current frame, then loop again.
-      Promise.resolve(p).then(rest, rest).then(play);
-    }}
-    play();
-  }}
-  start();
-}})();
-</script>"""
-
-
-def animated_chart_component(fig, div_id: str, frame_ms: int,
-                             transition_ms: int,
-                             height: int | None = None,
-                             pause_ms: int = _ANIMATED_PAUSE_MS) -> None:
-    """Render an animated figure as ONE self-contained component.
-
-    The v8.1 replacement for the ``st.plotly_chart`` + separate
-    autoplay-component pair: chart and driver script share one
-    component document (see :func:`_animated_chart_html`), so the
-    chart reliably plays itself — loops through its frames, rests
-    ~2.5s on the final frame, repeats — while the figure's own
-    slider still lets the visitor drag to a single frame by hand.
-    ``div_id`` must be unique per chart ("anim-board-trend",
-    "anim-overview-bars", "anim-survival-km"). ``height`` defaults
-    to the figure's own layout height.
-    """
-    if height is None:
-        height = int(fig.layout.height) if fig.layout.height else 540
-    components.html(
-        _animated_chart_html(fig, div_id, frame_ms, transition_ms,
-                             pause_ms),
-        height=height,
-        scrolling=False,
-    )
 
 
 _COUNT_UP_MS = 2000
 _COUNT_UP_DELAY_MS = 250
+
+# Each card needs its own element id: since v9 the cards are inlined
+# into the app's main document (``st.html``), not sealed one-per-
+# iframe as the v8 components were, so ids must never repeat on a
+# page. A process-wide counter keeps them unique within every render.
+_count_up_ids = itertools.count()
 
 _COUNT_UP_FORMATS = {
     "money": lambda v: f"${v:,.0f}",
@@ -367,21 +220,24 @@ _COUNT_UP_JS_FORMAT = {
 
 
 def _count_up_html(label: str, target: float, kind: str,
-                   sub: str | None = None) -> str:
+                   sub: str | None = None,
+                   element_id: str | None = None) -> str:
     """The rolling-number card's HTML (see :func:`count_up_metric`).
 
     The final formatted value is in the markup from the start, so
     the card is correct with no JavaScript at all — and it is the
     exact string the count-up lands on. When motion is allowed, the
     script restarts the number at zero and eases it up to that same
-    string.
+    string. ``element_id`` defaults to a fresh unique id (the cards
+    share the app's main document, so no two may reuse an id).
     """
+    if element_id is None:
+        element_id = f"wi-value-{next(_count_up_ids)}"
     final = _COUNT_UP_FORMATS[kind](float(target))
     sub_html = (
         f"<div class='wi-sub'>{_html.escape(sub)}</div>" if sub else ""
     )
     return f"""<style>
-  body {{ margin: 0; }}
   .wi-metric {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
                padding: 2px 0; }}
   .wi-label {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
@@ -392,7 +248,7 @@ def _count_up_html(label: str, target: float, kind: str,
 </style>
 <div class="wi-metric">
   <div class="wi-label">{_html.escape(label)}</div>
-  <div class="wi-value" id="wi-value">{final}</div>
+  <div class="wi-value" id="{element_id}">{final}</div>
   {sub_html}
 </div>
 <script>
@@ -408,7 +264,8 @@ def _count_up_html(label: str, target: float, kind: str,
     var DURATION = {_COUNT_UP_MS};
     var START_DELAY = {_COUNT_UP_DELAY_MS};
     function fmt(v) {{ {_COUNT_UP_JS_FORMAT[kind]} }}
-    var el = document.getElementById("wi-value");
+    var el = document.getElementById({_json.dumps(element_id)});
+    if (!el) return;
     var t0 = null;
     function tick(now) {{
       if (t0 === null) t0 = now;
@@ -440,10 +297,17 @@ def count_up_metric(label: str, target: float, kind: str,
     + %) or ``"yrs"`` (1 decimal + " yrs"). Visitors who prefer
     reduced motion — and anyone without JavaScript — simply see the
     final value.
+
+    Since v9 the card is inlined into the app's main document with
+    ``st.html(..., unsafe_allow_javascript=True)`` (Streamlit 1.68
+    supports the flag): the v8 version lived in its own
+    ``components.v1`` iframe, one more sealed box between the script
+    and the page. Inline, the script and its number share one
+    document and the roll starts when the page itself renders.
     """
-    components.html(
+    st.html(
         _count_up_html(label, target, kind, sub),
-        height=108 if sub else 84,
+        unsafe_allow_javascript=True,
     )
 
 
