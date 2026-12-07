@@ -152,7 +152,8 @@ def frame_annotation(text: str) -> dict:
 
 
 def plotly_animation_controls(frame_names, step_labels=None, prefix="",
-                              frame_ms: int = 700, transition_ms: int = 450,
+                              suffix="", frame_ms: int = 700,
+                              transition_ms: int = 450,
                               plot_height: int | None = None):
     """Play/Pause buttons + a slider for an animated Plotly figure.
 
@@ -197,7 +198,7 @@ def plotly_animation_controls(frame_names, step_labels=None, prefix="",
         "active": len(frame_names) - 1,
         "x": 0.0, "y": slider_y, "len": 0.95,
         "xanchor": "left", "yanchor": "top",
-        "currentvalue": {"prefix": prefix, "visible": True,
+        "currentvalue": {"prefix": prefix, "suffix": suffix, "visible": True,
                          "xanchor": "left",
                          "font": {"size": 17, "color": CHART_ACCENT}},
         "transition": {"duration": transition_ms, "easing": "cubic-in-out"},

@@ -184,7 +184,8 @@ def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
     menus, sliders = plotly_animation_controls(
         [f"{t:g}" for t in thresholds],
         step_labels=[f"{t:.0f}" for t in thresholds],
-        prefix="Years at company: ",
+        prefix="After ",
+        suffix=" years",
         plot_height=plot_height,
     )
     fig.update_layout(
