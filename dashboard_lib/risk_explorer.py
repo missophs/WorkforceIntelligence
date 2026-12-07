@@ -6,6 +6,8 @@ Lets a user drill into an individual employee:
   - Inspect the Cox model's individual survival curve.
   - Inspect the LASSO classifier's per-employee SHAP decomposition.
   - Read rule-based retention recommendations, ranked by SHAP impact.
+  - Read the Exit Story: the same facts as a short narrative — pressures
+    vs anchors, plus a comparison with people like them.
 
 All four visuals share a single selected employee, so managers get a consistent
 picture of *who this person is*, *what the models see*, and *what to do*.
@@ -18,6 +20,7 @@ import streamlit as st
 
 from .artifacts import build_shap_explainer
 from .config import PALETTE
+from .exit_story import render_exit_story
 from .recommendations import build_recommendations
 from .ui import decode_onehot, tier_badge, tier_thresholds_markdown
 
@@ -79,6 +82,12 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
+
+    # The Exit Story re-tells this same employee's facts as a narrative —
+    # it reuses the selection, the row, and the SHAP series computed
+    # above, so it can never drift onto a different person.
+    st.divider()
+    render_exit_story(frames, emp_id, emp_row, emp_risk, shap_series)
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +281,7 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         f"**Role:** {decode_onehot(emp_row, 'JobRole')}  •  "
         f"**Job level:** {int(emp_row['JobLevel'])}  •  "
         f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}  •  "
+        f"**Benefits rating:** {int(emp_row['BenefitsSatisfaction'])} of 4  •  "
         f"**Monthly income:** \\${emp_row['MonthlyIncome']:,.0f}"
     )
 

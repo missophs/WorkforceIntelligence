@@ -97,6 +97,17 @@ RECOMMENDATION_RULES: list[tuple] = [
         "compensation cycle.",
     ),
     (
+        # Weak benefits are a standalone leaving driver in the model —
+        # the lowest rating means the package looks well below market.
+        lambda r: r.get("BenefitsSatisfaction", 99) <= 1,
+        "BenefitsSatisfaction",
+        "Review benefits package",
+        "Benefits are rated at the lowest level. The package may be "
+        "below what other employers offer — health cover, retirement, "
+        "and leave are the parts people compare first. Benchmark it "
+        "against the market and fix the biggest gaps.",
+    ),
+    (
         # Job-hopper pattern — short average tenure across prior employers.
         lambda r: r.get("AvgTenurePerCompany", 99) < 2,
         "AvgTenurePerCompany",
