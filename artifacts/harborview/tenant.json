@@ -1,0 +1,19 @@
+{
+  "id": "harborview",
+  "name": "Harborview Logistics",
+  "short_name": "Harborview",
+  "employees": 700,
+  "n_departments": 10,
+  "departments": [
+    "Operations",
+    "Manufacturing & Quality",
+    "Sales & Business Development",
+    "Customer Success & Support",
+    "IT & Infrastructure",
+    "Finance & Accounting",
+    "Marketing & Communications",
+    "Human Resources",
+    "Administration & Executive Support",
+    "Legal & Compliance"
+  ]
+}
