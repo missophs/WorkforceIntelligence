@@ -300,6 +300,24 @@ def echarts_html(options: dict, height_px: int) -> None:
 _COUNT_UP_MS = 2000
 _COUNT_UP_DELAY_MS = 250
 
+# Count-up value sizing (v12): the four Board/Overview cards sit in
+# quarter-width columns (~250-260px at desktop widths), and the
+# longest final string, "$24,294,288", is 11 glyphs. Width math:
+# Source Sans Pro semibold advances — digits and "$" are tabular at
+# 0.600em, "," is 0.278em — give 9 x 0.600 + 2 x 0.278 = 5.96em;
+# letter-spacing -0.02em over 11 glyphs takes off ~0.22em, leaving
+# ~5.74em, i.e. ~207px at 36px and ~229px at 40px. A conservative
+# cross-check with DejaVu Sans Bold (wider digits, 0.636em, and a
+# heavier weight than the live semibold) measures ~245px at 36px —
+# inside the column — but ~272px at 40px, which is NOT. So the cap
+# is 36px, not 40px: clamp(24px, 2.4vw, 36px). The 2.4vw term
+# shrinks the value on narrower windows (30.7px at a 1280px
+# viewport, the 24px floor below ~1000px, where the string is
+# ~138px and fits any realistic column). Mid-roll values are
+# shorter than the final string, so the final state is the binding
+# case. The value is nowrap + block + width 100% and sized to fit
+# whole — never overflow:hidden, which could cut digits off.
+
 # Each card needs its own element id: since v9 the cards are inlined
 # into the app's main document (``st.html``), not sealed one-per-
 # iframe as the v8 components were, so ids must never repeat on a
@@ -343,8 +361,11 @@ def _count_up_html(label: str, target: float, kind: str,
   .wi-metric {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
                padding: 2px 0; }}
   .wi-label {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
+              line-height: 1.35; min-height: 2.7em;
               margin-bottom: 0.25rem; }}
-  .wi-value {{ font-size: 2.25rem; font-weight: 600; line-height: 1.15; }}
+  .wi-value {{ display: block; width: 100%; white-space: nowrap;
+              font-size: clamp(24px, 2.4vw, 36px); font-weight: 600;
+              letter-spacing: -0.02em; line-height: 1.15; }}
   .wi-sub {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
             margin-top: 0.15rem; }}
 </style>
