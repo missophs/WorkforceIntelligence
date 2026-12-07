@@ -162,13 +162,20 @@ to things like gender and age and can carry the same patterns in quietly.
 """
 
 
-def render_sidebar() -> None:
+def render_sidebar(tenant: dict, access_note: str | None = None) -> None:
     """Render the persistent sidebar: About + glossary + footer caption.
 
     Kept deliberately short — the glossary lives inside an expander so the
-    default view is not overwhelming.
+    default view is not overwhelming. ``tenant`` is the active company's
+    metadata (name, headcount, department count) so the About text always
+    describes the company whose data is on screen. ``access_note``, when
+    given, is a short line about who is viewing (demo mode / signed-in
+    identity and role) rendered above the About text.
     """
     with st.sidebar:
+        if access_note:
+            st.markdown(access_note)
+            st.divider()
         st.markdown("### About this dashboard")
         st.markdown(
             "A tool that predicts which employees are at risk of leaving, "
@@ -177,10 +184,12 @@ def render_sidebar() -> None:
             "whether acting is worth the money."
         )
         st.markdown(
-            "**Data:** 2,500 employees of Meridian Group, a fictional "
+            f"**Data:** {int(tenant.get('employees', 0)):,} employees of "
+            f"{tenant['name']}, a fictional "
             "example company invented for this demo — every employee is "
             "made up, generated to behave like a real workforce across "
-            "20 departments. No real individuals are involved."
+            f"{int(tenant.get('n_departments', 0))} departments. No real "
+            "individuals are involved."
         )
         with st.expander("Glossary — plain English"):
             st.markdown(_GLOSSARY)

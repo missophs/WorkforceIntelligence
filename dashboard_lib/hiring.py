@@ -30,15 +30,17 @@ def render_hiring_funnel(frames: dict) -> None:
 
     st.markdown(
         "The other pages are about people *leaving*; this one is about "
-        "people *joining*. It follows every candidate for a Meridian "
-        "Group job through the hiring stages — applied, screened, "
+        f"people *joining*. It follows every candidate for a "
+        f"{frames['tenant']['name']} "
+        "job through the hiring stages — applied, screened, "
         "interviewed, offered, hired — and shows where they drop out "
         "and which sources send the people who actually get hired."
     )
     st.info(
         "**Made-up hiring data:** these candidates and job postings "
-        "were generated as an example, in the same spirit as Meridian "
-        "Group's fictional employees. In a real company this page would "
+        f"were generated as an example, in the same spirit as "
+        f"{frames['tenant']['name']}'s fictional employees. In a real "
+        "company this page would "
         "be fed by the recruiting system (the applicant tracking "
         "system, or ATS)."
     )
@@ -56,7 +58,8 @@ def render_hiring_funnel(frames: dict) -> None:
         "time-to-hire — are standard HR practice. Their use here was "
         "inspired by the open-source hr-people-analytics-pipeline by "
         "gastonjrodriguez (GitHub); the implementation is original to "
-        "this codebase and runs on Meridian Group's fictional data."
+        f"this codebase and runs on {frames['tenant']['name']}'s "
+        "fictional data."
     )
 
 

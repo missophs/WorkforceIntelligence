@@ -179,7 +179,7 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     }
 
 
-def _summary_paragraph(n: dict) -> str:
+def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     """The app-written board summary — template text, computed numbers."""
     trend = n["trend"]
     first = float(trend.loc[trend["Year"] == TREND_YEARS[0],
@@ -215,7 +215,7 @@ def _summary_paragraph(n: dict) -> str:
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
         f"**The board summary — written by the app from the numbers on "
-        f"this page.** People leaving has cost Meridian about "
+        f"this page.** People leaving has cost {short_name} about "
         f"**${n['total_cost']:,.0f}** in replacement costs across all "
         f"the exits in this data, including **${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
@@ -242,7 +242,8 @@ def render_board_view(frames: dict) -> None:
         "The one-page summary for the top of the company: what people "
         "leaving costs, what is coming next, whether the company is "
         "losing its best people, and what to watch. Every number is "
-        "worked out live from Meridian Group's (fictional) data."
+        f"worked out live from {frames['tenant']['name']}'s (fictional) "
+        "data."
     )
     st.caption(
         "**How the money figures work:** replacing a person who leaves "
@@ -275,7 +276,7 @@ def render_board_view(frames: dict) -> None:
         "next 12 months",
     )
 
-    st.info(_summary_paragraph(n))
+    st.info(_summary_paragraph(n, frames["tenant"]["short_name"]))
 
     st.divider()
     _render_forecast(n)

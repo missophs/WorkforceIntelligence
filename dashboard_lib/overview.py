@@ -43,7 +43,7 @@ def render_overview(frames: dict, models: dict) -> None:
         "how those groups are set."
     )
 
-    _render_headline_findings()
+    _render_headline_findings(frames["findings"])
 
     st.divider()
     _render_kpis(df, risk)
@@ -54,7 +54,7 @@ def render_overview(frames: dict, models: dict) -> None:
     st.divider()
     _render_segment_breakdowns(df)
 
-    _render_department_turnover(df)
+    _render_department_turnover(df, frames["tenant"])
 
     st.divider()
     _render_leaving_early(df)
@@ -70,55 +70,17 @@ def render_overview(frames: dict, models: dict) -> None:
 # Sections
 # ---------------------------------------------------------------------------
 
-def _render_headline_findings() -> None:
+def _render_headline_findings(findings_text: str) -> None:
     """Four-bullet summary of the analysis — the "if you only read one thing" box.
 
-    Content distilled from the notebook's Part 5.8 Conclusion and SHAP drivers.
-    Kept as a static string because these findings only change when the
-    underlying modelling changes, not per-session.
+    The text is per-tenant: the build writes each company's own
+    findings (from its own numbers) to ``findings.txt`` in that
+    tenant's artifact folder, and the loader puts it in
+    ``frames["findings"]``. It only changes when the underlying
+    modelling changes, not per-session.
     """
-    st.info(
-        "**Headline findings**\n\n"
-        "1. **People leave early — and pay and benefits are the biggest "
-        "reasons a company can change.** When the explainer (called "
-        "SHAP) added up every reason for every employee into one overall "
-        "ranking, time came out on top: total working years is the #1 "
-        "item and years at the company is #2, because most leaving "
-        "happens early. Of the reasons a company can actually change, "
-        "pay comes first (3rd overall) — the model's pay measure, "
-        "*MonthlyIncome (log)*, is monthly pay on a squished scale, "
-        "where a rise from $2,000 to $4,000 counts for more than a rise "
-        "from $20,000 to $22,000, because the first changes a life more. "
-        "Job level (junior staff leave most) is next, then overtime, and "
-        "**benefits are right behind at #6 overall**: people with weak "
-        "benefits (rated 1–2 of 4) left at 23%, against 8% for people "
-        "with good benefits (rated 3–4) — and the very worst-rated "
-        "packages lost 32% of their people, against 5% for the best. "
-        "Waiting too long for a promotion also sits high, at #7. So "
-        "reviewing pay, benchmarking benefits, and keeping promotions "
-        "moving are three of the moves most likely to keep people. "
-        "**And the company is losing its best people:** top performers "
-        "(rated 4 of 4) left at 20% — the highest rate of any "
-        "performance group — and made up 26% of everyone who left, "
-        "against 21% of the workforce; the pattern is sharpest for top "
-        "performers whose pay or benefits lag behind. Turnover also "
-        "varies a lot by department: highest in Customer Success & "
-        "Support (29% of 220 people) and Sales & Business Development "
-        "(24%); lowest in Strategy & Corporate Development (3%) and "
-        "Legal & Compliance (7%).\n\n"
-        "2. **The first two years are the danger zone.** About 25% of "
-        "people in their first two years left, against 12% of everyone "
-        "else, so money spent on onboarding and early-career support "
-        "does the most good.\n\n"
-        "3. **Happy employees stay.** People flagged as low in overall "
-        "satisfaction left at 22%, against 10% for everyone else.\n\n"
-        "4. **The fair model loses nothing.** Taking gender and age out "
-        "of the *when-will-they-leave* model did not hurt its accuracy "
-        "score at all (the C-index, which measures how well it ranks "
-        "people by risk: 0.94 for the fair model against 0.94 for the "
-        "full model) — so we recommend using the fair model as the "
-        "standard one."
-    )
+    if findings_text:
+        st.info(findings_text)
 
 
 def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
@@ -247,7 +209,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         plt.close(fig)
 
 
-def _render_department_turnover(df: pd.DataFrame) -> None:
+def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     """Turnover table by department, built live from the runtime data.
 
     The companion bar chart above shows the same rates visually; this table
@@ -302,8 +264,9 @@ def _render_department_turnover(df: pd.DataFrame) -> None:
     st.caption(
         "Turnover here means the share of that department's people who "
         "left. In a real company, this table would list that company's "
-        "own departments — these are the 20 departments of Meridian "
-        "Group, the fictional example company in this demo."
+        f"own departments — these are the {tenant['n_departments']} "
+        f"departments of {tenant['name']}, the fictional example "
+        "company in this demo."
     )
 
 

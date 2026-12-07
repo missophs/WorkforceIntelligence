@@ -5,10 +5,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Location of pickled artifacts produced by the notebook's final export cell.
-# Resolved relative to the repo root (i.e. the package's parent) so the app
-# works no matter where Streamlit is invoked from.
-ARTIFACTS = Path(__file__).resolve().parent.parent / "artifacts"
+# Location of the model artifacts produced by the build. Since the
+# multi-tenant build, each company ("tenant") has its own sealed
+# artifact folder: ``artifacts/<tenant_id>/`` (see
+# ``dashboard_lib.tenancy`` for the tenant registry). Loaders resolve
+# the active tenant's folder through :func:`tenant_artifacts`.
+ARTIFACTS_ROOT = Path(__file__).resolve().parent.parent / "artifacts"
+
+# Back-compatible default: the first tenant's folder. New code should
+# call ``tenant_artifacts(tenant_id)`` instead.
+ARTIFACTS = ARTIFACTS_ROOT / "meridian"
+
+
+def tenant_artifacts(tenant_id: str) -> Path:
+    """The sealed artifact directory for one tenant."""
+    return ARTIFACTS_ROOT / tenant_id
 
 # Sequential palette matching the notebook's figures so charts look consistent
 # between the written report and the live app.

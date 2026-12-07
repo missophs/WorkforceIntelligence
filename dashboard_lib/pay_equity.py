@@ -56,7 +56,8 @@ def render_pay_equity(frames: dict) -> None:
         "above band — are standard HR practice. Their use here was "
         "inspired by the open-source hr-people-analytics-pipeline by "
         "gastonjrodriguez (GitHub); the implementation is original to "
-        "this codebase and runs on Meridian Group's fictional data."
+        f"this codebase and runs on {frames['tenant']['name']}'s "
+        "fictional data."
     )
 
 

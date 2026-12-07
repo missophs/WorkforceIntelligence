@@ -73,7 +73,8 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 
     # SHAP values are needed twice: to draw the feature-importance plot *and*
     # to rank the retention recommendations. Compute once, share across both.
-    shap_series = _compute_shap(models, X_full, emp_id)
+    shap_series = _compute_shap(models, X_full, emp_id,
+                                frames["tenant"]["id"])
 
     left, right = st.columns(2)
     with left:
@@ -294,7 +295,8 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
     )
 
 
-def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int) -> pd.Series:
+def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int,
+                  tenant_id: str) -> pd.Series:
     """Compute SHAP values for a single employee and return as an indexed Series.
 
     LASSO is a linear model, so we use ``shap.LinearExplainer`` (cheap, exact
@@ -307,7 +309,8 @@ def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int) -> pd.Series:
     # distribution. The cached explainer means this only happens once per
     # session even though we rebuild ``X_full_scaled`` per call.
     X_full_scaled = scaler.transform(X_full)
-    explainer = build_shap_explainer(models["lasso"], X_full_scaled)
+    explainer = build_shap_explainer(tenant_id, models["lasso"],
+                                     X_full_scaled)
 
     # Scale just the selected row and pull its SHAP values. ``shap_values``
     # returns shape (1, n_features) for a single row; take row 0.
