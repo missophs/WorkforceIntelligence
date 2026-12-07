@@ -91,9 +91,11 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
     Returns a dict of every filter's current value. Kept in the sidebar (not
     the main area) to leave the centre column for the employee detail view.
 
-    Three additional filters beyond the basic tier selector keep the 1,470-row
+    Additional filters beyond the basic tier selector keep the 1,470-row
     employee dropdown navigable:
       - Department (derived from one-hot columns)
+      - Gender (from the GenderLabel column: Female / Male)
+      - Age group (from the AgeBracket column: three brackets)
       - Overtime  (All / Yes / No)
       - Tenure range (years at company)
     """
@@ -101,6 +103,11 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
     # pick by display name rather than having to think in column prefixes.
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     dept_options = sorted(c.replace("Department_", "") for c in dept_cols)
+
+    # Gender and age-group options come straight from the processed
+    # columns the Fairness Audit also uses, in a fixed plain order.
+    gender_options = ["Female", "Male"]
+    age_options = ["Young (<35)", "Mid (35-49)", "Senior (50+)"]
 
     tenure_min = int(df["YearsAtCompany"].min())
     tenure_max = int(df["YearsAtCompany"].max())
@@ -116,6 +123,16 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
             "Department",
             options=dept_options,
             default=dept_options,
+        )
+        gender_filter = st.multiselect(
+            "Gender (women / men)",
+            options=gender_options,
+            default=gender_options,
+        )
+        age_filter = st.multiselect(
+            "Age group",
+            options=age_options,
+            default=age_options,
         )
         overtime_filter = st.radio(
             "Overtime",
@@ -136,6 +153,8 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
     return {
         "tiers": tier_filter,
         "departments": dept_filter,
+        "genders": gender_filter,
+        "age_groups": age_filter,
         "overtime": overtime_filter,
         "tenure_range": tenure_range,
         "sort_mode": sort_mode,
@@ -145,7 +164,7 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
 def _filter_candidates(
     risk: pd.DataFrame, df: pd.DataFrame, filters: dict
 ) -> pd.DataFrame:
-    """Apply tier + department + overtime + tenure filters, then sort."""
+    """Apply tier + department + gender + age + overtime + tenure filters, then sort."""
     # Start with the tier filter on the risk frame.
     mask = risk["RiskTier"].isin(filters["tiers"])
 
@@ -159,6 +178,19 @@ def _filter_candidates(
             mask &= dept_mask
     else:
         # Empty dept list = "no departments selected" = show nothing.
+        mask &= pd.Series(False, index=risk.index)
+
+    # Gender filter — same rule as department: an empty selection
+    # shows nothing.
+    if filters["genders"]:
+        mask &= df["GenderLabel"].reindex(risk.index).isin(filters["genders"])
+    else:
+        mask &= pd.Series(False, index=risk.index)
+
+    # Age group filter — same rule again.
+    if filters["age_groups"]:
+        mask &= df["AgeBracket"].reindex(risk.index).isin(filters["age_groups"])
+    else:
         mask &= pd.Series(False, index=risk.index)
 
     # Overtime filter — radio so it's always one of three states.

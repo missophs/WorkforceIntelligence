@@ -52,6 +52,8 @@ def render_overview(frames: dict, models: dict) -> None:
     st.divider()
     _render_segment_breakdowns(df)
 
+    _render_department_turnover(df)
+
     st.divider()
     _render_global_feature_importance(frames, models)
 
@@ -225,6 +227,66 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         fig.tight_layout()
         ax_col.pyplot(fig)
         plt.close(fig)
+
+
+def _render_department_turnover(df: pd.DataFrame) -> None:
+    """Turnover table by department, built live from the runtime data.
+
+    The companion bar chart above shows the same rates visually; this table
+    gives the exact numbers — how many people each department has, how many
+    left, and the share who left (its turnover) — sorted worst first, with
+    the whole-company line at the bottom for comparison.
+    """
+    st.subheader("Turnover by department")
+
+    dept_cols = [c for c in df.columns if c.startswith("Department_")]
+    if not dept_cols:
+        return
+
+    # Reconstruct the department label from the one-hot columns, as in the
+    # segment charts above.
+    label = df[dept_cols].idxmax(axis=1).str.replace("Department_", "", regex=False)
+    agg = (
+        pd.DataFrame({"Department": label, "Attrition": df["Attrition"]})
+        .groupby("Department")["Attrition"]
+        .agg(people="size", left="sum")
+        .reset_index()
+    )
+    agg["turnover"] = agg["left"] / agg["people"] * 100
+    agg = agg.sort_values("turnover", ascending=False)
+
+    table = pd.DataFrame(
+        {
+            "Department": agg["Department"],
+            "People": agg["people"].astype(int).map("{:,}".format),
+            "People who left": agg["left"].astype(int).map("{:,}".format),
+            "Turnover (share who left)": agg["turnover"].map("{:.1f}%".format),
+        }
+    )
+
+    # Whole-company line, kept at the bottom rather than sorted in with the
+    # departments, so it reads as the comparison figure.
+    total_people = int(len(df))
+    total_left = int(df["Attrition"].sum())
+    total_row = pd.DataFrame(
+        {
+            "Department": ["All departments (whole company)"],
+            "People": [f"{total_people:,}"],
+            "People who left": [f"{total_left:,}"],
+            "Turnover (share who left)": [
+                f"{total_left / total_people * 100:.1f}%"
+            ],
+        }
+    )
+    table = pd.concat([table, total_row], ignore_index=True)
+
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.caption(
+        "Turnover here means the share of that department's people who "
+        "left. In a real company, this table would list that company's "
+        "own departments — these are the three departments in this "
+        "example data."
+    )
 
 
 def _render_global_feature_importance(frames: dict, models: dict) -> None:
