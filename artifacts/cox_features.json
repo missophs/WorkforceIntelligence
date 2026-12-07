@@ -16,7 +16,8 @@
     "WorkLifeBalance",
     "JobInvolvement",
     "PerformanceRating",
-    "StockOptionLevel"
+    "StockOptionLevel",
+    "BenefitsSatisfaction"
   ],
   "full": [
     "Age",
@@ -37,6 +38,7 @@
     "WorkLifeBalance",
     "JobInvolvement",
     "PerformanceRating",
-    "StockOptionLevel"
+    "StockOptionLevel",
+    "BenefitsSatisfaction"
   ]
 }
