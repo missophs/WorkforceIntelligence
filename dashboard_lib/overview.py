@@ -25,7 +25,7 @@ from sklearn.metrics import (
 from streamlit_echarts import st_echarts
 
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
-from .ui import count_up_metric, echarts_timeline, js_fn, tier_threshold_rows
+from .ui import count_up_metric, echarts_timeline, tier_threshold_rows
 
 # Exit years present in the generated data (leavers carry an ExitYear;
 # everyone still at the company has none). The cumulative department
@@ -279,42 +279,58 @@ def cumulative_department_leavers(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _department_echarts_options(cum: pd.DataFrame) -> dict:
-    """ECharts options for the cumulative department bars (v9).
+    """ECharts options for the cumulative department bars (v9, race
+    form since v10).
 
-    A timeline chart: one option per exit year, that year's bars
-    being the running totals up to that year, and the ECharts
-    timeline (autoPlay + loop, no buttons) stepping through them on
-    its own. The timeline opens on the final option — every
-    department's total leavers, the same counts as the table below
-    the chart. Departments are listed biggest-first (the y-axis is
-    inverted so the biggest sits at the top, as in the previous
-    chart), each year's biggest bar is picked out in orange, the
-    counts sit at the bar ends, and each option carries "By end of
-    <year>" as a big title. Kept separate from rendering so the
+    A timeline chart in the canonical bar-race shape: the
+    ``baseOption`` carries only what never changes — the timeline
+    itself, the shared value axis, the grid — and *every* option is
+    self-contained, with its own y-axis listing that year's
+    departments in that year's order (biggest first) and its own
+    series data aligned to that order. The series carries
+    ``realtimeSort``, so as the timeline steps year to year the bars
+    re-sort themselves live and departments visibly overtake each
+    other. (The v9 form kept the categories only in the baseOption
+    axis and asked the timeline merge to line them up with each
+    option's data — the race form removes that dependency, and it is
+    also the shape the ECharts bar-race examples use.) The timeline
+    opens on the final option — every department's total leavers,
+    the same counts as the table below the chart. Each year's
+    biggest bar is picked out in orange, the counts sit at the bar
+    ends, and each option carries "By end of <year>" as a big title.
+
+    No JavaScript functions anywhere in these options: the tooltip
+    and the bar labels use ECharts' built-in ``{b}`` / ``{c}``
+    template strings, so the whole structure is plain JSON (the
+    tests round-trip it). Kept separate from rendering so the
     options can be unit-checked directly.
     """
     years = [int(y) for y in cum.columns]
-    # cum arrives sorted smallest-to-largest by the final year; the
-    # chart lists departments final-year descending, biggest on top.
-    departments = list(cum.index)[::-1]
     max_value = float(cum.iloc[:, -1].max())
 
     options = []
     for year in years:
-        vals = [float(cum.loc[d, year]) for d in departments]
-        biggest = max(vals) if vals else 0.0
+        # This year's running order: cumulative count descending,
+        # department name as a stable tiebreak so two equal bars
+        # never swap places between visits.
+        order = sorted(
+            cum.index,
+            key=lambda d: (-float(cum.loc[d, year]), str(d)),
+        )
+        biggest = float(cum[year].max())
         data = [
             {
-                "value": int(v),
+                "value": int(cum.loc[d, year]),
                 "itemStyle": {
                     "color": (
                         CHART_HIGHLIGHT
-                        if v == biggest and biggest > 0
+                        if float(cum.loc[d, year]) == biggest
+                        and biggest > 0
                         else CHART_ACCENT
                     ),
                 },
             }
-            for v in vals
+            for d in order
         ]
         options.append({
             "title": {
@@ -327,8 +343,16 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
                     "fontWeight": "bold",
                 },
             },
+            "yAxis": {
+                "type": "category",
+                "inverse": True,
+                "data": [str(d) for d in order],
+                "axisLabel": {"fontSize": 12},
+                "axisTick": {"show": False},
+            },
             "series": [{
                 "type": "bar",
+                "realtimeSort": True,
                 "data": data,
                 "barWidth": "62%",
                 "label": {
@@ -341,10 +365,21 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
             }],
         })
 
+    timeline = echarts_timeline(
+        [str(y) for y in years], DEPT_PLAY_INTERVAL_MS)
+    # The timeline's current-point marker is the chart's "you are
+    # here": make it unmissable — the same orange as the biggest
+    # bar, larger than the other year dots, with a ring around it.
+    timeline["checkpointStyle"] = {
+        "color": CHART_HIGHLIGHT,
+        "borderColor": CHART_HIGHLIGHT,
+        "borderWidth": 2,
+        "symbolSize": 16,
+    }
+
     return {
         "baseOption": {
-            "timeline": echarts_timeline(
-                [str(y) for y in years], DEPT_PLAY_INTERVAL_MS),
+            "timeline": timeline,
             "animationDurationUpdate": DEPT_ANIM_MS,
             "animationEasingUpdate": "cubicOut",
             "grid": {
@@ -356,10 +391,7 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
             },
             "tooltip": {
                 "trigger": "item",
-                "formatter": js_fn(
-                    "function (p) { return p.name + "
-                    "'<br/>People who had left: ' + p.value; }"
-                ),
+                "formatter": "{b}<br/>People who had left: {c}",
             },
             "xAxis": {
                 "type": "value",
@@ -369,13 +401,6 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
                 "axisLabel": {"fontSize": 12},
                 "nameTextStyle": {"fontSize": 14},
                 "splitLine": {"lineStyle": {"color": CHART_GRID}},
-            },
-            "yAxis": {
-                "type": "category",
-                "inverse": True,
-                "data": departments,
-                "axisLabel": {"fontSize": 12},
-                "axisTick": {"show": False},
             },
         },
         "options": options,
@@ -406,9 +431,11 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         )
         st.caption(
             "It plays on its own, year by year, and keeps replaying. "
-            "The years along the bottom show where it is. Each bar "
-            "is the total number of people who had left that "
-            "department by the end of that year."
+            "The years along the bottom show where it is — the orange "
+            "dot marks the year you are looking at. Each bar is the "
+            "total number of people who had left that department by "
+            "the end of that year, and the bars swap places as the "
+            "totals grow: the orange bar is that year's biggest."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the

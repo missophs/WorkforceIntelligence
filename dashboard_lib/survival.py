@@ -16,7 +16,7 @@ from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 from streamlit_echarts import st_echarts
 
-from .config import CHART_ACCENT, CHART_GRID, PALETTE
+from .config import CHART_ACCENT, CHART_GRID, PALETTE, SURVIVAL_XMAX_YEARS
 from .ui import echarts_timeline, js_fn
 
 # How the survival draw plays itself (v9: an ECharts timeline native
@@ -142,11 +142,10 @@ def _step_value(x: np.ndarray, y: np.ndarray, t: float) -> float:
 def _km_marks(xmax: float) -> list[float]:
     """The timeline's year-marks for the survival draw.
 
-    Every five years up to the longest time anyone in the data spent
-    at the company, plus that final year itself if it isn't already
-    a mark (e.g. 0, 5, …, 35, 38). Stepping mark to mark keeps the
-    draw to a handful of readable stages instead of one per event
-    time.
+    Every five years up to ``xmax`` (already capped at
+    ``SURVIVAL_XMAX_YEARS`` by the caller), plus ``xmax`` itself if it
+    isn't already a mark. Stepping mark to mark keeps the draw to a
+    handful of readable stages instead of one per event time.
     """
     marks = [float(t) for t in range(0, int(xmax) + 1, 5)]
     if marks[-1] != float(xmax):
@@ -217,18 +216,27 @@ def _km_option_series(curves: list[dict], t: float) -> list[dict]:
 def _km_echarts_options(curves: list[dict]) -> dict:
     """ECharts options for the animated Kaplan-Meier draw (v9).
 
-    A timeline chart: one option per year-mark (0, 5, 10, …, the
-    longest tenure in the data), each option revealing the curves
-    only up to that year, and the ECharts timeline (autoPlay + loop,
-    no buttons) stepping through them on its own. The timeline opens
-    on the final option — the complete curves, identical to what the
+    A timeline chart: one option per year-mark (0, 5, 10, 15, 20),
+    each option revealing the curves only up to that year, and the
+    ECharts timeline (autoPlay + loop, no buttons) stepping through
+    them on its own. The timeline opens on the final option — the
+    complete curves as far as the chart goes, identical to what the
     static chart plotted — and cycles from there. Each option
     carries "After N years" as a big title. The log-rank summary is
     *not* part of the chart: the panel renders it as text above.
     Kept separate from rendering so the options can be unit-checked
     directly.
+
+    The x-axis stops at ``SURVIVAL_XMAX_YEARS`` (20), however long
+    the longest tenure in the data is: the fits are computed on the
+    full data, but no point past 20 years is displayed — by then the
+    groups still being tracked are tiny and the extra axis mostly
+    squashed the readable part of the chart.
     """
-    xmax = float(max(c["x"].max() for c in curves))
+    xmax = min(
+        float(max(c["x"].max() for c in curves)),
+        float(SURVIVAL_XMAX_YEARS),
+    )
     marks = _km_marks(xmax)
     labels = [c["label"] for c in curves]
 

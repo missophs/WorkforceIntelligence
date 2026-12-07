@@ -14,13 +14,15 @@ picture of *who this person is*, *what the models see*, and *what to do*.
 """
 from __future__ import annotations
 
+import re
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
 from .artifacts import build_shap_explainer
 from .best_fix import render_best_fix
-from .config import PALETTE
+from .config import PALETTE, SURVIVAL_XMAX_YEARS
 from .exit_story import render_exit_story
 from .recommendations import build_recommendations
 from .ui import decode_onehot, tier_badge, tier_thresholds_markdown
@@ -80,7 +82,7 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     with left:
         _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row)
     with right:
-        _render_shap_panel(shap_series)
+        _render_shap_panel(shap_series, emp_row)
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
@@ -347,6 +349,11 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
         xlabel="Years",
         ylabel="Chance of still being here",
         ylim=(0, 1.02),
+        # Same 20-year cap as the Survival Curves tab: the model's
+        # line technically runs as far as the longest tenure in the
+        # data, but past 20 years it is flat for almost everyone and
+        # the interesting part gets squashed into the left edge.
+        xlim=(0, SURVIVAL_XMAX_YEARS),
         title="Fair Cox model (predicts when people leave) — forecast for this person",
     )
     ax.legend(fontsize=8)
@@ -355,23 +362,218 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     plt.close(fig)
 
 
-def _render_shap_panel(shap_series: pd.Series) -> None:
-    """Top-12 SHAP bar chart for the selected employee."""
+# ---------------------------------------------------------------------------
+# Reasons chart: group the model's raw SHAP values into real-world reasons
+#
+# The LASSO feature matrix (X_full) is written for the model, not for
+# people: it keeps both a measure and its log transform (``YearsAtCompany``
+# *and* ``YearsAtCompany_log``), and it spreads each category across
+# ~100 one-hot columns (``JobRole_Research Engineer`` …). Plotting the
+# raw top 12 therefore showed the same fact twice under two code names
+# and never said what the person's actual value was — the exact
+# complaint that prompted this rework. SHAP values are additive, so
+# summing the slices of one real-world reason into a single bar is
+# legitimate: the grouped bars still add up to the person's score.
+# ---------------------------------------------------------------------------
+
+# Plain-English name for every non-one-hot feature in X_full.
+_REASON_LABELS = {
+    "Age": "Age",
+    "BenefitsSatisfaction": "Benefits rating",
+    "DailyRate": "Daily rate",
+    "DistanceFromHome": "Distance from home",
+    "Education": "Education level",
+    "EnvironmentSatisfaction": "Workplace environment rating",
+    "Gender": "Gender",
+    "HourlyRate": "Hourly rate",
+    "JobInvolvement": "Job involvement rating",
+    "JobLevel": "Job level",
+    "JobSatisfaction": "Job satisfaction rating",
+    "MonthlyIncome": "Monthly pay",
+    "MonthlyRate": "Monthly rate",
+    "NumCompaniesWorked": "Companies worked at before",
+    "OverTime": "Works overtime",
+    "PercentSalaryHike": "Last pay rise",
+    "PerformanceRating": "Performance rating",
+    "RelationshipSatisfaction": "Relationship satisfaction rating",
+    "StockOptionLevel": "Stock options level",
+    "TotalWorkingYears": "Total years worked",
+    "TrainingTimesLastYear": "Training sessions last year",
+    "WorkLifeBalance": "Work-life balance rating",
+    "YearsAtCompany": "Time at this company",
+    "YearsInCurrentRole": "Time in current role",
+    "YearsSinceLastPromotion": "Time since last promotion",
+    "YearsWithCurrManager": "Time with current manager",
+    "TenureCompanyRatio": "Share of career at this company",
+    "TenureRoleRatio": "Share of career in this role",
+    "TenureManagerRatio": "Share of career with this manager",
+    "AvgTenurePerCompany": "Average time per company",
+    "PromotionLagRatio": "Promotion wait vs time in role",
+    "CareerStage": "Career stage",
+    "SatisfactionMean": "Average satisfaction rating",
+    "SatisfactionMin": "Lowest satisfaction rating",
+    "SatisfactionStd": "Spread of satisfaction ratings",
+    "LowSatisfactionFlag": "Has a very low satisfaction rating",
+    "WLBJobComposite": "Work-life and job ratings combined",
+}
+
+# One-hot families in X_full: column prefix → the plain name of the
+# thing the family encodes. A family's columns are summed into one
+# reason, labelled with the category this person actually has.
+_ONEHOT_FAMILY_LABELS = {
+    "Department": "Department",
+    "JobRole": "Job role",
+    "EducationField": "Education field",
+    "MaritalStatus": "Marital status",
+    "BusinessTravel": "Business travel",
+}
+
+
+def _years_text(value) -> str:
+    n = int(round(float(value)))
+    return f"{n} year" if n == 1 else f"{n} years"
+
+
+def _rating4_text(value) -> str:
+    return f"{int(round(float(value)))} of 4"
+
+
+def _money_text(value) -> str:
+    return f"${float(value):,.0f}"
+
+
+def _yes_no_text(value) -> str:
+    return "Yes" if float(value) else "No"
+
+
+def _percent_text(value) -> str:
+    return f"{float(value) * 100:.0f}%"
+
+
+# How each feature's own value is written next to its plain name, so
+# the bar reads as a fact about this person ("Monthly pay — $2,646").
+_VALUE_TEXT = {
+    "YearsAtCompany": _years_text,
+    "TotalWorkingYears": _years_text,
+    "YearsInCurrentRole": _years_text,
+    "YearsSinceLastPromotion": _years_text,
+    "YearsWithCurrManager": _years_text,
+    "AvgTenurePerCompany": lambda v: f"{float(v):.1f} years",
+    "MonthlyIncome": _money_text,
+    "MonthlyRate": _money_text,
+    "DailyRate": _money_text,
+    "HourlyRate": _money_text,
+    "OverTime": _yes_no_text,
+    "LowSatisfactionFlag": _yes_no_text,
+    "BenefitsSatisfaction": _rating4_text,
+    "PerformanceRating": _rating4_text,
+    "EnvironmentSatisfaction": _rating4_text,
+    "JobSatisfaction": _rating4_text,
+    "RelationshipSatisfaction": _rating4_text,
+    "WorkLifeBalance": _rating4_text,
+    "JobInvolvement": _rating4_text,
+    "SatisfactionMean": lambda v: f"{float(v):.1f} of 4",
+    "SatisfactionMin": _rating4_text,
+    "SatisfactionStd": lambda v: f"{float(v):.1f}",
+    "PercentSalaryHike": lambda v: f"{float(v):.0f}%",
+    "TenureCompanyRatio": _percent_text,
+    "TenureRoleRatio": _percent_text,
+    "TenureManagerRatio": _percent_text,
+    "PromotionLagRatio": lambda v: f"{float(v):.1f}",
+}
+
+
+def _generic_value_text(value) -> str:
+    if isinstance(value, str):
+        return value
+    f = float(value)
+    return f"{int(f)}" if f == int(f) else f"{f:.2f}".rstrip("0").rstrip(".")
+
+
+def _humanise(name: str) -> str:
+    """Last-resort plain label for a feature missing from the map:
+    split the CamelCase column name into words. Never returns the raw
+    column name itself."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("_", " ")
+    text = " ".join(words.split())
+    return text[:1].upper() + text[1:]
+
+
+def _base_reason_label(base: str, emp_row: pd.Series) -> str:
+    """``"Monthly pay — $2,646"``: plain name + this person's value."""
+    plain = _REASON_LABELS.get(base) or _humanise(base)
+    if base == "Gender" and "GenderLabel" in emp_row.index:
+        return f"{plain} — {emp_row['GenderLabel']}"
+    if base not in emp_row.index:
+        return plain
+    fmt = _VALUE_TEXT.get(base, _generic_value_text)
+    try:
+        return f"{plain} — {fmt(emp_row[base])}"
+    except (TypeError, ValueError):
+        return plain
+
+
+def _reason_for(feature: str, emp_row: pd.Series) -> tuple[str, str]:
+    """Map one raw X_full column to its real-world reason.
+
+    Returns ``(group key, display label)``. A ``_log`` column joins
+    its base feature's group; a one-hot column joins its family's
+    group, labelled with the category this person actually has.
+    """
+    if feature.endswith("_log"):
+        base = feature[: -len("_log")]
+        return base, _base_reason_label(base, emp_row)
+    for prefix, family_label in _ONEHOT_FAMILY_LABELS.items():
+        if feature.startswith(prefix + "_"):
+            category = decode_onehot(emp_row, prefix)
+            if prefix == "BusinessTravel":
+                # Stored as "Travel_Rarely"; read it as words.
+                category = category.replace("_", " ")
+            return prefix, f"{family_label}: {category}"
+    return feature, _base_reason_label(feature, emp_row)
+
+
+def group_shap_reasons(shap_series: pd.Series,
+                       emp_row: pd.Series) -> pd.DataFrame:
+    """Group one employee's raw SHAP values into real-world reasons.
+
+    Sums every ``_log`` duplicate into its base feature and every
+    one-hot family into a single entry (SHAP is additive, so the
+    grouped values still sum to the person's total), labels each
+    group in plain English with the person's own value, and returns
+    the top 12 by absolute impact as a frame with ``label`` / ``shap``
+    columns, strongest first.
+    """
+    totals: dict[str, float] = {}
+    labels: dict[str, str] = {}
+    for feature, value in shap_series.items():
+        key, label = _reason_for(str(feature), emp_row)
+        totals[key] = totals.get(key, 0.0) + float(value)
+        labels[key] = label
+    grouped = pd.DataFrame(
+        {"label": [labels[k] for k in totals],
+         "shap": list(totals.values())}
+    )
+    grouped["abs"] = grouped["shap"].abs()
+    grouped = grouped.sort_values("abs", ascending=False).head(12)
+    return grouped.drop(columns="abs").reset_index(drop=True)
+
+
+def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
+    """Top-12 reasons bar chart for the selected employee.
+
+    The bars are the *grouped* reasons from :func:`group_shap_reasons`
+    — one bar per real-world reason, labelled with the person's own
+    fact — re-sorted by signed value so the chart reads cleanly from
+    negative (bottom) to positive (top).
+    """
     st.subheader("Top reasons behind this person's risk")
 
-    # Sort by absolute impact, keep the top 12, then re-sort by signed value so
-    # the bar chart reads cleanly from negative (bottom) to positive (top).
-    contrib = (
-        shap_series.to_frame("shap")
-        .assign(abs=lambda d: d["shap"].abs())
-        .sort_values("abs", ascending=False)
-        .head(12)
-        .sort_values("shap")
-    )
+    contrib = group_shap_reasons(shap_series, emp_row).sort_values("shap")
 
     fig, ax = plt.subplots(figsize=(6, 5))
     colors = ["#F44336" if v > 0 else "#2196F3" for v in contrib["shap"]]
-    ax.barh(contrib.index, contrib["shap"], color=colors)
+    ax.barh(contrib["label"], contrib["shap"], color=colors)
     ax.axvline(0, color="black", lw=0.7)
     ax.set(
         xlabel="How much each reason pushes toward leaving (→) or staying (←)",
@@ -383,10 +585,14 @@ def _render_shap_panel(shap_series: pd.Series) -> None:
 
     st.caption(
         "Red bars push this person toward leaving, blue bars push toward "
-        "staying. The longer the bar, the stronger the push. These pushes "
-        "come from the explainer called SHAP, applied to the LASSO model "
-        "(the model that predicts who will leave); the exact unit is "
-        "called log-odds, but the length and direction are what matter."
+        "staying. The longer the bar, the stronger the push. Each bar is "
+        "one real-world reason, labelled with this person's own fact — "
+        "their actual pay, their actual time here, and so on. Where the "
+        "model keeps two measures of the same thing, they are added "
+        "together into the one bar. These pushes come from the explainer "
+        "called SHAP, applied to the LASSO model (the model that "
+        "predicts who will leave); the exact unit is called log-odds, "
+        "but the length and direction are what matter."
     )
 
 

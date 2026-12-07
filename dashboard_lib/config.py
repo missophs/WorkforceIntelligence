@@ -32,6 +32,13 @@ CHART_ACCENT = "#1F6FD6"
 CHART_HIGHLIGHT = "#E8833A"
 CHART_GRID = "#E3E8EF"
 
+# Survival curves are drawn out to 20 years at most, however long the
+# longest-serving person in the data has been at the company (38 years
+# at Meridian, 29 at Harborview). Past 20 years the groups still being
+# tracked are tiny, and a 38-year axis squashed the readable part of
+# the chart into its left half.
+SURVIVAL_XMAX_YEARS = 20
+
 # Risk-tier colour mapping. Red = High (act now), amber = Moderate (monitor),
 # green = Low (standard engagement).
 TIER_COLORS = {

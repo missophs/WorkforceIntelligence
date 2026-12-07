@@ -1,7 +1,7 @@
 """Fairness Audit tab.
 
 Structured as a formal audit report:
-  1. **Audit Summary** — traffic-light verdict on each of the four metrics
+  1. **Audit Summary** — traffic-light verdict on each of the three checks
      (disparity, calibration, C-index gap) for each protected attribute.
   2. **Demographic parity** — mean predicted risk and High-Risk flagging rate
      by group, with the disparity ratio.
@@ -48,7 +48,8 @@ def render_fairness_audit(frames: dict) -> None:
         "This tab checks the **fair Cox model** for bias. \"Fair\" means "
         "the model (the one that predicts *when* someone will leave) was "
         "built without using gender or age, and this tab puts it through "
-        "four fairness checks. We still check, because other facts — pay, "
+        "three fairness checks, with a closer look at how the groups "
+        "compare underneath. We still check, because other facts — pay, "
         "job level, time at the company — are linked to gender and age "
         "and can quietly rebuild the same group patterns even when gender "
         "and age themselves are left out."
