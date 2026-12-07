@@ -1,0 +1,29 @@
+{
+  "id": "meridian",
+  "name": "Meridian Group",
+  "short_name": "Meridian",
+  "employees": 2500,
+  "n_departments": 20,
+  "departments": [
+    "Engineering",
+    "IT & Infrastructure",
+    "Cybersecurity",
+    "Data & AI",
+    "Product Management",
+    "Design & Research",
+    "Research & Development",
+    "Human Resources",
+    "Finance & Accounting",
+    "Sales & Business Development",
+    "Marketing & Communications",
+    "Customer Success & Support",
+    "Operations",
+    "Legal & Compliance",
+    "Procurement & Supply Chain",
+    "Project & Program Management",
+    "Strategy & Corporate Development",
+    "Administration & Executive Support",
+    "Manufacturing & Quality",
+    "Health, Safety & Environment"
+  ]
+}
