@@ -48,6 +48,9 @@ def render_pay_equity(frames: dict) -> None:
     st.divider()
     _render_by_gender(df)
 
+    st.divider()
+    _render_cost_to_fix(df)
+
     st.caption(
         "The measures on this page — compa-ratio and below / within / "
         "above band — are standard HR practice. Their use here was "
@@ -175,3 +178,39 @@ def _render_by_gender(df: pd.DataFrame) -> None:
         }
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
+
+
+def _render_cost_to_fix(df: pd.DataFrame) -> None:
+    """What it would cost to lift everyone to the middle of their band.
+
+    For each person paid below the middle of their band (compa-ratio
+    under 1.00), the yearly cost of the fix is the monthly gap to the
+    band's middle times 12. The total is also shown as a share of the
+    company's whole yearly pay bill, so the board can judge its size.
+    """
+    st.subheader("What would it cost to fix pay?")
+    st.caption(
+        "This is the yearly cost of raising everyone who is paid "
+        "**below the middle of their pay band** (compa-ratio under "
+        "1.00) up to exactly that middle — no one is moved above the "
+        "middle, and no one's pay is cut. It is the standard first "
+        "number in a pay-equity fix plan."
+    )
+
+    below_mid = df[df["CompaRatio"] < 1.0]
+    monthly_gap = below_mid["BandMidpoint"] - below_mid["MonthlyIncome"]
+    cost = float((monthly_gap * 12).sum())
+    payroll = float((df["MonthlyIncome"] * 12).sum())
+    pct = cost / payroll * 100 if payroll else 0.0
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Yearly cost to fix pay", f"${cost:,.0f}")
+    c2.metric("People lifted to the middle", f"{len(below_mid):,}")
+    c3.metric("Share of the total pay bill", f"{pct:.1f}%")
+    st.caption(
+        "Read against the Board View page: fixing pay for everyone "
+        "below the middle costs a small share of the pay bill, while "
+        "replacing the people who leave costs far more — and low pay "
+        "is one of the strongest reasons people leave (see the "
+        "Overview page)."
+    )

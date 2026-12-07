@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from .artifacts import build_shap_explainer
+from .best_fix import render_best_fix
 from .config import PALETTE
 from .exit_story import render_exit_story
 from .recommendations import build_recommendations
@@ -88,6 +89,12 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     # above, so it can never drift onto a different person.
     st.divider()
     render_exit_story(frames, emp_id, emp_row, emp_risk, shap_series)
+
+    # The Best-Fix Finder goes last: it re-scores this same employee
+    # under four single changes, using the build pipeline's own
+    # feature engineering, behind a verification gate.
+    st.divider()
+    render_best_fix(frames, models, emp_id, emp_row)
 
 
 # ---------------------------------------------------------------------------
@@ -282,6 +289,7 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         f"**Job level:** {int(emp_row['JobLevel'])}  •  "
         f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}  •  "
         f"**Benefits rating:** {int(emp_row['BenefitsSatisfaction'])} of 4  •  "
+        f"**Performance rating:** {int(emp_row['PerformanceRating'])} of 4  •  "
         f"**Monthly income:** \\${emp_row['MonthlyIncome']:,.0f}"
     )
 

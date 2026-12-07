@@ -282,6 +282,24 @@ def _pressure_clauses(
             "they are still in their first two years here — the period "
             "when people are most likely to leave",
         ))
+    if int(emp_row["PerformanceRating"]) == 4 and (
+        float(emp_row["CompaRatio"]) < 1.0
+        or int(emp_row["BenefitsSatisfaction"]) <= 2
+    ):
+        reward_bits = []
+        if float(emp_row["CompaRatio"]) < 1.0:
+            reward_bits.append("their pay sits below the middle of "
+                               "their pay band")
+        if int(emp_row["BenefitsSatisfaction"]) <= 2:
+            reward_bits.append(
+                f"their benefits package is rated "
+                f"{int(emp_row['BenefitsSatisfaction'])} of 4")
+        candidates.append((
+            strength("PerformanceRating"),
+            "they are a top performer (rated 4 of 4), but "
+            + " and ".join(reward_bits)
+            + " — exactly the people other employers come looking for",
+        ))
 
     candidates = [c for c in candidates if c[0] > 0] or candidates
     candidates.sort(key=lambda t: t[0], reverse=True)
@@ -338,6 +356,26 @@ def _anchor_clauses(
             strength("BenefitsSatisfaction"),
             f"their benefits package is rated "
             f"{int(emp_row['BenefitsSatisfaction'])} of 4",
+        ))
+    if int(emp_row["PerformanceRating"]) == 4 and (
+        float(emp_row["CompaRatio"]) >= 1.0
+        and int(emp_row["BenefitsSatisfaction"]) >= 3
+    ):
+        # Strength comes from the reward features (pay, benefits), not
+        # from PerformanceRating's own SHAP value: the classifier's
+        # rating coefficient is positive overall (under-rewarded stars
+        # dominate it), so it can never mark a rewarded star as held —
+        # but their pay and benefits demonstrably do hold them.
+        reward_strength = min(
+            float(shap_series.get(f, 0.0))
+            for f in ("MonthlyIncome", "MonthlyIncome_log",
+                      "BenefitsSatisfaction")
+        )
+        candidates.append((
+            reward_strength,
+            "they are a top performer (rated 4 of 4), and the company "
+            "looks after them — pay at or above the middle of their "
+            "band and a benefits package they rate well",
         ))
 
     candidates = [c for c in candidates if c[0] < 0] or candidates
