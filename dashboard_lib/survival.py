@@ -10,11 +10,14 @@ flags for protected attributes.
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
+import numpy as np
+import plotly.graph_objects as go
 import streamlit as st
+from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 
-from .ui import km_plot
+from .config import PALETTE
+from .ui import plotly_animation_controls
 
 
 # Each entry: display label → (column in the processed df, encoded→label map).
@@ -59,14 +62,126 @@ def render_survival_curves(frames: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Curve data (the same Kaplan-Meier fits the static chart drew)
+# ---------------------------------------------------------------------------
+
+def km_curves(df, group_col: str, label_map: dict | None = None) -> list[dict]:
+    """Kaplan-Meier survival curves as plain data, one dict per group.
+
+    The same fits the previous static chart drew: for each group, the
+    survival function's time points and values, its 95% confidence
+    band, and the display label and colour. Kept separate from
+    rendering so the animation's final frame can be checked against
+    the fitted curves directly.
+    """
+    label_map = label_map or {}
+    curves = []
+    groups = sorted(df[group_col].dropna().unique())
+    for i, g in enumerate(groups):
+        sub = df[df[group_col] == g]
+        label = f"{label_map.get(g, g)} (n={len(sub)})"
+        kmf = KaplanMeierFitter(label=label)
+        kmf.fit(
+            sub["SurvivalTime"].to_numpy(),
+            event_observed=sub["EventObserved"].to_numpy(),
+        )
+        sf = kmf.survival_function_[label]
+        ci = kmf.confidence_interval_
+        lower_col = [c for c in ci.columns if "lower" in c][0]
+        upper_col = [c for c in ci.columns if "upper" in c][0]
+        curves.append({
+            "label": label,
+            "color": PALETTE[i % len(PALETTE)],
+            "x": sf.index.to_numpy(dtype=float),
+            "y": sf.to_numpy(dtype=float),
+            "lower": ci[lower_col].to_numpy(dtype=float),
+            "upper": ci[upper_col].to_numpy(dtype=float),
+        })
+    return curves
+
+
+def _revealed(x: np.ndarray, y: np.ndarray, t: float):
+    """The part of a step curve visible by time ``t``.
+
+    The curve's own points up to ``t``, plus one extra point at ``t``
+    carrying the last value forward — a step curve's value at ``t`` is
+    its value at the most recent event time.
+    """
+    k = int(np.searchsorted(x, t, side="right"))
+    xs = [float(v) for v in x[:k]]
+    ys = [float(v) for v in y[:k]]
+    if not xs:
+        return [0.0], [float(y[0])]
+    if xs[-1] < t:
+        xs.append(float(t))
+        ys.append(ys[-1])
+    return xs, ys
+
+
+def _km_frame_traces(curves: list[dict], t: float) -> list:
+    """Plotly traces (confidence band + line per curve) revealed to ``t``."""
+    traces = []
+    for c in curves:
+        xs, lo = _revealed(c["x"], c["lower"], t)
+        _, hi = _revealed(c["x"], c["upper"], t)
+        traces.append(go.Scatter(
+            x=xs + xs[::-1], y=lo + hi[::-1],
+            fill="toself", fillcolor=c["color"], opacity=0.12,
+            line=dict(width=0), hoverinfo="skip", showlegend=False,
+            name=f"{c['label']} range",
+        ))
+        xs, ys = _revealed(c["x"], c["y"], t)
+        traces.append(go.Scatter(
+            x=xs, y=ys, mode="lines", name=c["label"],
+            line=dict(color=c["color"], width=2, shape="hv"),
+            hovertemplate=("Year %{x}<br>Share still here: %{y:.0%}"
+                           "<extra></extra>"),
+        ))
+    return traces
+
+
+def _animated_km_figure(curves: list[dict], title: str) -> go.Figure:
+    """Animated draw of the survival curves (Plotly).
+
+    One frame per event time on the shared timeline: each frame
+    reveals the curves up to that year, so pressing Play draws them
+    progressively. The figure opens on the final frame — the complete
+    curves, identical to what the static chart plotted.
+    """
+    all_x = np.unique(np.concatenate([c["x"] for c in curves]))
+    thresholds = [float(v) for v in all_x]
+    xmax = thresholds[-1]
+
+    fig = go.Figure(data=_km_frame_traces(curves, xmax))
+    fig.frames = [
+        go.Frame(data=_km_frame_traces(curves, t), name=f"{t:g}")
+        for t in thresholds
+    ]
+    menus, sliders = plotly_animation_controls(
+        [f"{t:g}" for t in thresholds],
+        step_labels=[f"{t:.0f}" for t in thresholds],
+        prefix="Years at company: ",
+    )
+    fig.update_layout(
+        title=title,
+        xaxis=dict(title="Years at Company", range=[0, xmax]),
+        yaxis=dict(title="Share still at the company", range=[0, 1.05]),
+        shapes=[dict(type="line", x0=0, x1=xmax, y0=0.5, y1=0.5,
+                     line=dict(color="gray", width=1, dash="dash"),
+                     opacity=0.5)],
+        updatemenus=menus, sliders=sliders,
+        margin=dict(t=90, b=100),
+        legend=dict(font=dict(size=10)),
+    )
+    return fig
+
+
+# ---------------------------------------------------------------------------
 # Sub-sections
 # ---------------------------------------------------------------------------
 
 def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) -> None:
-    """Draw the stratified KM plot and overlay the log-rank χ² / p-value."""
-    fig, ax = plt.subplots(figsize=(8, 5))
-    km_plot(ax, df, group_col, label_map)
-
+    """Draw the animated stratified KM plot and the log-rank χ² / p-value."""
     # Compute the log-rank statistic live so the displayed number always matches
     # the plot — even when a custom stratification is added.
     groups = sorted(df[group_col].dropna().unique())
@@ -94,12 +209,14 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
         else "*" if p < 0.05
         else "ns"
     )
-    ax.set_title(
-        f"Split by {choice} — is the gap real? (log-rank test) χ²={chi2:.1f}, p={p:.4f} {sig}"
+    title = (
+        f"Split by {choice} — is the gap real? (log-rank test) "
+        f"χ²={chi2:.1f}, p={p:.4f} {sig}"
     )
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    curves = km_curves(df, group_col, label_map)
+    st.plotly_chart(
+        _animated_km_figure(curves, title), use_container_width=True)
+    st.caption("Press play to watch the lines draw themselves, year by year.")
 
 
 def _render_logrank_summary(lr) -> None:

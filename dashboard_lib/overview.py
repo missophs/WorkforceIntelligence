@@ -14,6 +14,7 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from sklearn.metrics import (
     accuracy_score,
@@ -24,7 +25,12 @@ from sklearn.metrics import (
 )
 
 from .config import PALETTE
-from .ui import tier_threshold_rows
+from .ui import plotly_animation_controls, tier_threshold_rows
+
+# Exit years present in the generated data (leavers carry an ExitYear;
+# everyone still at the company has none). The cumulative department
+# chart steps through these one year at a time.
+EXIT_YEARS = [2021, 2022, 2023, 2024, 2025]
 
 
 def render_overview(frames: dict, models: dict) -> None:
@@ -209,6 +215,76 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         plt.close(fig)
 
 
+def cumulative_department_leavers(df: pd.DataFrame) -> pd.DataFrame:
+    """Cumulative leavers per department, by exit year.
+
+    Wide frame: one row per department, one column per year in
+    ``EXIT_YEARS``; each cell is the total number of people who had
+    left that department by the end of that year. The last column
+    therefore equals each department's total leavers. Rows are sorted
+    smallest-to-largest by the final year, so the animated bar chart
+    puts the biggest department at the top.
+    """
+    dept_cols = [c for c in df.columns if c.startswith("Department_")]
+    if not dept_cols:
+        return pd.DataFrame()
+    label = df[dept_cols].idxmax(axis=1).str.replace(
+        "Department_", "", regex=False)
+    is_leaver = df["Attrition"] == 1
+    leavers = pd.DataFrame({
+        "Department": label[is_leaver],
+        "ExitYear": df.loc[is_leaver, "ExitYear"],
+    })
+    counts = leavers.groupby(["Department", "ExitYear"]).size().unstack(
+        fill_value=0)
+    for year in EXIT_YEARS:
+        if year not in counts.columns:
+            counts[year] = 0
+    cum = counts[EXIT_YEARS].cumsum(axis=1)
+    return cum.sort_values(EXIT_YEARS[-1])
+
+
+def _animated_department_figure(cum: pd.DataFrame) -> go.Figure:
+    """Animated horizontal bars: cumulative leavers per department.
+
+    One frame per exit year; each frame's bars are the running totals
+    up to that year. The figure opens on the final frame — every
+    department's total leavers, the same counts as the table below it.
+    """
+    departments = list(cum.index)
+    years = [int(y) for y in cum.columns]
+    max_value = float(cum.iloc[:, -1].max())
+
+    def _trace(year: int) -> go.Bar:
+        vals = [float(v) for v in cum[year]]
+        return go.Bar(
+            x=vals, y=departments, orientation="h",
+            marker=dict(color=PALETTE[0], opacity=0.85),
+            text=[f"{v:,.0f}" for v in vals], textposition="outside",
+            hovertemplate=("%{y}<br>People who had left: %{x:,.0f}"
+                           "<extra></extra>"),
+            name=str(year),
+        )
+
+    fig = go.Figure(data=[_trace(years[-1])])
+    fig.frames = [
+        go.Frame(data=[_trace(year)], name=str(year)) for year in years
+    ]
+    menus, sliders = plotly_animation_controls(
+        [str(y) for y in years], prefix="By end of year: ")
+    fig.update_layout(
+        title="People who left, adding up year by year",
+        xaxis=dict(title="People who had left", range=[0, max_value * 1.15]),
+        yaxis=dict(title="", categoryorder="array",
+                   categoryarray=departments),
+        updatemenus=menus, sliders=sliders,
+        margin=dict(t=90, b=100),
+        height=max(320, 34 * len(departments)),
+        showlegend=False,
+    )
+    return fig
+
+
 def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     """Turnover table by department, built live from the runtime data.
 
@@ -222,6 +298,17 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     if not dept_cols:
         return
+
+    cum = cumulative_department_leavers(df)
+    if not cum.empty:
+        st.markdown("**People who left, adding up year by year**")
+        st.plotly_chart(
+            _animated_department_figure(cum), use_container_width=True)
+        st.caption(
+            "Press play to watch it build, year by year. Each bar is "
+            "the total number of people who had left that department "
+            "by the end of the year on the slider."
+        )
 
     # Reconstruct the department label from the one-hot columns, as in the
     # segment charts above.

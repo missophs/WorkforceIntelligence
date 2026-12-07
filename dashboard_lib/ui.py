@@ -117,6 +117,50 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
     ax.legend(fontsize=8)
 
 
+def plotly_animation_controls(frame_names, step_labels=None, prefix="",
+                              frame_ms: int = 700):
+    """Play/Pause buttons + a slider for an animated Plotly figure.
+
+    Returns ``(updatemenus, sliders)`` layout fragments with one slider
+    step per frame. The slider starts on the *last* frame, so the chart
+    first appears complete (and prints sensibly); pressing Play replays
+    the build-up from the first frame. Shared by the Board View trend,
+    the Overview department chart, and the Survival Curves tab so the
+    controls behave identically everywhere.
+    """
+    labels = list(step_labels) if step_labels is not None else list(frame_names)
+    updatemenus = [{
+        "type": "buttons", "direction": "left", "showactive": False,
+        "x": 0.0, "y": 1.18, "xanchor": "left", "yanchor": "top",
+        "buttons": [
+            {"label": "▶ Play", "method": "animate",
+             "args": [None, {"frame": {"duration": frame_ms, "redraw": True},
+                             "transition": {"duration": 350},
+                             "fromcurrent": True, "mode": "immediate"}]},
+            {"label": "⏸ Pause", "method": "animate",
+             "args": [[None], {"frame": {"duration": 0, "redraw": False},
+                               "transition": {"duration": 0},
+                               "mode": "immediate"}]},
+        ],
+    }]
+    sliders = [{
+        "active": len(frame_names) - 1,
+        "x": 0.0, "y": -0.25, "len": 0.95,
+        "xanchor": "left", "yanchor": "top",
+        "currentvalue": {"prefix": prefix, "visible": True,
+                         "xanchor": "left"},
+        "transition": {"duration": 300},
+        "steps": [
+            {"label": str(label), "method": "animate",
+             "args": [[name], {"frame": {"duration": 300, "redraw": True},
+                               "transition": {"duration": 0},
+                               "mode": "immediate"}]}
+            for name, label in zip(frame_names, labels)
+        ],
+    }]
+    return updatemenus, sliders
+
+
 # Glossary content kept as a module-level constant so the sidebar function
 # stays compact. Terms are phrased for an HR/business reader, not a statistician.
 # The threshold sentence is interpolated from the config constants so it never

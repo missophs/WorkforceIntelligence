@@ -24,12 +24,13 @@ multipliers.
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from .config import PALETTE
+from .ui import plotly_animation_controls
 
 REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
@@ -367,6 +368,46 @@ def _render_regretted_loss(n: dict) -> None:
         st.dataframe(table, hide_index=True, use_container_width=True)
 
 
+def _animated_trend_figure(trend: pd.DataFrame) -> go.Figure:
+    """Animated line chart of the yearly turnover trend (Plotly).
+
+    One frame per year: frame *k* shows the line drawn up to year *k*,
+    so pressing Play builds the trend progressively. The figure opens
+    on the final frame — the complete series, with exactly the values
+    the previous static chart plotted.
+    """
+    years = [int(y) for y in trend["Year"]]
+    values = [float(v) for v in trend["Turnover"]]
+
+    def _trace(k: int) -> go.Scatter:
+        return go.Scatter(
+            x=years[:k], y=values[:k],
+            mode="lines+markers",
+            line=dict(color=PALETTE[0], width=2),
+            marker=dict(color=PALETTE[0], size=7),
+            hovertemplate="Year %{x}<br>Turnover %{y:.1f}%<extra></extra>",
+            name="Turnover",
+        )
+
+    fig = go.Figure(data=[_trace(len(years))])
+    fig.frames = [
+        go.Frame(data=[_trace(k)], name=str(years[k - 1]))
+        for k in range(1, len(years) + 1)
+    ]
+    menus, sliders = plotly_animation_controls(
+        [str(y) for y in years], prefix="Year: ")
+    fig.update_layout(
+        title="Turnover by year (approximate — see note below)",
+        xaxis=dict(title="Year", tickvals=years,
+                   range=[years[0] - 0.2, years[-1] + 0.2]),
+        yaxis=dict(title="Turnover (%)", range=[0, max(values) * 1.15]),
+        updatemenus=menus, sliders=sliders,
+        margin=dict(t=90, b=100),
+        showlegend=False,
+    )
+    return fig
+
+
 def _render_trend(n: dict) -> None:
     """The approximate 2021–2025 yearly turnover series."""
     st.subheader("Is it getting better or worse?")
@@ -383,15 +424,8 @@ def _render_trend(n: dict) -> None:
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    fig, ax = plt.subplots(figsize=(7, 3))
-    ax.plot(trend["Year"], trend["Turnover"], marker="o",
-            color=PALETTE[0], lw=2)
-    ax.set(xlabel="Year", ylabel="Turnover (%)",
-           title="Turnover by year (approximate — see note below)")
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    st.plotly_chart(_animated_trend_figure(trend), use_container_width=True)
+    st.caption("Press play to watch it build, year by year.")
 
     st.caption(
         "Approximation, stated plainly: this demo's data is a snapshot, "
