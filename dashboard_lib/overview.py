@@ -4,8 +4,10 @@ Lands the user with:
   1. A *Headline findings* callout summarising the analysis in four bullets.
   2. KPI cards for the workforce.
   3. Attrition rate by department and job role (where should HR focus first?).
-  4. Global feature importance — which attributes drive attrition overall.
-  5. Classifier performance on the held-out test split.
+  4. A "Leaving early" table — how many leavers went in their first year
+     or first two years, overall and by department.
+  5. Global feature importance — which attributes drive attrition overall.
+  6. Classifier performance on the held-out test split.
 """
 from __future__ import annotations
 
@@ -53,6 +55,9 @@ def render_overview(frames: dict, models: dict) -> None:
     _render_segment_breakdowns(df)
 
     _render_department_turnover(df)
+
+    st.divider()
+    _render_leaving_early(df)
 
     st.divider()
     _render_global_feature_importance(frames, models)
@@ -294,6 +299,86 @@ def _render_department_turnover(df: pd.DataFrame) -> None:
         "left. In a real company, this table would list that company's "
         "own departments — these are the 20 departments of Meridian "
         "Group, the fictional example company in this demo."
+    )
+
+
+def _render_leaving_early(df: pd.DataFrame) -> None:
+    """How many leavers went early — in year one, or within two years.
+
+    Headline finding #2 says the first two years are the danger zone;
+    this section gives the exact counts behind it, overall and per
+    department, computed live from the runtime data. "First year" means
+    YearsAtCompany == 0 (they left before completing a year) and "first
+    two years" means YearsAtCompany <= 1.
+    """
+    st.subheader("Leaving early")
+    st.caption(
+        "Of everyone who left, how many went **in their first year**, "
+        "and how many **within their first two years**? Early leavers "
+        "are the most expensive kind: the company has paid to hire and "
+        "train them but barely had their work in return."
+    )
+
+    leavers = df[df["Attrition"] == 1]
+    total_leavers = len(leavers)
+    if total_leavers == 0:
+        return
+    first_year = int((leavers["YearsAtCompany"] == 0).sum())
+    first_two = int((leavers["YearsAtCompany"] <= 1).sum())
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("People who left", f"{total_leavers:,}")
+    c2.metric(
+        "Left in their first year",
+        f"{first_year:,}",
+        f"{first_year / total_leavers * 100:.1f}% of all leavers",
+    )
+    c3.metric(
+        "Left within two years",
+        f"{first_two:,}",
+        f"{first_two / total_leavers * 100:.1f}% of all leavers",
+    )
+
+    dept_cols = [c for c in df.columns if c.startswith("Department_")]
+    if not dept_cols:
+        return
+    label = df[dept_cols].idxmax(axis=1).str.replace("Department_", "", regex=False)
+    work = pd.DataFrame(
+        {
+            "Department": label,
+            "Attrition": df["Attrition"],
+            "YearsAtCompany": df["YearsAtCompany"],
+        }
+    )
+    dept_leavers = work[work["Attrition"] == 1]
+    agg = (
+        dept_leavers.groupby("Department")
+        .agg(
+            left=("Attrition", "size"),
+            first_year=("YearsAtCompany", lambda s: int((s == 0).sum())),
+            first_two=("YearsAtCompany", lambda s: int((s <= 1).sum())),
+        )
+        .reset_index()
+    )
+    agg["share_two"] = agg["first_two"] / agg["left"] * 100
+    agg = agg.sort_values("share_two", ascending=False)
+
+    table = pd.DataFrame(
+        {
+            "Department": agg["Department"],
+            "People who left": agg["left"].astype(int).map("{:,}".format),
+            "Left in first year": agg["first_year"].astype(int).map("{:,}".format),
+            "Left within two years": agg["first_two"].astype(int).map("{:,}".format),
+            "Share of leavers who left within two years": agg["share_two"].map(
+                "{:.1f}%".format
+            ),
+        }
+    )
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.caption(
+        "Sorted with the department whose leavers are most concentrated "
+        "in the first two years at the top — those are the departments "
+        "where onboarding and early support need the closest look."
     )
 
 

@@ -52,6 +52,10 @@ def load_frames() -> dict[str, pd.DataFrame]:
         "risk": pl.read_parquet(ARTIFACTS / "risk_scores.parquet").to_pandas(),
         # Log-rank test summary across every stratification studied.
         "logrank": pl.read_parquet(ARTIFACTS / "logrank_results.parquet").to_pandas(),
+        # Hiring funnel (v3): one row per candidate, and one row per job
+        # posting. Generated alongside the workforce data by build_bigco.py.
+        "hiring": pd.read_parquet(ARTIFACTS / "hiring_funnel.parquet"),
+        "postings": pd.read_parquet(ARTIFACTS / "hiring_postings.parquet"),
     }
 
 

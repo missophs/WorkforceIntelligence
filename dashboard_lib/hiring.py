@@ -1,0 +1,199 @@
+"""Hiring Funnel tab.
+
+Shows Meridian Group's (fictional) hiring for one year:
+
+  1. The funnel itself — how many candidates reach each stage, and the
+     conversion rate between stages.
+  2. By source — where candidates came from (LinkedIn, referrals, job
+     boards, ...), how many were hired, and how long hiring took.
+  3. By department — postings, applicants, hires, and time-to-fill.
+
+The candidate and posting tables are generated alongside the workforce
+data (``artifacts/hiring_funnel.parquet`` / ``hiring_postings.parquet``)
+and are labelled as made-up example data, like the rest of Meridian.
+"""
+from __future__ import annotations
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import streamlit as st
+
+from .config import PALETTE
+
+STAGES = ["Applied", "Screened", "Interviewed", "Offer", "Hired"]
+
+
+def render_hiring_funnel(frames: dict) -> None:
+    """Render the Hiring Funnel tab into the current Streamlit container."""
+    hiring = frames["hiring"]
+    postings = frames["postings"]
+
+    st.markdown(
+        "The other pages are about people *leaving*; this one is about "
+        "people *joining*. It follows every candidate for a Meridian "
+        "Group job through the hiring stages — applied, screened, "
+        "interviewed, offered, hired — and shows where they drop out "
+        "and which sources send the people who actually get hired."
+    )
+    st.info(
+        "**Made-up hiring data:** these candidates and job postings "
+        "were generated as an example, in the same spirit as Meridian "
+        "Group's fictional employees. In a real company this page would "
+        "be fed by the recruiting system (the applicant tracking "
+        "system, or ATS)."
+    )
+
+    _render_funnel_totals(hiring)
+
+    st.divider()
+    _render_by_source(hiring)
+
+    st.divider()
+    _render_by_department(hiring, postings)
+
+    st.caption(
+        "The measures on this page — funnel yield, time-to-fill, and "
+        "time-to-hire — are standard HR practice. Their use here was "
+        "inspired by the open-source hr-people-analytics-pipeline by "
+        "gastonjrodriguez (GitHub); the implementation is original to "
+        "this codebase and runs on Meridian Group's fictional data."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+
+def _stage_counts(hiring: pd.DataFrame) -> pd.Series:
+    """How many candidates reached *at least* each stage, in stage order."""
+    reached = hiring["StageReached"].map(
+        {stage: i for i, stage in enumerate(STAGES)}
+    )
+    return pd.Series(
+        {stage: int((reached >= i).sum()) for i, stage in enumerate(STAGES)}
+    )
+
+
+def _render_funnel_totals(hiring: pd.DataFrame) -> None:
+    """Stage-by-stage funnel: counts, share of applicants, conversion."""
+    st.subheader("The funnel, stage by stage")
+
+    counts = _stage_counts(hiring)
+    total = int(counts["Applied"])
+    conversion = counts / counts.shift(1)
+    table = pd.DataFrame(
+        {
+            "Stage": [f"{s} (or further)" for s in STAGES],
+            "Candidates": counts.values,
+            "Share of all applicants": [
+                f"{n / total * 100:.1f}%" for n in counts.values
+            ],
+            "Made it from the stage before": [
+                "—" if pd.isna(c) else f"{c * 100:.0f}%" for c in conversion.values
+            ],
+        }
+    )
+    table["Candidates"] = table["Candidates"].astype(int).map("{:,}".format)
+    st.dataframe(table, hide_index=True, use_container_width=True)
+
+    fig, ax = plt.subplots(figsize=(8, 3.5))
+    plot = counts.iloc[::-1]  # smallest stage at the top of the bar chart
+    ax.barh(plot.index, plot.values, color=PALETTE[0], alpha=0.85)
+    for i, n in enumerate(plot.values):
+        ax.text(n + total * 0.01, i, f"{n:,}", va="center", fontsize=9, color="#555")
+    ax.set(xlabel="Candidates who reached this stage", title="The hiring funnel")
+    ax.set_xlim(0, total * 1.12)
+    ax.grid(axis="x", alpha=0.3)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+    hires = int(counts["Hired"])
+    st.caption(
+        f"Overall, {hires:,} of {total:,} applicants were hired — a "
+        f"yield of {hires / total * 100:.1f}%. The biggest drop-off "
+        "between two stages is where the process loses the most "
+        "people; a very sharp drop early usually means the job advert "
+        "and the screening are not aimed at the same people."
+    )
+
+
+def _render_by_source(hiring: pd.DataFrame) -> None:
+    """Per-source applicants, hires, yield, and average time-to-hire."""
+    st.subheader("Where candidates come from")
+    st.caption(
+        "**Yield** means: of every 100 applicants from that source, "
+        "how many were hired. **Time-to-hire** is the number of days "
+        "from a hired person's application to their start decision — "
+        "it is only counted for people who were hired."
+    )
+
+    agg = (
+        hiring.groupby("Source")
+        .agg(
+            applicants=("Source", "size"),
+            hires=("StageReached", lambda s: int((s == "Hired").sum())),
+            avg_tth=("TimeToHireDays", "mean"),
+        )
+        .reset_index()
+    )
+    agg["yield"] = agg["hires"] / agg["applicants"]
+    agg = agg.sort_values("yield", ascending=False)
+
+    table = pd.DataFrame(
+        {
+            "Source": agg["Source"],
+            "Applicants": agg["applicants"].astype(int).map("{:,}".format),
+            "Hired": agg["hires"].astype(int).map("{:,}".format),
+            "Yield": (agg["yield"] * 100).map("{:.1f}%".format),
+            "Average time-to-hire (days)": agg["avg_tth"].map("{:.0f}".format),
+        }
+    )
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.caption(
+        "A source can send many applicants and still be poor value if "
+        "almost none are hired. Compare sources on yield and "
+        "time-to-hire, not on applicant volume alone."
+    )
+
+
+def _render_by_department(hiring: pd.DataFrame, postings: pd.DataFrame) -> None:
+    """Per-department postings, applicants, hires, and time-to-fill."""
+    st.subheader("By department")
+    st.caption(
+        "**Time-to-fill** is the number of days a posting stayed open "
+        "before it was filled, averaged over the postings that were "
+        "filled. One posting can lead to more than one hire when the "
+        "same role is needed in several seats."
+    )
+
+    cand = (
+        hiring.groupby("Department")
+        .agg(
+            applicants=("Department", "size"),
+            hires=("StageReached", lambda s: int((s == "Hired").sum())),
+        )
+        .reset_index()
+    )
+    posts = (
+        postings.groupby("Department")
+        .agg(
+            postings=("PostingId", "size"),
+            avg_ttf=("TimeToFillDays", "mean"),
+        )
+        .reset_index()
+    )
+    agg = posts.merge(cand, on="Department").sort_values(
+        "applicants", ascending=False
+    )
+
+    table = pd.DataFrame(
+        {
+            "Department": agg["Department"],
+            "Job postings": agg["postings"].astype(int).map("{:,}".format),
+            "Applicants": agg["applicants"].astype(int).map("{:,}".format),
+            "Hired": agg["hires"].astype(int).map("{:,}".format),
+            "Average time-to-fill (days)": agg["avg_ttf"].map("{:.0f}".format),
+        }
+    )
+    st.dataframe(table, hide_index=True, use_container_width=True)
