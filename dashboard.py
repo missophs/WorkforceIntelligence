@@ -50,6 +50,26 @@ def main() -> None:
         "curves, fairness auditing, and retention-programme ROI — IBM HR "
         "Analytics dataset."
     )
+    # Demonstration intro — frames this replication for visitors without
+    # claiming the original research or model development as new work.
+    st.info(
+        "**A demonstration of AI in HR — presented by Melissa Weiss, "
+        "Principal HR Consultant.**\n\n"
+        "This live dashboard shows, in practical terms, what modern people "
+        "analytics can do: predict employee attrition risk, explain that "
+        "risk for an individual employee (SHAP), show *when* attrition is "
+        "likely (survival analysis), and audit the model for fairness "
+        "across protected groups — before any intervention is made.\n\n"
+        "Explore the tabs below: **Overview** for workforce patterns, "
+        "**Risk Explorer** for explainable per-employee risk, "
+        "**Survival Curves** for tenure timing, **Fairness Audit** for "
+        "responsible-AI checks, and **ROI Calculator** for the cost of "
+        "intervention.\n\n"
+        "*Demonstration / replication of the open-source (MIT-licensed) "
+        "Workforce Intelligence project, run on the public IBM HR Analytics "
+        "dataset. No real employees are identified, and no performance "
+        "metrics beyond those shown in the app are claimed.*"
+    )
 
     # The sidebar is global across tabs, so it's rendered once here.
     render_sidebar()

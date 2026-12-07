@@ -1,3 +1,35 @@
+# Workforce Intelligence — A Demonstration of AI in HR
+
+**Presented by Melissa Weiss, Principal HR Consultant**
+
+A live, interactive demonstration of AI in HR: an HR analytics platform
+that predicts employee attrition with lead time for intervention and
+identifies flight-risk factors.
+
+What the dashboard demonstrates:
+
+- **Attrition prediction** — flight-risk tiers for the workforce (Overview)
+- **Explainable risk** — per-employee Cox survival forecast with SHAP
+  explanations of *why* someone is at risk (Risk Explorer)
+- **Survival analysis** — Kaplan-Meier curves showing *when* attrition is
+  likely, with log-rank significance testing (Survival Curves)
+- **Fairness audit** — parity, calibration, and C-index gaps across
+  protected groups (Fairness Audit)
+- **ROI modelling** — the estimated return on targeted retention
+  interventions (ROI Calculator)
+
+> Demonstration / replication note: This app — hosted on Streamlit
+> Community Cloud from this GitHub repository — replicates the
+> open-source, MIT-licensed Workforce Intelligence project
+> (https://github.com/BigDataProject8/WorkforceIntelligence) and runs on
+> the public IBM HR Analytics Employee Attrition dataset (1,470 records;
+> no real individuals are identified). It is presented as a demonstration
+> of applied AI in HR — not as original research, and no metrics beyond
+> those displayed in the app itself are claimed. The original MIT
+> LICENSE is retained in this repository.
+
+---
+
 # workforce-intelligence-platform
 
 An HR analytics platform that predicts employee attrition with lead time for intervention and identifies flight risk factors.
