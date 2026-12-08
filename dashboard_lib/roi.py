@@ -41,11 +41,16 @@ from __future__ import annotations
 
 import html as _html
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
-from .config import HIGH_RISK_THRESHOLD, MODERATE_RISK_THRESHOLD
+from .config import (
+    CHART_ACCENT,
+    CHART_HIGHLIGHT,
+    HIGH_RISK_THRESHOLD,
+    MODERATE_RISK_THRESHOLD,
+)
+from .ui import echarts_html, js_fn
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +128,7 @@ def render_roi_calculator(frames: dict) -> None:
         "the calculator compares the cost of doing nothing with the cost "
         "of acting. The risk groups are the fair Cox model's bands (the "
         "model that predicts *when* someone will leave, built without "
-        "using gender, age or race) — see the Overview tab for the "
+        "using gender, age or race) — see the Why People Leave tab for the "
         "cut-offs. "
         "All figures are yearly amounts in US dollars."
     )
@@ -516,7 +521,8 @@ def _kpi_card(
     st.html(
         f"""<style>
   .roi-kpi {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
-              padding: 2px 0; }}
+              border: 1px solid #C9D4E4; border-radius: 12px;
+              background: #FFFFFF; padding: 12px 14px; }}
   .roi-kpi-label {{ font-size: 0.875rem; color: #3C4048;
                     line-height: 1.35; min-height: 4.05em;
                     margin-bottom: 0.25rem; }}
@@ -660,6 +666,130 @@ def _render_break_even_callout(
     )
 
 
+def _cost_chart_echarts_options(
+    *,
+    baseline_cost: float,
+    post_cost: float,
+    intervention_cost: float,
+    net_savings: float,
+) -> dict:
+    """The money chart as interactive ECharts options.
+
+    Two bars — "Do nothing" (all of it the cost of people
+    leaving) and "Intervene" (the remaining leaving cost with
+    the program cost stacked on top) — in the app palette.
+    Every segment carries its dollar value as a direct label,
+    each bar's total sits on top of it, and the hover tooltip
+    spells the bar out. The net-savings verdict is the chart's
+    title, exactly as the static figure's title carried it.
+    Replaces a static figure; the figures are unchanged.
+    """
+    money_label = js_fn(
+        "function (p) { return '$' + Number(p.value)"
+        ".toLocaleString('en-US'); }")
+    total_intervene = post_cost + intervention_cost
+    return {
+        "title": {
+            "text": (
+                f"Net savings: ${net_savings:,.0f}"
+                + ("  (the program pays for itself)"
+                   if net_savings > 0
+                   else "  (the program loses money)")),
+            "left": "3%",
+            "textStyle": {"fontSize": 15, "color": "#31333F"},
+        },
+        "tooltip": {
+            "trigger": "axis",
+            "axisPointer": {"type": "shadow"},
+            "formatter": js_fn(
+                "function (ps) { var total = 0; var out = "
+                "ps[0].name; ps.forEach(function (p) { if (p.seriesName "
+                "!== 'Total') { total += Number(p.value); out += "
+                "'<br/>' + p.marker + ' ' + p.seriesName + ': $' + "
+                "Number(p.value).toLocaleString('en-US'); } }); "
+                "return out + '<br/><strong>Total: $' + "
+                "total.toLocaleString('en-US') + '</strong>'; }"),
+        },
+        "legend": {
+            "data": ["Cost of people leaving", "Program cost"],
+            "bottom": 0,
+            "textStyle": {"fontSize": 12},
+        },
+        "grid": {
+            "left": "3%", "right": "4%", "top": 56, "bottom": 48,
+            "containLabel": True,
+        },
+        "xAxis": {
+            "type": "category",
+            "data": ["Do nothing", "Intervene"],
+            "axisLabel": {"fontSize": 13, "color": "#31333F"},
+            "axisTick": {"show": False},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "name": "Cost per year (USD)",
+            "nameTextStyle": {"fontSize": 12},
+            "axisLabel": {
+                "fontSize": 12,
+                "formatter": js_fn(
+                    "function (v) { return '$' + "
+                    "Number(v).toLocaleString('en-US'); }"),
+            },
+        },
+        "series": [
+            {
+                "name": "Cost of people leaving",
+                "type": "bar",
+                "stack": "total",
+                "barWidth": "46%",
+                "data": [round(baseline_cost), round(post_cost)],
+                "itemStyle": {"color": CHART_HIGHLIGHT},
+                "label": {
+                    "show": True, "position": "inside",
+                    "fontSize": 12, "color": "#FFFFFF",
+                    "fontWeight": "bold", "formatter": money_label,
+                },
+            },
+            {
+                "name": "Program cost",
+                "type": "bar",
+                "stack": "total",
+                "barWidth": "46%",
+                "data": [0, round(intervention_cost)],
+                "itemStyle": {"color": CHART_ACCENT},
+                "label": {
+                    "show": True, "position": "inside",
+                    "fontSize": 12, "color": "#FFFFFF",
+                    "fontWeight": "bold",
+                    "formatter": js_fn(
+                        "function (p) { return p.value ? '$' + "
+                        "Number(p.value).toLocaleString('en-US') "
+                        ": ''; }"),
+                },
+            },
+            {
+                # Invisible carrier for each bar's total label.
+                "name": "Total",
+                "type": "bar",
+                "barGap": "-100%",
+                "barWidth": "46%",
+                "data": [round(baseline_cost),
+                         round(total_intervene)],
+                "itemStyle": {"color": "transparent"},
+                "label": {
+                    "show": True, "position": "top",
+                    "fontSize": 13, "color": "#31333F",
+                    "fontWeight": "bold", "formatter": money_label,
+                },
+                "tooltip": {"show": False},
+                "silent": True,
+                "z": -1,
+            },
+        ],
+    }
+
+
 def _render_cost_chart(
     *,
     baseline_cost: float,
@@ -670,55 +800,26 @@ def _render_cost_chart(
     """Side-by-side: cost of doing nothing vs cost after the program."""
     st.subheader("Where the money goes")
 
-    # Two stacked bars — "Do nothing" is pure turnover cost;
-    # "Intervene" splits into remaining turnover cost + intervention spend,
-    # with a green arrow showing the net savings.
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-
-    # Bar 1: status-quo cost (everything is turnover cost).
-    ax.bar(
-        "Do nothing",
-        baseline_cost,
-        color="#F44336",
-        alpha=0.85,
-        label="Cost of people leaving",
-        edgecolor="white",
+    echarts_html(
+        _cost_chart_echarts_options(
+            baseline_cost=baseline_cost,
+            post_cost=post_cost,
+            intervention_cost=intervention_cost,
+            net_savings=net_savings,
+        ),
+        380,
     )
-
-    # Bar 2: post-intervention stack. Residual turnover at the bottom,
-    # intervention spend on top — matching how the money is actually spent.
-    ax.bar(
-        "Intervene",
-        post_cost,
-        color="#F44336",
-        alpha=0.85,
-        edgecolor="white",
+    st.caption(
+        f"In words: doing nothing costs about "
+        f"${baseline_cost:,.0f} a year in people leaving. With "
+        f"the program, about ${post_cost:,.0f} of leaving cost "
+        f"remains and the program itself costs about "
+        f"${intervention_cost:,.0f} — "
+        + (f"saving about ${net_savings:,.0f} a year."
+           if net_savings > 0
+           else f"about ${abs(net_savings):,.0f} a year more "
+                f"than doing nothing.")
     )
-    ax.bar(
-        "Intervene",
-        intervention_cost,
-        bottom=post_cost,
-        color="#2196F3",
-        alpha=0.85,
-        label="Program cost",
-        edgecolor="white",
-    )
-
-    # Value labels on top of each bar so the viewer doesn't have to read the axis.
-    total_intervene = post_cost + intervention_cost
-    ax.text(0, baseline_cost, f" ${baseline_cost:,.0f}", va="bottom", ha="center", fontsize=10)
-    ax.text(1, total_intervene, f" ${total_intervene:,.0f}", va="bottom", ha="center", fontsize=10)
-
-    ax.set_ylabel("Cost per year (USD)")
-    ax.set_title(
-        f"Net savings: ${net_savings:,.0f}"
-        + ("  (the program pays for itself)" if net_savings > 0 else "  (the program loses money)")
-    )
-    ax.legend(loc="upper right")
-    ax.grid(axis="y", alpha=0.3)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
 
 
 def _render_sensitivity(
@@ -752,17 +853,75 @@ def _render_sensitivity(
         net = saved - spend
         rois.append((net / spend * 100) if spend > 0 else 0.0)
 
-    fig, ax = plt.subplots(figsize=(8, 3.5))
-    ax.plot([l * 100 for l in levels], rois, marker="o", color="#2196F3", lw=2)
-    ax.axhline(0, color="gray", ls="--", lw=1, label="Break-even")
-    ax.set_xlabel("How well the program works (%)")
-    ax.set_ylabel("Return on investment, ROI (%)")
-    ax.set_title("How well does the program need to work, at this spend?")
-    ax.grid(alpha=0.3)
-    ax.legend()
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    # Interactive ECharts line (hover reads out the ROI at any
+    # effectiveness), with the break-even line drawn and named
+    # on the chart — replaces a static figure; the sweep values
+    # are unchanged.
+    echarts_html(
+        {
+            "title": {
+                "text": ("How well does the program need to work, "
+                         "at this spend?"),
+                "left": "3%",
+                "textStyle": {"fontSize": 15, "color": "#31333F"},
+            },
+            "tooltip": {
+                "trigger": "axis",
+                "formatter": js_fn(
+                    "function (ps) { var p = ps[0]; return "
+                    "'If the program works ' + p.name + "
+                    "'<br/>Return on investment: ' + "
+                    "Number(p.value).toFixed(1) + '%'; }"),
+            },
+            "grid": {
+                "left": "3%", "right": "4%", "top": 56,
+                "bottom": 56, "containLabel": True,
+            },
+            "xAxis": {
+                "type": "category",
+                "data": [f"{l * 100:.0f}%" for l in levels],
+                "name": "How well the program works (%)",
+                "nameLocation": "middle",
+                "nameGap": 30,
+                "axisLabel": {"fontSize": 12},
+                "nameTextStyle": {"fontSize": 13},
+            },
+            "yAxis": {
+                "type": "value",
+                "name": "Return on investment, ROI (%)",
+                "nameTextStyle": {"fontSize": 12},
+                "axisLabel": {
+                    "fontSize": 12,
+                    "formatter": js_fn(
+                        "function (v) { return v + '%'; }"),
+                },
+            },
+            "series": [{
+                "type": "line",
+                "data": [round(r, 1) for r in rois],
+                "symbol": "circle",
+                "symbolSize": 7,
+                "lineStyle": {"width": 3, "color": CHART_ACCENT},
+                "itemStyle": {"color": CHART_ACCENT},
+                "markLine": {
+                    "symbol": "none",
+                    "silent": True,
+                    "label": {
+                        "formatter": "Break-even",
+                        "position": "insideEndTop",
+                        "fontSize": 12,
+                        "color": "#44546A",
+                    },
+                    "lineStyle": {
+                        "color": "#607D8B", "type": "dashed",
+                        "width": 1.5,
+                    },
+                    "data": [{"yAxis": 0}],
+                },
+            }],
+        },
+        340,
+    )
 
     # Find and show the break-even effectiveness — the point where ROI crosses 0.
     break_even = next(

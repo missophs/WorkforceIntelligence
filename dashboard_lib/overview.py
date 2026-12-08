@@ -1,4 +1,4 @@
-"""Overview tab.
+"""Why People Leave tab.
 
 Lands the user with:
   1. A *Headline findings* callout summarising the analysis in four bullets.
@@ -50,7 +50,7 @@ DEPT_ANIM_MS = 900
 
 
 def overview_takeaway(df: pd.DataFrame) -> str:
-    """The app-written takeaway at the top of the Overview tab.
+    """The app-written takeaway at the top of the Why People Leave tab.
 
     Template text, computed numbers — the same figures the rest of
     this page shows, so the paragraph can never drift from the
@@ -85,7 +85,7 @@ def overview_takeaway(df: pd.DataFrame) -> str:
 
 
 def render_overview(frames: dict, models: dict) -> None:
-    """Render the Overview tab into the current Streamlit container."""
+    """Render the Why People Leave tab into the current Streamlit container."""
     df = frames["df"]
     risk = frames["risk"]
 

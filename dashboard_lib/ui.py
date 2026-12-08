@@ -65,7 +65,7 @@ def tier_thresholds_markdown() -> str:
 def tier_threshold_rows() -> list[tuple[str, str]]:
     """Return ``(tier, threshold_text)`` pairs, in High → Low order.
 
-    Used by the Overview tab to build a side-by-side reference table that
+    Used by the Why People Leave tab to build a side-by-side reference table that
     pairs each tier with its actual headcount. Kept separate from
     ``tier_thresholds_markdown`` because tables and prose need slightly
     different phrasings of the same cut-off.
@@ -297,6 +297,117 @@ def echarts_html(options: dict, height_px: int) -> None:
     )
 
 
+def echarts_multi_document(charts: list[dict],
+                           chart_height_px: int = 300,
+                           per_row: int = 3) -> str:
+    """One self-contained document holding several small ECharts
+    figures side by side (flex rows of ``per_row``).
+
+    ``charts`` is a list of ``{"options": ...}`` dicts. Small
+    multiples — the same chart drawn once per group — are how
+    the Fairness Audit's calibration panels are built: one
+    document (one iframe) per grouping, one mini-chart per group
+    value, each with its own hover tooltip and direct labels.
+    Kept separate from rendering so the tests can assert on the
+    exact document, like :func:`echarts_document`.
+    """
+    chart_height_px = int(chart_height_px)
+    divs, inits = [], []
+    for i, chart in enumerate(charts):
+        divs.append(
+            f'<div id="chart{i}" style="flex:1 1 260px; '
+            f'height:{chart_height_px}px;"></div>')
+        inits.append(
+            f'  var c{i} = echarts.init('
+            f'document.getElementById("chart{i}"));\n'
+            f'  c{i}.setOption({_options_script(chart["options"])});')
+    rows = max(1, -(-len(charts) // int(per_row)))
+    total_height = rows * chart_height_px + (rows - 1) * 8
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="{_ECHARTS_CDN}"></script>
+<style>
+  html, body {{ margin: 0; padding: 0; }}
+  #wrap {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+</style>
+</head>
+<body>
+<div id="wrap">
+{chr(10).join(divs)}
+</div>
+<script>
+{chr(10).join(inits)}
+  window.addEventListener("resize", function () {{
+    {chr(10).join(f"    c{i}.resize();" for i in range(len(charts)))}
+  }});
+</script>
+</body>
+</html>"""
+
+
+def echarts_multi_html(charts: list[dict],
+                       chart_height_px: int = 300,
+                       per_row: int = 3) -> None:
+    """Render several small ECharts figures as one frame.
+
+    The frame height matches the document's own arithmetic
+    (rows of ``per_row`` charts at ``chart_height_px``), so
+    nothing is clipped whatever the page's visibility.
+    """
+    chart_height_px = int(chart_height_px)
+    rows = max(1, -(-len(charts) // int(per_row)))
+    total_height = rows * chart_height_px + (rows - 1) * 8
+    components.html(
+        echarts_multi_document(charts, chart_height_px, per_row),
+        height=int(total_height),
+    )
+
+
+# ---------------------------------------------------------------------------
+# The one card style (AI UI Generation / Chart.js Dashboards
+# skills): every card in the app — the rolling headline numbers,
+# the ROI projected-impact cards, the Overview summary cards —
+# shares this frame: white paper, the app's hairline border,
+# 12px corners, the same padding. A card title is 0.95rem bold
+# ink; the body is the app's body size and line height.
+# ---------------------------------------------------------------------------
+
+CARD_BORDER = "1px solid #C9D4E4"
+CARD_RADIUS = "12px"
+CARD_PADDING = "12px 14px"
+CARD_BACKGROUND = "#FFFFFF"
+CARD_INK = "#10243E"
+CARD_TEXT = "#31333F"
+
+
+def info_card(title: str, body_html: str) -> None:
+    """A titled text card in the app's one card style.
+
+    ``body_html`` is HTML (the caller converts any markdown it
+    carries); ``title`` is plain text and is escaped here. Used
+    for the Overview page's four headline-findings cards, so
+    they read as the same objects as the number cards above
+    them instead of loose paragraphs.
+    """
+    st.html(
+        f"""<style>
+  .wi-card {{ font-family: "Source Sans Pro", sans-serif;
+              color: {CARD_TEXT}; background: {CARD_BACKGROUND};
+              border: {CARD_BORDER}; border-radius: {CARD_RADIUS};
+              padding: {CARD_PADDING}; }}
+  .wi-card-title {{ font-size: 0.95rem; font-weight: 700;
+                    color: {CARD_INK}; margin-bottom: 6px; }}
+  .wi-card-body {{ font-size: 0.95rem; line-height: 1.5; }}
+</style>
+<div class="wi-card">
+  <div class="wi-card-title">{_html.escape(title)}</div>
+  <div class="wi-card-body">{body_html}</div>
+</div>"""
+    )
+
+
 _COUNT_UP_MS = 2000
 _COUNT_UP_DELAY_MS = 250
 
@@ -359,14 +470,15 @@ def _count_up_html(label: str, target: float, kind: str,
     )
     return f"""<style>
   .wi-metric {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
-               padding: 2px 0; }}
-  .wi-label {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
+               border: 1px solid #C9D4E4; border-radius: 12px;
+               background: #FFFFFF; padding: 12px 14px; }}
+  .wi-label {{ font-size: 0.875rem; color: #4A4D57;
               line-height: 1.35; min-height: 2.7em;
               margin-bottom: 0.25rem; }}
   .wi-value {{ display: block; width: 100%; white-space: nowrap;
               font-size: clamp(24px, 2.4vw, 36px); font-weight: 600;
               letter-spacing: -0.02em; line-height: 1.15; }}
-  .wi-sub {{ font-size: 0.875rem; color: rgba(49, 51, 63, 0.6);
+  .wi-sub {{ font-size: 0.875rem; color: #4A4D57;
             margin-top: 0.15rem; }}
 </style>
 <div class="wi-metric">
@@ -412,7 +524,7 @@ def count_up_metric(label: str, target: float, kind: str,
     """A headline number that rolls up from zero, like the website's.
 
     A drop-in replacement for ``st.metric`` for the few numbers that
-    headline a page (Board View's top row, Overview's KPI row): same
+    headline a page (the Overview page's top row, the Why People Leave KPI row): same
     label, same value, same small sub-line — but after a short beat
     (250 ms) the value counts up over ~2 seconds with an ease-out and
     lands exactly on the formatted target. ``kind`` is one of

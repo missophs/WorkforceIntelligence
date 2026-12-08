@@ -123,11 +123,11 @@ def _render_cost_to_fix(df: pd.DataFrame) -> None:
     c2.metric("People lifted to the middle", f"{numbers['people']:,}")
     c3.metric("Share of the total pay bill", f"{pct:.1f}%")
     st.caption(
-        "Read against the Board View page: fixing pay for everyone "
+        "Read against the Overview page: fixing pay for everyone "
         "below the middle costs a small share of the pay bill, while "
         "replacing the people who leave costs far more — and low pay "
         "is one of the strongest reasons people leave (see the "
-        "Overview page)."
+        "Why People Leave page)."
     )
 
 
@@ -135,7 +135,7 @@ def _render_pay_and_leaving() -> None:
     """Pay's role as a reason people leave — the summary version.
 
     Plain lines only, reusing what the app already establishes on
-    the Overview and Risk Explorer pages; no new numbers. The
+    the Why People Leave and Risk Explorer pages; no new numbers. The
     detailed audit workings live in the other app (see the bottom
     of this page).
     """
@@ -143,12 +143,12 @@ def _render_pay_and_leaving() -> None:
     st.markdown(
         "Where a person sits against their pay band is one of the "
         "facts the models weigh when they judge who is likely to "
-        "leave. On the Overview page, pay sits among the strongest "
+        "leave. On the Why People Leave page, pay sits among the strongest "
         "drivers of leaving the models found, and in the Risk "
         "Explorer, a person's pay is one of the reasons shown "
         "behind their risk.\n\n"
         "People paid below their band are the first group to "
         "review: they are paid under the minimum the company itself "
         "set for their job, which is both a fairness concern and — "
-        "as the Overview page shows — a leaving risk."
+        "as the Why People Leave page shows — a leaving risk."
     )
