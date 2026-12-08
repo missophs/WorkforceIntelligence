@@ -47,8 +47,8 @@ def tier_thresholds_markdown() -> str:
     return (
         "Each employee's group — High, Moderate, or Low Risk — comes from "
         "the **fair Cox model** (the model that predicts *when* someone "
-        "will leave). \"Fair\" means it was built *without* using gender "
-        "or age. It gives each person a chance of leaving within 1 year, "
+        "will leave). \"Fair\" means it was built *without* using gender, "
+        "age or race. It gives each person a chance of leaving within 1 year, "
         "and the group depends on how high that chance is. A different "
         "model, the **LASSO model** (the one that predicts *who* will "
         "leave), is used only to work out the reasons behind a person's "
@@ -302,7 +302,7 @@ _COUNT_UP_DELAY_MS = 250
 
 # Count-up value sizing (v12): the four Board/Overview cards sit in
 # quarter-width columns (~250-260px at desktop widths), and the
-# longest final string, "$24,294,288", is 11 glyphs. Width math:
+# longest final string, "$23,801,964", is 11 glyphs. Width math:
 # Source Sans Pro semibold advances — digits and "$" are tabular at
 # 0.600em, "," is 0.278em — give 9 x 0.600 + 2 x 0.278 = 5.96em;
 # letter-spacing -0.02em over 11 glyphs takes off ~0.22em, leaving
@@ -473,9 +473,10 @@ it is well calibrated.
 **Disparity ratio** — the highest group's average predicted risk divided
 by the lowest group's. Above 1.25 is the usual warning sign for unfairness.
 
-**Fair model** — the Cox model built *without* using gender or age. We
-still check it for bias, because other facts (pay, job level) are linked
-to things like gender and age and can carry the same patterns in quietly.
+**Fair model** — the Cox model built *without* using gender, age or
+race. We still check it for bias, because other facts (pay, job level)
+are linked to things like gender, age and race and can carry the same
+patterns in quietly.
 """
 
 

@@ -116,6 +116,20 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     forecast_leavers = float(prob.sum())
     dollars_at_risk = float(
         (prob * annual * REPLACEMENT_MULTIPLIER).sum())
+    # The same forecast split by job level — identical inputs and
+    # arithmetic, just grouped, so the level rows sum back to the
+    # two headline figures exactly.
+    level = df["JobLevel"].to_numpy()
+    forecast_by_level = (
+        pd.DataFrame({
+            "Level": level,
+            "Expected leavers": prob,
+            "Replacement money at risk": (
+                prob * annual * REPLACEMENT_MULTIPLIER),
+        })
+        .groupby("Level").sum()
+        .reindex([1, 2, 3, 4, 5]).fillna(0.0)
+    )
     risk_by_dept = (
         pd.DataFrame({"Department": dept,
                       "at_risk": prob * annual * REPLACEMENT_MULTIPLIER})
@@ -126,6 +140,10 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     strong = rating == 4
     strong_share_all = float(strong.mean() * 100)
     strong_share_leavers = float(strong[is_leaver].mean() * 100)
+    strong_leavers_tenure = (
+        df.loc[is_leaver & strong, "YearsAtCompany"]
+        .astype(float).mean()
+    )
     strong_high_risk = int((strong & (tier == "High Risk")).sum())
     strong_leavers_by_dept = (
         pd.DataFrame({"Department": dept[is_leaver & strong]})
@@ -164,6 +182,11 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
         "n_latest_year": int(latest_mask.sum()),
         "forecast_leavers": forecast_leavers,
         "dollars_at_risk": dollars_at_risk,
+        "forecast_by_level": forecast_by_level,
+        "strong_leavers_avg_tenure": (
+            None if pd.isna(strong_leavers_tenure)
+            else float(strong_leavers_tenure)
+        ),
         "top_risk_departments": risk_by_dept.head(3),
         "strong_share_all": strong_share_all,
         "strong_share_leavers": strong_share_leavers,
@@ -205,19 +228,27 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         trend_words = (f"turnover is **broadly flat** — about "
                        f"{first:.1f}% in {TREND_YEARS[0]} and {last:.1f}% "
                        f"in {TREND_YEARS[-1]}")
+    # How long the top performers who left had been at the company —
+    # losing someone hurts more when they carried years of know-how.
+    tenure_words = ""
+    if n.get("strong_leavers_avg_tenure") is not None:
+        tenure_words = (
+            f", and they had been here about "
+            f"{n['strong_leavers_avg_tenure']:.1f} years on average")
     if n["strong_share_leavers"] > n["strong_share_all"]:
         regretted_words = (
             f"**the company is losing its best people faster than "
             f"everyone else**: {n['strong_share_leavers']:.0f}% of the "
             f"people who left were top performers (rated 4 of 4), "
             f"against {n['strong_share_all']:.0f}% of the whole "
-            f"workforce")
+            f"workforce{tenure_words}")
     else:
         regretted_words = (
             f"top performers are **not** leaving faster than everyone "
             f"else: {n['strong_share_leavers']:.0f}% of the people who "
             f"left were rated 4 of 4, against "
-            f"{n['strong_share_all']:.0f}% of the whole workforce")
+            f"{n['strong_share_all']:.0f}% of the whole workforce"
+            f"{tenure_words}")
     top_dept = str(n["top_risk_departments"].index[0])
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
@@ -232,6 +263,39 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"putting about **${n['dollars_at_risk']:,.0f}** of replacement "
         f"cost at risk. The single biggest watch-out is **{top_dept}**, "
         f"where ${top_money:,.0f} of that risk sits."
+    )
+
+
+def what_to_do_first(n: dict) -> str:
+    """The "What to do first" block — the app assembling its own
+    findings into actions, so the reader doesn't have to piece the
+    page together themselves.
+
+    Template text, computed numbers — every figure is one the rest
+    of this page already computes: the department holding the most
+    replacement money at risk, the top-performer losses, the
+    department whose pay sits furthest below band, and the cost of
+    doing nothing (the headline money at risk).
+    """
+    top_dept = str(n["top_risk_departments"].index[0])
+    top_money = float(n["top_risk_departments"].iloc[0])
+    return (
+        f"1. **Start with {top_dept}.** ${top_money:,.0f} of the "
+        f"replacement money at risk sits there — more than in any "
+        f"other department — so a retention effort pays back "
+        f"fastest there.\n"
+        f"2. **Hold on to top performers.** "
+        f"{n['strong_leavers_n']} people rated 4 of 4 have already "
+        f"left, and {n['strong_high_risk']} more are in the High "
+        f"Risk group now.\n"
+        f"3. **Fix pay where it is furthest below band.** In "
+        f"{n['worst_below_dept']}, {n['worst_below_pct']:.1f}% of "
+        f"people are paid below their own pay band — the worst "
+        f"share in the company.\n\n"
+        f"And doing nothing has a price: about "
+        f"**${n['dollars_at_risk']:,.0f}** of replacement cost is "
+        f"at risk over the next 12 months, from about "
+        f"{n['forecast_leavers']:.0f} expected leavers."
     )
 
 
@@ -291,6 +355,9 @@ def render_board_view(frames: dict) -> None:
 
     st.info(_summary_paragraph(n, frames["tenant"]["short_name"]))
 
+    st.subheader("What to do first")
+    st.markdown(what_to_do_first(n))
+
     st.divider()
     _render_forecast(n)
 
@@ -334,11 +401,33 @@ def _render_forecast(n: dict) -> None:
         f"The company should expect about "
         f"**{n['forecast_leavers']:.0f} leavers** in the next 12 "
         f"months if nothing changes, putting about "
-        f"**${n['dollars_at_risk']:,.0f}** at risk. The risk is "
-        f"concentrated — the three departments below hold the largest "
-        f"shares:"
+        f"**${n['dollars_at_risk']:,.0f}** at risk."
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
+
+    # The same forecast split by job level: where the money sits.
+    # The rows are the headline forecast grouped by level (see
+    # board_numbers), so they add back up to the totals above.
+    by_level = n["forecast_by_level"]
+    level_table = pd.DataFrame(
+        {
+            "Job level": [
+                f"Level {int(level)}" for level in by_level.index
+            ],
+            "Expected leavers": [
+                f"{v:.1f}" for v in by_level["Expected leavers"]
+            ],
+            "Replacement money at risk": [
+                f"${v:,.0f}"
+                for v in by_level["Replacement money at risk"]
+            ],
+        }
+    )
+    st.markdown(
+        "Where the money sits, by level — replacing someone costs "
+        "more at higher levels, because pay is higher."
+    )
+    st.dataframe(level_table, hide_index=True, use_container_width=True)
 
 
 def _render_regretted_loss(n: dict) -> None:
@@ -499,20 +588,6 @@ def _render_trend(n: dict) -> None:
         _trend_echarts_options(trend),
         height="420px",
         key="board-trend",
-    )
-    st.caption(
-        "It plays on its own, year by year, and keeps replaying. "
-        "The years along the bottom show where it is."
-    )
-
-    st.caption(
-        "Approximation, stated plainly: this demo's data is a snapshot, "
-        "not dated HR records. Each year is rebuilt from the snapshot — "
-        "a person counts as employed in a year if their time at the "
-        "company spans it (people still here started in 2025 minus "
-        "their years at the company; leavers started in their exit "
-        "year minus their years at the company). A real board pack "
-        "would take this line from dated HR records instead."
     )
 
 

@@ -20,9 +20,9 @@ from .ui import echarts_html, echarts_timeline, js_fn
 
 # How the survival draw plays itself (v9: an ECharts timeline native
 # to the chart — see dashboard_lib.ui.echarts_timeline): a new
-# year-mark every ~0.9s, each step eased so the lines keep growing.
+# year-mark every ~0.9s. The steps cut instantly (no easing, no
+# fade — see the animation settings in _km_echarts_options).
 KM_PLAY_INTERVAL_MS = 900
-KM_ANIM_MS = 650
 
 
 # Each entry: display label → (column in the processed df, encoded→label map).
@@ -39,6 +39,74 @@ _GROUP_OPTIONS: dict[str, tuple[str, dict | None]] = {
 }
 
 
+# One plain line per split, saying what the lines on the chart
+# actually are — the old "Split people by" label left readers to
+# work that out from the legend.
+_SPLIT_EXPLAINERS = {
+    "Overtime": (
+        "One line follows people who work overtime and the other "
+        "follows people who do not — the line that drops faster "
+        "belongs to the group that leaves sooner."
+    ),
+    "Satisfaction level": (
+        "One line follows people who are broadly satisfied at work "
+        "and the other follows people who are not — the line that "
+        "drops faster belongs to the group that leaves sooner."
+    ),
+    "Job level": (
+        "Each line follows one job-level group — the line that "
+        "drops faster belongs to the group that leaves sooner."
+    ),
+    "Gender (⚠ protected)": (
+        "One line follows women and the other follows men — the "
+        "line that drops faster belongs to the group that leaves "
+        "sooner."
+    ),
+    "Age bracket (⚠ protected)": (
+        "Each line follows one age group — under 35, 35 to 49, "
+        "and 50 and over — and the line that drops faster belongs "
+        "to the group that leaves sooner."
+    ),
+}
+
+
+def survival_takeaway(df) -> str:
+    """The app-written takeaway at the top of the Survival Curves tab.
+
+    Template text, computed numbers — from the page's default
+    comparison (overtime): how much of each group is still here
+    five years in, and whether the page's own log-rank check calls
+    the gap real.
+    """
+    curves = km_curves(df, "OverTime", {0: "No Overtime", 1: "Overtime"})
+    no_ot = next(c for c in curves
+                 if c["label"].startswith("No Overtime"))
+    ot = next(c for c in curves
+              if not c["label"].startswith("No Overtime"))
+    no5 = _step_value(no_ot["x"], no_ot["y"], 5) * 100
+    ot5 = _step_value(ot["x"], ot["y"], 5) * 100
+    res = logrank_test(
+        df[df["OverTime"] == 0]["SurvivalTime"],
+        df[df["OverTime"] == 1]["SurvivalTime"],
+        event_observed_A=df[df["OverTime"] == 0]["EventObserved"],
+        event_observed_B=df[df["OverTime"] == 1]["EventObserved"],
+    )
+    verdict = (
+        "the check on this page says that gap is real"
+        if res.p_value < 0.05
+        else "the check on this page says a gap that size could "
+             "be down to chance"
+    )
+    return (
+        f"**Written by the app from the numbers on this page.** "
+        f"People who work overtime leave sooner: five years in, "
+        f"about {ot5:.0f}% of them are still here, against "
+        f"{no5:.0f}% of people who do not work overtime — and "
+        f"{verdict}. Use the comparison below to split people "
+        f"other ways."
+    )
+
+
 def render_survival_curves(frames: dict) -> None:
     """Render the Survival Curves tab."""
     df = frames["df"]
@@ -53,8 +121,11 @@ def render_survival_curves(frames: dict) -> None:
         "two lines is big enough to be real rather than just chance — "
         "*p < 0.05* is the usual cut-off for \"yes, this gap is real.\""
     )
+    st.info(survival_takeaway(df))
 
-    choice = st.selectbox("Split people by", list(_GROUP_OPTIONS.keys()))
+    choice = st.selectbox(
+        "Compare two groups of people", list(_GROUP_OPTIONS.keys()))
+    st.caption(_SPLIT_EXPLAINERS[choice])
     group_col, label_map = _GROUP_OPTIONS[choice]
 
     left, right = st.columns([2, 1])
@@ -259,13 +330,17 @@ def _km_echarts_options(curves: list[dict]) -> dict:
         "baseOption": {
             "timeline": echarts_timeline(
                 [f"{t:g}" for t in marks], KM_PLAY_INTERVAL_MS),
-            "animationDurationUpdate": KM_ANIM_MS,
-            "animationEasingUpdate": "cubicOut",
+            # No fade, ever: when the reader changes "Split people
+            # by", the new curves must simply be there — the old
+            # 650ms ease made the chart fade out and come back, and
+            # the timeline steps now cut instantly too.
+            "animationDuration": 0,
+            "animationDurationUpdate": 0,
             "grid": {
                 "left": "3%",
                 "right": "4%",
                 "top": 64,
-                "bottom": 80,
+                "bottom": 88,
                 "containLabel": True,
             },
             "tooltip": {"trigger": "item"},
@@ -280,6 +355,12 @@ def _km_echarts_options(curves: list[dict]) -> dict:
                 "min": 0,
                 "max": xmax,
                 "name": "Years at Company",
+                # The axis name sits centred under the tick labels
+                # with a clear gap (nameGap) — at the axis end with
+                # the default gap it ran into the last tick label
+                # and the timeline wording below.
+                "nameLocation": "middle",
+                "nameGap": 30,
                 "axisLabel": {"fontSize": 12},
                 "nameTextStyle": {"fontSize": 14},
                 "splitLine": {"show": False},
@@ -354,10 +435,16 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     # The options' js_fn placeholders are resolved to real JS
     # functions inside the generated document by the same helper.
     echarts_html(_km_echarts_options(curves), 480)
-    st.caption(
-        "The lines draw themselves as the years pass, and keep "
-        "replaying. The years along the bottom show where it is."
-    )
+    # The verdict, in plain words, from the log-rank result just
+    # computed above — no stars or p-values to decode.
+    if p < 0.05:
+        st.markdown(
+            "The gap between these two groups is real — it is very unlikely to be down to chance."
+        )
+    else:
+        st.markdown(
+            "The gap between these two groups is small enough that it could be down to chance."
+        )
 
 
 def _render_logrank_summary(lr) -> None:
@@ -366,7 +453,7 @@ def _render_logrank_summary(lr) -> None:
     st.caption(
         "One row for each way of splitting people that was studied in the "
         "underlying analysis. *Protected = True* means the split uses a "
-        "legally protected characteristic, such as gender or age."
+        "legally protected characteristic, such as gender, age or race."
     )
     st.dataframe(
         lr.style.format({"chi2": "{:.2f}", "p": "{:.4f}"}),

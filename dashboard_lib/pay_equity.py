@@ -1,24 +1,29 @@
-"""Pay & Equity tab.
+"""Pay & Equity tab — the summary page.
 
-Answers the pay-fairness questions an HR team asks first:
+Pay gets a full audit of its own in the separate Pay Equity &
+Compensation Intelligence app, so this page deliberately keeps
+only the summary:
 
-  1. Where does pay sit against the pay bands? (compa-ratio, and the
-     share of people paid below / within / above their band)
-  2. Does that differ by department?
-  3. Does that differ for women and men?
+  1. The headline cost-to-fix figures — what it would cost to lift
+     everyone paid below the middle of their band up to that
+     middle, how many people that covers, and the cost as a share
+     of the whole pay bill.
+  2. A short section on pay's role as a reason people leave —
+     because in this app, that is why pay is here at all.
+  3. A pointer to the full audit, worded exactly as agreed, at the
+     bottom of the page.
 
-Everything is computed live from the processed frame — each employee's
-pay band (set by their department and job level) was recorded when the
-example data was generated, and ``CompaRatio`` is their monthly pay
-divided by the middle of that band.
+The detailed band tables, group workings and fix lists that used
+to live here duplicated the other app and are gone. Everything
+shown is computed live from the processed frame — each employee's
+pay band (set by their department and job level) was recorded when
+the example data was generated, and ``CompaRatio`` is their monthly
+pay divided by the middle of that band.
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
-
-from .config import PALETTE
 
 
 def render_pay_equity(frames: dict) -> None:
@@ -40,16 +45,10 @@ def render_pay_equity(frames: dict) -> None:
         "1.20 of the middle here)."
     )
 
-    _render_company_summary(df)
-
-    st.divider()
-    _render_by_department(df)
-
-    st.divider()
-    _render_by_gender(df)
-
-    st.divider()
     _render_cost_to_fix(df)
+
+    st.divider()
+    _render_pay_and_leaving()
 
     st.caption(
         "The measures on this page — compa-ratio and below / within / "
@@ -60,129 +59,21 @@ def render_pay_equity(frames: dict) -> None:
         "fictional data."
     )
 
+    # The pointer to the full audit — Melissa's exact wording,
+    # verbatim, at the bottom of the page. Do not reword.
+    st.markdown(
+        "The full pay audit lives in Pay Equity & Compensation Intelligence — the starting gap, what fair reasons explain, what's left over, the group-by-group flags, and the costed fix, worked end to end: https://total-rewards-intelligence.streamlit.app/"
+        "\n\n"
+        "This page keeps only the summary, because here pay matters as one reason people leave."
+    )
+
 
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------
 
-def _department_labels(df: pd.DataFrame) -> pd.Series:
-    """Reconstruct each employee's department from the one-hot columns."""
-    dept_cols = [c for c in df.columns if c.startswith("Department_")]
-    return df[dept_cols].idxmax(axis=1).str.replace("Department_", "", regex=False)
-
-
-def _render_company_summary(df: pd.DataFrame) -> None:
-    """Whole-company averages: mean compa-ratio and the band split."""
-    st.subheader("The whole company")
-
-    counts = df["BandPosition"].value_counts()
-    total = len(df)
-    below = int(counts.get("Below band", 0))
-    within = int(counts.get("Within band", 0))
-    above = int(counts.get("Above band", 0))
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Average compa-ratio", f"{df['CompaRatio'].mean():.2f}")
-    c2.metric("Below their band", f"{below:,}", f"{below / total * 100:.1f}% of people")
-    c3.metric("Within their band", f"{within:,}", f"{within / total * 100:.1f}% of people")
-    c4.metric("Above their band", f"{above:,}", f"{above / total * 100:.1f}% of people")
-    st.caption(
-        "People below their band are the first group to review: they "
-        "are paid under the minimum the company itself set for their "
-        "job, which is both a fairness concern and — as the Overview "
-        "page shows — a leaving risk."
-    )
-
-
-def _render_by_department(df: pd.DataFrame) -> None:
-    """Average compa-ratio and % below band per department, worst first."""
-    st.subheader("By department")
-    st.caption(
-        "Sorted with the department that has the largest share of "
-        "people below their band at the top — start reviews there."
-    )
-
-    work = pd.DataFrame(
-        {
-            "Department": _department_labels(df),
-            "CompaRatio": df["CompaRatio"],
-            "below": (df["BandPosition"] == "Below band").astype(int),
-        }
-    )
-    agg = (
-        work.groupby("Department")
-        .agg(
-            people=("CompaRatio", "size"),
-            avg_compa=("CompaRatio", "mean"),
-            pct_below=("below", "mean"),
-        )
-        .reset_index()
-        .sort_values("pct_below", ascending=False)
-    )
-
-    table = pd.DataFrame(
-        {
-            "Department": agg["Department"],
-            "People": agg["people"].astype(int).map("{:,}".format),
-            "Average compa-ratio": agg["avg_compa"].map("{:.2f}".format),
-            "Below their band": (agg["pct_below"] * 100).map("{:.1f}%".format),
-        }
-    )
-    st.dataframe(table, hide_index=True, use_container_width=True)
-
-    fig, ax = plt.subplots(figsize=(8, max(3, 0.32 * len(agg))))
-    plot = agg.sort_values("pct_below", ascending=True)
-    ax.barh(plot["Department"], plot["pct_below"] * 100, color=PALETTE[1], alpha=0.85)
-    ax.set(
-        xlabel="Share of the department paid below their band (%)",
-        title="Paid below band, by department",
-    )
-    ax.grid(axis="x", alpha=0.3)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-
-def _render_by_gender(df: pd.DataFrame) -> None:
-    """Average compa-ratio and % below band for women and men."""
-    st.subheader("Women and men")
-    st.caption(
-        "The same two numbers split by gender. A gap here does not by "
-        "itself prove unfair treatment — job mix plays a part — but it "
-        "is exactly the gap a pay-equity review exists to explain."
-    )
-
-    work = pd.DataFrame(
-        {
-            "Group": df["GenderLabel"],
-            "CompaRatio": df["CompaRatio"],
-            "below": (df["BandPosition"] == "Below band").astype(int),
-        }
-    )
-    agg = (
-        work.groupby("Group")
-        .agg(
-            people=("CompaRatio", "size"),
-            avg_compa=("CompaRatio", "mean"),
-            pct_below=("below", "mean"),
-        )
-        .reindex(["Female", "Male"])
-        .reset_index()
-    )
-
-    table = pd.DataFrame(
-        {
-            "Group": agg["Group"].replace({"Female": "Women", "Male": "Men"}),
-            "People": agg["people"].astype(int).map("{:,}".format),
-            "Average compa-ratio": agg["avg_compa"].map("{:.2f}".format),
-            "Below their band": (agg["pct_below"] * 100).map("{:.1f}%".format),
-        }
-    )
-    st.dataframe(table, hide_index=True, use_container_width=True)
-
-
 def _render_cost_to_fix(df: pd.DataFrame) -> None:
-    """What it would cost to lift everyone to the middle of their band.
+    """The headline figures: what it would cost to fix pay.
 
     For each person paid below the middle of their band (compa-ratio
     under 1.00), the yearly cost of the fix is the monthly gap to the
@@ -214,4 +105,27 @@ def _render_cost_to_fix(df: pd.DataFrame) -> None:
         "replacing the people who leave costs far more — and low pay "
         "is one of the strongest reasons people leave (see the "
         "Overview page)."
+    )
+
+
+def _render_pay_and_leaving() -> None:
+    """Pay's role as a reason people leave — the summary version.
+
+    Plain lines only, reusing what the app already establishes on
+    the Overview and Risk Explorer pages; no new numbers. The
+    detailed audit workings live in the other app (see the bottom
+    of this page).
+    """
+    st.subheader("Pay is one of the reasons people leave")
+    st.markdown(
+        "Where a person sits against their pay band is one of the "
+        "facts the models weigh when they judge who is likely to "
+        "leave. On the Overview page, pay sits among the strongest "
+        "drivers of leaving the models found, and in the Risk "
+        "Explorer, a person's pay is one of the reasons shown "
+        "behind their risk.\n\n"
+        "People paid below their band are the first group to "
+        "review: they are paid under the minimum the company itself "
+        "set for their job, which is both a fairness concern and — "
+        "as the Overview page shows — a leaving risk."
     )

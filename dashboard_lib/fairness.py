@@ -10,9 +10,10 @@ Structured as a formal audit report:
   4. **Discrimination (C-index per group)** — does the model rank equally
      well for each group?
 
-All metrics are computed against the *fair* Cox model (gender and age
-excluded as inputs). We still audit because other features correlate with
-protected attributes — the "proxy discrimination" problem.
+All metrics are computed against the *fair* Cox model (gender, age
+and race excluded as inputs). We still audit because other features
+correlate with protected attributes — the "proxy discrimination"
+problem.
 """
 from __future__ import annotations
 
@@ -35,56 +36,19 @@ from .config import (
 _GROUPINGS = [
     ("GenderLabel", ["Female", "Male"], "Gender"),
     ("AgeBracket", ["Young (<35)", "Mid (35-49)", "Senior (50+)"], "Age bracket"),
+    ("RaceLabel", ["White", "Black", "Hispanic or Latino", "Asian",
+                   "Other or multiracial"], "Race"),
 ]
 
 _TIER_ORDER = ["High Risk", "Moderate Risk", "Low Risk"]
 
 
-def render_fairness_audit(frames: dict) -> None:
-    """Render the Fairness Audit tab."""
-    risk = frames["risk"]
-
-    st.markdown(
-        "This tab checks the **fair Cox model** for bias. \"Fair\" means "
-        "the model (the one that predicts *when* someone will leave) was "
-        "built without using gender or age, and this tab puts it through "
-        "three fairness checks, with a closer look at how the groups "
-        "compare underneath. We still check, because other facts — pay, "
-        "job level, time at the company — are linked to gender and age "
-        "and can quietly rebuild the same group patterns even when gender "
-        "and age themselves are left out."
-    )
-
-    _render_audit_summary(risk)
-
-    st.divider()
-    _render_parity_section(risk)
-
-    st.divider()
-    _render_calibration_section(risk)
-
-    st.divider()
-    _render_c_index_section(risk)
-
-
-# ---------------------------------------------------------------------------
-# Audit Summary (the "headline report" view)
-# ---------------------------------------------------------------------------
-
-def _render_audit_summary(risk: pd.DataFrame) -> None:
-    """Top-of-tab scorecard: one row per protected attribute × three checks.
-
-    Gives a decision-maker a single-screen verdict before they dive into the
-    detail sections below.
+def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
+    """The audit scorecard as data: one row per protected
+    characteristic, with the three checks' values and PASS/FLAG
+    verdicts. The scorecard table and the page-top takeaway both
+    read from here, so they can never disagree.
     """
-    st.subheader("Audit summary")
-    st.caption(
-        "Each row is one check on one protected characteristic (gender or "
-        "age group). **PASS** means the result is inside the usual "
-        "fairness limit; **FLAG** means someone should look closely "
-        "before the model is used to make decisions about individuals."
-    )
-
     rows = []
     for group_col, values, label in _GROUPINGS:
         # --- Disparity ratio (mean predicted risk max/min across groups) ---
@@ -141,8 +105,133 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
                 "Accuracy is equal": c_status,
             }
         )
+    return rows
 
-    summary_df = pd.DataFrame(rows)
+
+# The three checks, as (scorecard column, plain name) — the order
+# the takeaway names them in.
+_CHECK_NAMES = [
+    ("Unequal treatment", "equal treatment"),
+    ("Predictions match reality", "predictions match reality"),
+    ("Accuracy is equal", "equal accuracy"),
+]
+
+
+def fairness_takeaway(risk: pd.DataFrame) -> str:
+    """The app-written takeaway at the top of the Fairness Audit tab.
+
+    Template text, computed verdicts — read from the same scorecard
+    rows the table below shows: how many of the six checks pass,
+    which check is flagged and for which characteristics, and the
+    biggest prediction gap behind a calibration flag.
+    """
+    rows = audit_summary_rows(risk)
+    total = len(_CHECK_NAMES) * len(rows)
+    flagged = [
+        (row["Protected characteristic"], plain)
+        for row in rows
+        for column, plain in _CHECK_NAMES
+        if row[column] == "FLAG"
+    ]
+    passed = total - len(flagged)
+    char_names = [row["Protected characteristic"].lower()
+                  for row in rows]
+    if len(char_names) > 1:
+        chars_txt = (", ".join(char_names[:-1])
+                     + f" and {char_names[-1]}")
+    else:
+        chars_txt = char_names[0] if char_names else ""
+    head = (
+        f"**Written by the app from the numbers on this page.** "
+        f"Of the {total} checks below — three each for "
+        f"{chars_txt} — {passed} pass and {len(flagged)} "
+        f"{'is' if len(flagged) == 1 else 'are'} flagged."
+    )
+    if not flagged:
+        return (
+            head + " No check is flagged: on this page's evidence "
+            "the model's predictions treat every group fairly."
+        )
+    flag_checks = sorted({plain for _, plain in flagged})
+    flag_chars = sorted({char.lower() for char, _ in flagged})
+    if len(flag_checks) == 1 and flag_checks[0] == (
+            "predictions match reality"):
+        gap = max(
+            float(row["Biggest prediction gap"].rstrip("pp"))
+            for row in rows
+        )
+        return (
+            head + f" The flags are all on the same check — "
+            f"**predictions match reality**, for "
+            f"{' and '.join(flag_chars)}: inside a risk group, "
+            f"what the model predicted for a group and what "
+            f"actually happened are far apart (biggest gap "
+            f"{gap:.0f} points). The equal-treatment and "
+            f"equal-accuracy checks pass for every characteristic. "
+            f"The flag is the audit doing its job — it marks where "
+            f"the model's numbers should not be trusted group by "
+            f"group."
+        )
+    listing = "; ".join(
+        f"{plain} (for {char.lower()})" for char, plain in flagged)
+    return (
+        head + f" The flags are on: {listing}. A flag marks where "
+        "the model's numbers should not be trusted group by group "
+        "until someone has looked closely."
+    )
+
+
+def render_fairness_audit(frames: dict) -> None:
+    """Render the Fairness Audit tab."""
+    risk = frames["risk"]
+
+    st.markdown(
+        "This tab checks the **fair Cox model** for bias. \"Fair\" means "
+        "the model (the one that predicts *when* someone will leave) was "
+        "built without using gender, age or race, and this tab puts it "
+        "through three fairness checks, with a closer look at how the "
+        "groups compare underneath. We still check, because other "
+        "facts — pay, job level, time at the company — are linked to "
+        "gender, age and race and can quietly rebuild the same group "
+        "patterns even when they themselves are left out."
+    )
+    st.markdown(
+        "This page checks whether the predictions treat groups fairly. Whether pay itself is fair is checked in Pay Equity & Compensation Intelligence."
+    )
+    st.info(fairness_takeaway(risk))
+
+    _render_audit_summary(risk)
+
+    st.divider()
+    _render_parity_section(risk)
+
+    st.divider()
+    _render_calibration_section(risk)
+
+    st.divider()
+    _render_c_index_section(risk)
+
+
+# ---------------------------------------------------------------------------
+# Audit Summary (the "headline report" view)
+# ---------------------------------------------------------------------------
+
+def _render_audit_summary(risk: pd.DataFrame) -> None:
+    """Top-of-tab scorecard: one row per protected attribute × three checks.
+
+    Gives a decision-maker a single-screen verdict before they dive into the
+    detail sections below.
+    """
+    st.subheader("Audit summary")
+    st.caption(
+        "Each row is one protected characteristic (gender, age group "
+        "or race), with the three checks on it. **PASS** means the "
+        "result is inside the usual fairness limit; **FLAG** means "
+        "someone should look closely before the model is used to "
+        "make decisions about individuals."
+    )
+
+    summary_df = pd.DataFrame(audit_summary_rows(risk))
 
     # Colour the verdict cells so PASS/FLAG jump out.
     def _colour(val: str) -> str:

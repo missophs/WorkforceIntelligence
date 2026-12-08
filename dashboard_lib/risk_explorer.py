@@ -4,7 +4,9 @@ Lets a user drill into an individual employee:
   - Select from the filtered cohort (filters live in the tab's own sidebar block).
   - See predicted risk tier, one-year probability, outcome, and key attributes.
   - Inspect the Cox model's individual survival curve.
-  - Inspect the LASSO classifier's per-employee SHAP decomposition.
+  - Inspect the LASSO classifier's per-employee SHAP decomposition,
+    grouped into real-world reasons and split into two panels:
+    what's pushing them out, and what's holding them here.
   - Read rule-based retention recommendations, ranked by SHAP impact.
   - Read the Exit Story: the same facts as a short narrative — pressures
     vs anchors, plus a comparison with people like them.
@@ -22,10 +24,36 @@ import streamlit as st
 
 from .artifacts import build_shap_explainer
 from .best_fix import render_best_fix
-from .config import PALETTE, SURVIVAL_XMAX_YEARS
+from .config import CHART_ACCENT, SURVIVAL_XMAX_YEARS
 from .exit_story import render_exit_story
+from .reasons import _reason_for, group_shap_reasons, panel_reasons
 from .recommendations import build_recommendations
 from .ui import decode_onehot, tier_badge, tier_thresholds_markdown
+
+# Re-exported for the test suites (the grouping itself lives in
+# dashboard_lib.reasons, shared with the Exit Story).
+__all__ = ["render_risk_explorer", "group_shap_reasons"]
+
+
+def _outcome_text(attrition) -> str:
+    """What happened to this person, in plain words."""
+    return "Already left the company" if attrition else "Still here"
+
+
+def _employee_option_label(row: int, name: str, tier: str, prob: float,
+                           attrition) -> str:
+    """One employee's picker/header line: name, number, risk, outcome.
+
+    e.g. "Margaret Watts (#1565) — High Risk (97.3%) — Already left
+    the company". The name comes from the data itself (the build
+    gives every fictional employee a unique made-up name). The
+    "(#NNNN)" segment carries the row index — the picker parses it
+    back out with a regex.
+    """
+    return (
+        f"{name} (#{int(row):04d}) — {tier} "
+        f"({prob * 100:.1f}%) — {_outcome_text(attrition)}"
+    )
 
 
 def render_risk_explorer(frames: dict, models: dict) -> None:
@@ -41,7 +69,8 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
         "reasons behind that risk, and what you could do to keep them. "
         "Their **risk group** and their **chance of leaving within 1 "
         "year** come from the fair Cox model (the model that predicts "
-        "*when* someone will leave, built without using gender or age). "
+        "*when* someone will leave, built without using gender, age "
+        "or race). "
         "The **chart of reasons** comes from a different model — the "
         "LASSO model (the one that predicts *who* will leave) — explained "
         "in plain terms by the explainer called SHAP. Use the filters on "
@@ -65,15 +94,15 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
         st.warning("No employees match the selected filters.")
         return
 
-    emp_id = _employee_selector(candidates)
+    emp_id = _employee_selector(candidates, df)
     emp_row = df.iloc[emp_id]
     emp_risk = risk.loc[emp_id]
 
-    _render_employee_header(emp_row, emp_risk)
+    _render_employee_header(emp_id, emp_row, emp_risk)
 
     st.divider()
 
-    # SHAP values are needed twice: to draw the feature-importance plot *and*
+    # SHAP values are needed twice: to draw the reasons panels *and*
     # to rank the retention recommendations. Compute once, share across both.
     shap_series = _compute_shap(models, X_full, emp_id,
                                 frames["tenant"]["id"])
@@ -94,7 +123,7 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     render_exit_story(frames, emp_id, emp_row, emp_risk, shap_series)
 
     # The Best-Fix Finder goes last: it re-scores this same employee
-    # under four single changes, using the build pipeline's own
+    # under five single changes, using the build pipeline's own
     # feature engineering, behind a verification gate.
     st.divider()
     render_best_fix(frames, models, emp_id, emp_row)
@@ -236,20 +265,27 @@ def _filter_candidates(
     return candidates.sort_values("row")
 
 
-def _employee_selector(candidates: pd.DataFrame) -> int:
+def _employee_selector(candidates: pd.DataFrame, df: pd.DataFrame) -> int:
     """Render the employee dropdown and return the selected row index."""
     options = [
-        f"#{int(r.row):04d} — {r.RiskTier} ({r.AttritionProb1Yr * 100:.1f}%) — "
-        f"{'Left' if r.Attrition else 'Still employed'}"
+        _employee_option_label(
+            r.row, str(df.loc[r.row, "Name"]), r.RiskTier,
+            r.AttritionProb1Yr, r.Attrition)
         for r in candidates.itertuples()
     ]
     choice = st.selectbox("Select an employee", options, index=0)
-    # The leading "#NNNN" segment carries the row index — parse it back out.
-    return int(choice.split("—")[0].strip().lstrip("#"))
+    # The "(#NNNN)" segment carries the row index — parse it back out.
+    return int(re.search(r"\(#(\d+)\)", choice).group(1))
 
 
-def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
-    """Four-column KPI header + a single-line attribute summary."""
+def _render_employee_header(emp_id: int, emp_row: pd.Series,
+                            emp_risk: pd.Series) -> None:
+    """Name line, four-column KPI header + a single-line attribute summary."""
+    st.markdown(
+        "### " + _employee_option_label(
+            emp_id, str(emp_row["Name"]), emp_risk["RiskTier"],
+            float(emp_risk["AttritionProb1Yr"]), emp_risk["Attrition"])
+    )
     header = st.columns([1, 1, 1, 1])
     header[0].markdown(
         f"**Risk tier**<br>{tier_badge(emp_risk['RiskTier'])}",
@@ -259,7 +295,7 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         "Chance of leaving within 1 year", f"{emp_risk['AttritionProb1Yr'] * 100:.1f}%"
     )
     header[2].metric(
-        "What actually happened", "Left" if emp_risk["Attrition"] else "Still employed"
+        "What actually happened", _outcome_text(emp_risk["Attrition"])
     )
     # Tenure here is ``YearsAtCompany`` (renamed ``SurvivalTime`` for the
     # survival-analysis pipeline). The dataset stores it as a whole number of
@@ -290,6 +326,8 @@ def _render_employee_header(emp_row: pd.Series, emp_risk: pd.Series) -> None:
         f"**Department:** {decode_onehot(emp_row, 'Department')}  •  "
         f"**Role:** {decode_onehot(emp_row, 'JobRole')}  •  "
         f"**Job level:** {int(emp_row['JobLevel'])}  •  "
+        f"**Manager:** {emp_row['ManagerName']} "
+        f"(rated {int(emp_row['ManagerQuality'])} of 4)  •  "
         f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}  •  "
         f"**Benefits rating:** {int(emp_row['BenefitsSatisfaction'])} of 4  •  "
         f"**Performance rating:** {int(emp_row['PerformanceRating'])} of 4  •  "
@@ -327,7 +365,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     st.caption(
         "This line is the model's forecast of this employee's chance of "
         "still being with the company as the years pass. (Its technical "
-        "name is a survival curve.) The red dotted line marks how long "
+        "name is a survival curve.) The red dashed line marks how long "
         "they *actually* stayed — a simple way to check whether the "
         "model's forecast looks sensible."
     )
@@ -336,13 +374,17 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     sf = cph_fair.predict_survival_function(emp_cox)
 
     fig, ax = plt.subplots(figsize=(6, 4))
-    ax.step(sf.index, sf.iloc[:, 0], where="post", color=PALETTE[0], lw=2)
+    # Full-strength colours and thick lines throughout: at the old
+    # weights the curve read as a faint wash and the marker for how
+    # long the person actually stayed was nearly invisible.
+    ax.step(sf.index, sf.iloc[:, 0], where="post",
+            color=CHART_ACCENT, lw=2.5)
     ax.axhline(0.5, color="gray", ls="--", lw=0.8, alpha=0.6)
     ax.axvline(
         emp_row["SurvivalTime"],
-        color="red",
-        ls=":",
-        lw=1.2,
+        color="#D62728",
+        ls="--",
+        lw=2.5,
         label=f"How long they actually stayed = {emp_row['SurvivalTime']:.0f}y",
     )
     ax.set(
@@ -363,236 +405,100 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Reasons chart: group the model's raw SHAP values into real-world reasons
+# Reasons panels: what's pushing them out / what's holding them here
 #
-# The LASSO feature matrix (X_full) is written for the model, not for
-# people: it keeps both a measure and its log transform (``YearsAtCompany``
-# *and* ``YearsAtCompany_log``), and it spreads each category across
-# ~100 one-hot columns (``JobRole_Research Engineer`` …). Plotting the
-# raw top 12 therefore showed the same fact twice under two code names
-# and never said what the person's actual value was — the exact
-# complaint that prompted this rework. SHAP values are additive, so
-# summing the slices of one real-world reason into a single bar is
-# legitimate: the grouped bars still add up to the person's score.
+# The grouping itself lives in dashboard_lib.reasons (shared with
+# the Exit Story): raw SHAP columns are summed into real-world
+# reasons — the two manager features into the one "Their manager"
+# reason, each _log duplicate into its base feature, each one-hot
+# family into one entry — and labelled in plain English with the
+# person's own value. The panels then apply Melissa's display
+# rules: protected characteristics are never reasons, and "Job
+# level" appears only as a push toward leaving.
 # ---------------------------------------------------------------------------
 
-# Plain-English name for every non-one-hot feature in X_full.
-_REASON_LABELS = {
-    "Age": "Age",
-    "BenefitsSatisfaction": "Benefits rating",
-    "DailyRate": "Daily rate",
-    "DistanceFromHome": "Distance from home",
-    "Education": "Education level",
-    "EnvironmentSatisfaction": "Workplace environment rating",
-    "Gender": "Gender",
-    "HourlyRate": "Hourly rate",
-    "JobInvolvement": "Job involvement rating",
-    "JobLevel": "Job level",
-    "JobSatisfaction": "Job satisfaction rating",
-    "MonthlyIncome": "Monthly pay",
-    "MonthlyRate": "Monthly rate",
-    "NumCompaniesWorked": "Companies worked at before",
-    "OverTime": "Works overtime",
-    "PercentSalaryHike": "Last pay rise",
-    "PerformanceRating": "Performance rating",
-    "RelationshipSatisfaction": "Relationship satisfaction rating",
-    "StockOptionLevel": "Stock options level",
-    "TotalWorkingYears": "Total years worked",
-    "TrainingTimesLastYear": "Training sessions last year",
-    "WorkLifeBalance": "Work-life balance rating",
-    "YearsAtCompany": "Time at this company",
-    "YearsInCurrentRole": "Time in current role",
-    "YearsSinceLastPromotion": "Time since last promotion",
-    "YearsWithCurrManager": "Time with current manager",
-    "TenureCompanyRatio": "Share of career at this company",
-    "TenureRoleRatio": "Share of career in this role",
-    "TenureManagerRatio": "Share of career with this manager",
-    "AvgTenurePerCompany": "Average time per company",
-    "PromotionLagRatio": "Promotion wait vs time in role",
-    "CareerStage": "Career stage",
-    "SatisfactionMean": "Average satisfaction rating",
-    "SatisfactionMin": "Lowest satisfaction rating",
-    "SatisfactionStd": "Spread of satisfaction ratings",
-    "LowSatisfactionFlag": "Has a very low satisfaction rating",
-    "WLBJobComposite": "Work-life and job ratings combined",
-}
+def _panel_figure(contrib: pd.DataFrame, color: str):
+    """One reasons panel as a matplotlib figure.
 
-# One-hot families in X_full: column prefix → the plain name of the
-# thing the family encodes. A family's columns are summed into one
-# reason, labelled with the category this person actually has.
-_ONEHOT_FAMILY_LABELS = {
-    "Department": "Department",
-    "JobRole": "Job role",
-    "EducationField": "Education field",
-    "MaritalStatus": "Marital status",
-    "BusinessTravel": "Business travel",
-}
-
-
-def _years_text(value) -> str:
-    n = int(round(float(value)))
-    return f"{n} year" if n == 1 else f"{n} years"
-
-
-def _rating4_text(value) -> str:
-    return f"{int(round(float(value)))} of 4"
-
-
-def _money_text(value) -> str:
-    return f"${float(value):,.0f}"
-
-
-def _yes_no_text(value) -> str:
-    return "Yes" if float(value) else "No"
-
-
-def _percent_text(value) -> str:
-    return f"{float(value) * 100:.0f}%"
-
-
-# How each feature's own value is written next to its plain name, so
-# the bar reads as a fact about this person ("Monthly pay — $2,646").
-_VALUE_TEXT = {
-    "YearsAtCompany": _years_text,
-    "TotalWorkingYears": _years_text,
-    "YearsInCurrentRole": _years_text,
-    "YearsSinceLastPromotion": _years_text,
-    "YearsWithCurrManager": _years_text,
-    "AvgTenurePerCompany": lambda v: f"{float(v):.1f} years",
-    "MonthlyIncome": _money_text,
-    "MonthlyRate": _money_text,
-    "DailyRate": _money_text,
-    "HourlyRate": _money_text,
-    "OverTime": _yes_no_text,
-    "LowSatisfactionFlag": _yes_no_text,
-    "BenefitsSatisfaction": _rating4_text,
-    "PerformanceRating": _rating4_text,
-    "EnvironmentSatisfaction": _rating4_text,
-    "JobSatisfaction": _rating4_text,
-    "RelationshipSatisfaction": _rating4_text,
-    "WorkLifeBalance": _rating4_text,
-    "JobInvolvement": _rating4_text,
-    "SatisfactionMean": lambda v: f"{float(v):.1f} of 4",
-    "SatisfactionMin": _rating4_text,
-    "SatisfactionStd": lambda v: f"{float(v):.1f}",
-    "PercentSalaryHike": lambda v: f"{float(v):.0f}%",
-    "TenureCompanyRatio": _percent_text,
-    "TenureRoleRatio": _percent_text,
-    "TenureManagerRatio": _percent_text,
-    "PromotionLagRatio": lambda v: f"{float(v):.1f}",
-}
-
-
-def _generic_value_text(value) -> str:
-    if isinstance(value, str):
-        return value
-    f = float(value)
-    return f"{int(f)}" if f == int(f) else f"{f:.2f}".rstrip("0").rstrip(".")
-
-
-def _humanise(name: str) -> str:
-    """Last-resort plain label for a feature missing from the map:
-    split the CamelCase column name into words. Never returns the raw
-    column name itself."""
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("_", " ")
-    text = " ".join(words.split())
-    return text[:1].upper() + text[1:]
-
-
-def _base_reason_label(base: str, emp_row: pd.Series) -> str:
-    """``"Monthly pay — $2,646"``: plain name + this person's value."""
-    plain = _REASON_LABELS.get(base) or _humanise(base)
-    if base == "Gender" and "GenderLabel" in emp_row.index:
-        return f"{plain} — {emp_row['GenderLabel']}"
-    if base not in emp_row.index:
-        return plain
-    fmt = _VALUE_TEXT.get(base, _generic_value_text)
-    try:
-        return f"{plain} — {fmt(emp_row[base])}"
-    except (TypeError, ValueError):
-        return plain
-
-
-def _reason_for(feature: str, emp_row: pd.Series) -> tuple[str, str]:
-    """Map one raw X_full column to its real-world reason.
-
-    Returns ``(group key, display label)``. A ``_log`` column joins
-    its base feature's group; a one-hot column joins its family's
-    group, labelled with the category this person actually has.
+    The axis carries the plain factor names only — the combined
+    "Time at this company — 0 years" labels used to run off the
+    chart's left edge and get cut. The person's own value now sits
+    at the end of each bar, with the axis widened both ways so
+    there is always room for it. ``contrib`` must already be in
+    display order (weakest first — barh draws the first row at the
+    bottom, so the strongest reason lands on top).
     """
-    if feature.endswith("_log"):
-        base = feature[: -len("_log")]
-        return base, _base_reason_label(base, emp_row)
-    for prefix, family_label in _ONEHOT_FAMILY_LABELS.items():
-        if feature.startswith(prefix + "_"):
-            category = decode_onehot(emp_row, prefix)
-            if prefix == "BusinessTravel":
-                # Stored as "Travel_Rarely"; read it as words.
-                category = category.replace("_", " ")
-            return prefix, f"{family_label}: {category}"
-    return feature, _base_reason_label(feature, emp_row)
-
-
-def group_shap_reasons(shap_series: pd.Series,
-                       emp_row: pd.Series) -> pd.DataFrame:
-    """Group one employee's raw SHAP values into real-world reasons.
-
-    Sums every ``_log`` duplicate into its base feature and every
-    one-hot family into a single entry (SHAP is additive, so the
-    grouped values still sum to the person's total), labels each
-    group in plain English with the person's own value, and returns
-    the top 12 by absolute impact as a frame with ``label`` / ``shap``
-    columns, strongest first.
-    """
-    totals: dict[str, float] = {}
-    labels: dict[str, str] = {}
-    for feature, value in shap_series.items():
-        key, label = _reason_for(str(feature), emp_row)
-        totals[key] = totals.get(key, 0.0) + float(value)
-        labels[key] = label
-    grouped = pd.DataFrame(
-        {"label": [labels[k] for k in totals],
-         "shap": list(totals.values())}
+    fig, ax = plt.subplots(
+        figsize=(6, max(2.4, 0.62 * len(contrib) + 0.9)))
+    ax.barh(contrib["name"], contrib["shap"], color=color)
+    ax.axvline(0, color="black", lw=0.7)
+    lim = float(contrib["shap"].abs().max()) if len(contrib) else 1.0
+    pad = lim * 0.04
+    ax.set_xlim(-lim * 1.5, lim * 1.5)
+    for y, (value_text, v) in enumerate(
+            zip(contrib["value"], contrib["shap"])):
+        if not value_text:
+            continue
+        if v >= 0:
+            ax.text(v + pad, y, value_text, va="center", ha="left",
+                    fontsize=9, color="#333333")
+        else:
+            ax.text(v - pad, y, value_text, va="center", ha="right",
+                    fontsize=9, color="#333333")
+    ax.set(
+        xlabel="How strongly each reason pushes (the explainer, SHAP)",
     )
-    grouped["abs"] = grouped["shap"].abs()
-    grouped = grouped.sort_values("abs", ascending=False).head(12)
-    return grouped.drop(columns="abs").reset_index(drop=True)
+    fig.tight_layout()
+    return fig
 
 
 def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
-    """Top-12 reasons bar chart for the selected employee.
+    """The two reasons panels for the selected employee.
 
-    The bars are the *grouped* reasons from :func:`group_shap_reasons`
-    — one bar per real-world reason, labelled with the person's own
-    fact — re-sorted by signed value so the chart reads cleanly from
-    negative (bottom) to positive (top).
+    Grouped reasons (see dashboard_lib.reasons) split by the
+    direction of their pull: the strongest pushes toward leaving
+    in red, the strongest holds in blue, up to six each. The
+    person's own fact sits at the end of every bar.
     """
-    st.subheader("Top reasons behind this person's risk")
+    st.subheader("The reasons behind this person's risk")
 
-    contrib = group_shap_reasons(shap_series, emp_row).sort_values("shap")
+    grouped = group_shap_reasons(shap_series, emp_row)
+    push, hold = panel_reasons(grouped)
 
-    fig, ax = plt.subplots(figsize=(6, 5))
-    colors = ["#F44336" if v > 0 else "#2196F3" for v in contrib["shap"]]
-    ax.barh(contrib["label"], contrib["shap"], color=colors)
-    ax.axvline(0, color="black", lw=0.7)
-    ax.set(
-        xlabel="How much each reason pushes toward leaving (→) or staying (←)",
-        title="Top 12 reasons — this employee",
-    )
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    st.markdown("**What's pushing them out**")
+    if len(push):
+        # Weakest first in the frame → strongest bar on top.
+        fig = _panel_figure(push.sort_values("shap"), "#F44336")
+        st.pyplot(fig)
+        plt.close(fig)
+    else:
+        st.markdown("Nothing in the model is pushing this person "
+                    "toward leaving.")
+
+    st.markdown("**What's holding them here**")
+    if len(hold):
+        # Hold values are negative; weakest (closest to zero) first
+        # in the frame → strongest hold on top.
+        fig = _panel_figure(hold.sort_values("shap", ascending=False),
+                            "#2196F3")
+        st.pyplot(fig)
+        plt.close(fig)
+    else:
+        st.markdown("Nothing in the model is holding this person "
+                    "here — no part of the job is pulling them to "
+                    "stay as strongly as the pushes above.")
 
     st.caption(
-        "Red bars push this person toward leaving, blue bars push toward "
-        "staying. The longer the bar, the stronger the push. Each bar is "
-        "one real-world reason, labelled with this person's own fact — "
-        "their actual pay, their actual time here, and so on. Where the "
-        "model keeps two measures of the same thing, they are added "
-        "together into the one bar. These pushes come from the explainer "
-        "called SHAP, applied to the LASSO model (the model that "
-        "predicts who will leave); the exact unit is called log-odds, "
-        "but the length and direction are what matter."
+        "Each bar is one real-world reason, and the person's own fact "
+        "sits at the end of the bar — their actual pay, their actual "
+        "time here, and so on. Their manager is a single reason: how "
+        "good the manager is and how long they have worked together, "
+        "added into one bar. Age, gender and race are never shown as "
+        "reasons — they are checked on the Fairness Audit page "
+        "instead. These pushes come from the explainer called SHAP, "
+        "applied to the LASSO model (the model that predicts who "
+        "will leave); the exact unit is called log-odds, but the "
+        "length and direction are what matter."
     )
 
 
@@ -629,7 +535,7 @@ def _render_recommendations(
     )
     for i, rec in enumerate(recs, start=1):
         arrow = "↑" if rec["priority"] > 0 else "↓" if rec["priority"] < 0 else "·"
-        # The reason is named exactly as the chart above names it —
+        # The reason is named exactly as the panels above name it —
         # the plain-English label for this driver from the same
         # mapping/grouping (_reason_for), carrying the person's own
         # value — never the raw column name.

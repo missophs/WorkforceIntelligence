@@ -40,6 +40,42 @@ DEPT_PLAY_INTERVAL_MS = 1400
 DEPT_ANIM_MS = 900
 
 
+def overview_takeaway(df: pd.DataFrame) -> str:
+    """The app-written takeaway at the top of the Overview tab.
+
+    Template text, computed numbers — the same figures the rest of
+    this page shows, so the paragraph can never drift from the
+    tables below it: how many people there are, what share left,
+    the worst department, and how early leaving happens.
+    """
+    total = len(df)
+    left = int(df["Attrition"].sum())
+    pct_left = left / total * 100 if total else 0.0
+    dept_cols = [c for c in df.columns if c.startswith("Department_")]
+    label = df[dept_cols].idxmax(axis=1).str.replace(
+        "Department_", "", regex=False)
+    by_dept = (
+        pd.DataFrame({"Department": label, "Attrition": df["Attrition"]})
+        .groupby("Department")["Attrition"].mean()
+    )
+    worst_dept = str(by_dept.idxmax())
+    worst_pct = float(by_dept.max()) * 100
+    leavers = df[df["Attrition"] == 1]
+    early_pct = (
+        float((leavers["YearsAtCompany"] <= 1).mean()) * 100
+        if len(leavers) else 0.0
+    )
+    return (
+        f"**Written by the app from the numbers on this page.** "
+        f"Of {total:,} people, {left:,} have left — {pct_left:.1f}% "
+        f"of the workforce. Leaving is worst in **{worst_dept}**, "
+        f"where {worst_pct:.1f}% of its people have left. And "
+        f"leaving happens early: {early_pct:.0f}% of the people who "
+        f"left went within their first two years, so the first two "
+        f"years are where keeping people is won or lost."
+    )
+
+
 def render_overview(frames: dict, models: dict) -> None:
     """Render the Overview tab into the current Streamlit container."""
     df = frames["df"]
@@ -51,10 +87,12 @@ def render_overview(frames: dict, models: dict) -> None:
         "do the work. The **LASSO model** (the one that predicts *who* "
         "will leave) tells leavers apart from stayers. The **fair Cox "
         "model** (the one that predicts *when* someone will leave, built "
-        "without using gender or age) puts every employee into a risk "
-        "group — High, Moderate, or Low. The table below shows exactly "
-        "how those groups are set."
+        "without using gender, age or race) puts every employee into a "
+        "risk group — High, Moderate, or Low. The table below shows "
+        "exactly how those groups are set."
     )
+
+    st.info(overview_takeaway(df))
 
     _render_headline_findings(frames["findings"])
 
@@ -67,10 +105,16 @@ def render_overview(frames: dict, models: dict) -> None:
     st.divider()
     _render_segment_breakdowns(df)
 
+    st.divider()
+    _render_who_left_by_group(df)
+
     _render_department_turnover(df, frames["tenant"])
 
     st.divider()
     _render_leaving_early(df)
+
+    st.divider()
+    _render_leaving_by_manager(df)
 
     st.divider()
     _render_global_feature_importance(frames, models)
@@ -134,7 +178,8 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     st.subheader("How risk tiers are assigned")
     st.caption(
         "Groups come from the **fair Cox model** (the model that predicts "
-        "*when* someone will leave, built *without* using gender or age). "
+        "*when* someone will leave, built *without* using gender, age "
+        "or race). "
         "It gives each person a chance of leaving within 1 year, and that "
         "chance decides their group. A different model — the LASSO model "
         "(the one that predicts *who* will leave) — provides the reasons "
@@ -432,12 +477,11 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         # the st_echarts call it replaces (560px).
         echarts_html(_department_echarts_options(cum), 560)
         st.caption(
-            "It plays on its own, year by year, and keeps replaying. "
-            "The years along the bottom show where it is — the orange "
-            "dot marks the year you are looking at. Each bar is the "
-            "total number of people who had left that department by "
-            "the end of that year, and the bars swap places as the "
-            "totals grow: the orange bar is that year's biggest."
+            "The orange dot along the bottom marks the year you are "
+            "looking at. Each bar is the total number of people who "
+            "had left that department by the end of that year, and "
+            "the bars swap places as the totals grow: the orange bar "
+            "is that year's biggest."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the
@@ -477,10 +521,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     )
     table = pd.concat([table, total_row], ignore_index=True)
 
-    st.markdown(
-        "The table and charts below cover all five years together — "
-        "they don't move with the chart above."
-    )
+    st.caption("Here's a snapshot of above.")
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.caption(
         "Turnover here means the share of that department's people who "
@@ -568,6 +609,104 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         "Sorted with the department whose leavers are most concentrated "
         "in the first two years at the top — those are the departments "
         "where onboarding and early support need the closest look."
+    )
+
+
+def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Share who left, by gender and by race — the actual outcomes.
+
+    One row per group, computed straight from the processed frame.
+    These are the real shares who left; whether the *model's
+    predictions* treat the groups fairly is a separate question,
+    checked on the Fairness Audit tab.
+    """
+    rows = []
+    for col in ("GenderLabel", "RaceLabel"):
+        agg = (
+            df.groupby(col)["Attrition"]
+            .agg(["size", "sum", "mean"])
+            .reset_index()
+        )
+        for _, r in agg.iterrows():
+            rows.append({
+                "Group": "Gender" if col == "GenderLabel" else "Race",
+                "Who": str(r[col]),
+                "People": int(r["size"]),
+                "People who left": int(r["sum"]),
+                "Share who left": float(r["mean"]) * 100,
+            })
+    return pd.DataFrame(rows)
+
+
+def _render_who_left_by_group(df: pd.DataFrame) -> None:
+    """Who left, by group: % who left by gender and by race."""
+    st.subheader("Who left, by group")
+    st.caption(
+        "The share of each group who actually left. These are real "
+        "outcomes in the data — the Fairness Audit page separately "
+        "checks whether the model's *predictions* treat every "
+        "group fairly."
+    )
+    table = group_leaving_table(df)
+    display = table.copy()
+    display["Share who left"] = display["Share who left"].map(
+        "{:.1f}%".format)
+    display["People"] = display["People"].map("{:,}".format)
+    display["People who left"] = display["People who left"].map(
+        "{:,}".format)
+    st.dataframe(display, hide_index=True, use_container_width=True)
+
+
+def manager_leaving_table(df: pd.DataFrame, min_reports: int = 8,
+                          top_n: int = 10) -> pd.DataFrame:
+    """Leaving by manager: team size, number left, share left.
+
+    One row per manager with at least ``min_reports`` people in
+    their team (smaller teams swing too wildly to judge), worst
+    share first. The manager's quality rating travels with the
+    row — it is the model's single biggest reason people leave.
+    """
+    agg = (
+        df.groupby("ManagerName")
+        .agg(team=("Attrition", "size"),
+             left=("Attrition", "sum"),
+             quality=("ManagerQuality", "first"))
+        .reset_index()
+    )
+    agg = agg[agg["team"] >= min_reports].copy()
+    agg["pct"] = agg["left"] / agg["team"] * 100
+    agg = agg.sort_values(
+        ["pct", "left", "ManagerName"],
+        ascending=[False, False, True],
+    ).head(top_n)
+    return agg.reset_index(drop=True)
+
+
+def _render_leaving_by_manager(df: pd.DataFrame) -> None:
+    """Leaving by manager — where weak management is costing people."""
+    st.subheader("Leaving by manager")
+    st.markdown("People leave managers. This is where it is happening.")
+    agg = manager_leaving_table(df)
+    if agg.empty:
+        st.info("No manager has a big enough team to judge fairly.")
+        return
+    table = pd.DataFrame(
+        {
+            "Manager": agg["ManagerName"],
+            "Manager rating (of 4)": agg["quality"].astype(int),
+            "Team size": agg["team"].astype(int).map("{:,}".format),
+            "People who left": agg["left"].astype(int).map(
+                "{:,}".format),
+            "Share who left": agg["pct"].map("{:.1f}%".format),
+        }
+    )
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.caption(
+        "Only managers with at least 8 people in their team are "
+        "shown — smaller teams swing too wildly to judge fairly. "
+        "The manager rating is how strongly that manager supports "
+        "their team, on the same 1–4 scale the model uses: it is "
+        "the single biggest reason people leave in this data."
     )
 
 
