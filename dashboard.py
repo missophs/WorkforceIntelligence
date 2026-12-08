@@ -46,9 +46,10 @@ from __future__ import annotations
 import streamlit as st
 
 from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
-from dashboard_lib.ask import render_ask_the_data
+from dashboard_lib.chat_widget import render_chat_widget
 from dashboard_lib.board import render_board_view
 from dashboard_lib.fairness import render_fairness_audit
+from dashboard_lib.flow import render_tab_footer
 from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
 from dashboard_lib.pay_equity import render_pay_equity
@@ -203,25 +204,20 @@ def _sidebar_granted_controls(access) -> str:
 
 _TAB_BLURBS = {
     "board": (
-        "for the one-page summary for the top of the company — what "
+        "the one-page summary for the top of the company: what "
         "leaving costs, what is coming next, and whether the company "
         "is losing its best people"
     ),
-    "overview": "for the big picture",
-    "risk": "for one employee at a time and the reasons behind their risk",
-    "survival": "for *when* people leave",
-    "fairness": "for the check that the model is fair",
-    "pay_equity": "for where pay sits against the pay bands",
+    "overview": "the big picture",
+    "risk": "one employee at a time and the reasons behind their risk",
+    "survival": "when people leave",
+    "fairness": "the check that the model is fair",
+    "pay_equity": "where pay sits against the pay bands",
     "hiring": (
-        "for how hiring works — who applies, who is hired, and how "
+        "how hiring works: who applies, who is hired, and how "
         "long it takes"
     ),
-    "roi": "for what it costs to act — and what it saves",
-    "ask": (
-        "for asking questions about this company's numbers in "
-        "plain words — the app answers from the same figures on "
-        "these pages"
-    ),
+    "roi": "what it costs to act, and what it saves",
 }
 
 _COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
@@ -229,42 +225,32 @@ _COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
 
 
 def _render_intro(meta: dict, visible: list[str]) -> None:
-    """Demonstration intro box — rendered inside the Board View tab.
+    """Intro box — rendered inside the Board View tab.
 
-    Frames this replication for visitors without claiming the original
-    research or model development as new work. The tab list reflects
-    the tabs this visitor's role can actually see.
+    A plain description of what the dashboard does, then one bullet
+    per tab this visitor's role can see, saying what each tab is
+    for. (Melissa, Dec 8, 2026: no presenter line, no replication
+    paragraph, and the tab list as bullets, not a running sentence.)
     """
-    parts = [
-        f"**{TAB_LABELS[key]}** {_TAB_BLURBS[key]}" for key in visible
-    ]
-    if len(parts) > 1:
-        tab_list = ", ".join(parts[:-1]) + f" — and {parts[-1]}"
-        explore = (
-            f"Explore the {_COUNT_WORDS[len(parts)]} tabs at the top "
-            f"of this page: {tab_list}."
-        )
-    else:
-        explore = (
-            f"The tab at the top of this page is {parts[0]}."
-        )
+    bullets = "\n".join(
+        f"- **{TAB_LABELS[key]}** — {_TAB_BLURBS[key]}"
+        for key in visible
+    )
+    bullets += (
+        "\n- **Ask** — the button at the bottom right of every "
+        "page: ask questions about this company's numbers in "
+        "plain words, and it answers from the same figures on "
+        "these pages."
+    )
     st.info(
-        "**A demonstration of AI in HR — presented by Melissa Weiss, "
-        "Principal HR Consultant.**\n\n"
-        "This live dashboard shows, in practical terms, what modern people "
-        "analytics can do: predict who is likely to leave, explain that "
-        "risk for an individual employee in plain reasons (the explainer "
-        "is called SHAP), show *when* someone is likely to leave, and "
-        "check the model treats every group fairly — before any action "
-        f"is taken.\n\n{explore}\n\n"
-        "*Demonstration / replication of the open-source (MIT-licensed) "
-        "Workforce Intelligence project. The company in this demo — "
-        f"{meta['name']}, with {int(meta['employees']):,} employees "
-        f"across {int(meta['n_departments'])} departments — is "
-        "fictional: every employee is made up for this demonstration, "
-        "generated to behave like a real workforce, and the models were "
-        "trained on that made-up data. No real people are involved, and "
-        "no performance metrics beyond those shown in the app are claimed.*"
+        "This live dashboard shows, in practical terms, what modern "
+        "people analytics can do: predict who is likely to leave, "
+        "explain that risk for an individual employee in plain "
+        "reasons (the explainer is called SHAP), show *when* someone "
+        "is likely to leave, and check the model treats every group "
+        "fairly — before any action is taken.\n\n"
+        f"Explore the {_COUNT_WORDS[len(visible)]} tabs at the top "
+        f"of this page:\n\n{bullets}"
     )
 
 
@@ -280,8 +266,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "company: what people leaving costs, what is coming in the "
             "next 12 months, whether the company is losing its best "
             "people, the trend over the last five years, and three "
-            "watch-outs picked automatically from the data. Just read "
-            "it — the app even writes the summary paragraph for you."
+            "watch-outs drawn automatically from the data. Just read "
+            "it."
         ),
         "overview": (
             "**Overview** — read the headline findings box first, then the "
@@ -293,7 +279,7 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "**Risk Explorer** — look at one employee at a time. First use "
             "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
             "or Low), *Department* (you can pick one or more — this "
-            f"fictional company has {int(meta['n_departments'])} departments"
+            f"company has {int(meta['n_departments'])} departments"
             f"{dept_examples}), *Gender (women / men)*, "
             "*Age group*, "
             "*Overtime*, *Years at company*, and "
@@ -333,20 +319,16 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "person, and what it costs to replace someone who leaves. The "
             "money result updates as you move them."
         ),
-        "ask": (
-            "**Ask the Data** — type a question about this company's "
-            "numbers, or tap one of the suggested questions, and the "
-            "app answers from the same figures on these pages."
-        ),
     }
 
 
 def _render_start_here(meta: dict, visible: list[str]) -> None:
     """'Start here' guide box — rendered inside the Board View tab.
 
-    Visible by default, directly under the intro, so a first-time
-    visitor knows what to click, in what order. Only the tabs this
-    visitor's role can see are listed, renumbered in display order.
+    Sits at the BOTTOM of the Board tab (Melissa's 5,000-foot
+    rule: the Board's first screen is the company summary, not
+    instructions). Only the tabs this visitor's role can see
+    are listed, renumbered in display order.
     """
     steps = _start_here_steps(meta)
     body = "\n\n".join(
@@ -406,10 +388,9 @@ def main() -> None:
     st.title("Workforce Intelligence")
     st.caption(
         "Who is likely to leave, why, and when — and what it is worth "
-        "doing about it. Built on a fictional example company — "
-        f"{meta['name']}, {int(meta['employees']):,} made-up employees "
-        f"in {int(meta['n_departments'])} departments. "
-        "No real people."
+        f"doing about it. Showing {meta['name']}, "
+        f"{int(meta['employees']):,} employees in "
+        f"{int(meta['n_departments'])} departments."
     )
 
     # The sidebar is global across tabs, so it's rendered once here.
@@ -427,32 +408,40 @@ def main() -> None:
     if "board" in tab_by_key:
         with tab_by_key["board"]:
             _render_intro(meta, visible)
-            _render_start_here(meta, visible)
             render_board_view(frames)
+            _render_start_here(meta, visible)
+            render_tab_footer(frames, models, role, visible, "board")
     if "overview" in tab_by_key:
         with tab_by_key["overview"]:
             render_overview(frames, models)
+            render_tab_footer(frames, models, role, visible, "overview")
     if "risk" in tab_by_key:
         with tab_by_key["risk"]:
             render_risk_explorer(frames, models)
+            render_tab_footer(frames, models, role, visible, "risk")
     if "survival" in tab_by_key:
         with tab_by_key["survival"]:
             render_survival_curves(frames)
+            render_tab_footer(frames, models, role, visible, "survival")
     if "fairness" in tab_by_key:
         with tab_by_key["fairness"]:
             render_fairness_audit(frames)
+            render_tab_footer(frames, models, role, visible, "fairness")
     if "pay_equity" in tab_by_key:
         with tab_by_key["pay_equity"]:
             render_pay_equity(frames)
+            render_tab_footer(frames, models, role, visible, "pay_equity")
     if "hiring" in tab_by_key:
         with tab_by_key["hiring"]:
             render_hiring_funnel(frames)
+            render_tab_footer(frames, models, role, visible, "hiring")
     if "roi" in tab_by_key:
         with tab_by_key["roi"]:
             render_roi_calculator(frames)
-    if "ask" in tab_by_key:
-        with tab_by_key["ask"]:
-            render_ask_the_data(frames, models, role)
+            render_tab_footer(frames, models, role, visible, "roi")
+    # The one floating chat widget — outside the tabs, so it is
+    # on every page (dashboard_lib.chat_widget).
+    render_chat_widget(frames, models, role)
 
 
 if __name__ == "__main__":
