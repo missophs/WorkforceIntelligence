@@ -413,8 +413,11 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
 # reason, each _log duplicate into its base feature, each one-hot
 # family into one entry — and labelled in plain English with the
 # person's own value. The panels then apply Melissa's display
-# rules: protected characteristics are never reasons, and "Job
-# level" appears only as a push toward leaving.
+# rules: protected characteristics are never reasons, "Job
+# level" appears only as a push toward leaving, and the holding
+# panel shows only her stay factors (their manager, appreciation,
+# culture, pay, benefits, learning and development, team,
+# work-life balance) — never a backfilled non-stay factor.
 # ---------------------------------------------------------------------------
 
 def _panel_figure(contrib: pd.DataFrame, color: str):
@@ -457,8 +460,11 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
 
     Grouped reasons (see dashboard_lib.reasons) split by the
     direction of their pull: the strongest pushes toward leaving
-    in red, the strongest holds in blue, up to six each. The
-    person's own fact sits at the end of every bar.
+    in red, up to six; the holding side in blue shows only the
+    stay factors (Melissa's list — see reasons.HOLDING_ALLOWED_KEYS),
+    up to six, and is empty when no stay factor is pulling this
+    person to stay. The person's own fact sits at the end of
+    every bar.
     """
     st.subheader("The reasons behind this person's risk")
 
@@ -484,16 +490,18 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
         st.pyplot(fig)
         plt.close(fig)
     else:
-        st.markdown("Nothing in the model is holding this person "
-                    "here — no part of the job is pulling them to "
-                    "stay as strongly as the pushes above.")
+        st.markdown("Very little is holding this person here.")
 
     st.caption(
         "Each bar is one real-world reason, and the person's own fact "
         "sits at the end of the bar — their actual pay, their actual "
         "time here, and so on. Their manager is a single reason: how "
         "good the manager is and how long they have worked together, "
-        "added into one bar. Age, gender and race are never shown as "
+        "added into one bar. The holding side only ever shows the "
+        "things that keep people here: their manager, feeling "
+        "appreciated, the workplace culture, pay, benefits, learning "
+        "and development, their team, and work-life balance. Age, "
+        "gender and race are never shown as "
         "reasons — they are checked on the Fairness Audit page "
         "instead. These pushes come from the explainer called SHAP, "
         "applied to the LASSO model (the model that predicts who "

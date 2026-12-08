@@ -22,6 +22,15 @@ v13 curation (Melissa's rules):
   * "Job level" may appear ONLY as a push toward leaving — if it
     points toward staying for a person, it is left out entirely
     (see :func:`panel_reasons`).
+  * The holding panel ("What's holding them here") may only ever
+    show Melissa's stay factors — their manager, appreciation,
+    culture, pay, benefits, learning and development, team,
+    work-life balance. Any other factor with a holding pull
+    (education, business travel, stock options, a short wait for
+    a promotion, …) is not a thing that keeps people, so it never
+    appears on the holding side — the panel shows fewer bars, or
+    none, rather than backfilling (see
+    :data:`HOLDING_ALLOWED_KEYS`).
   * Protected characteristics (age, gender, race) are never
     presented as reasons. They are audited on the Fairness Audit
     tab instead, and marital status and the old composite
@@ -47,6 +56,30 @@ PROTECTED_KEYS = ("Age", "Gender", "Race")
 # The two manager features form ONE reason.
 MANAGER_GROUP_KEY = "Their manager"
 MANAGER_FEATURES = ("ManagerQuality", "YearsWithCurrManager")
+
+# The only reasons the holding panel ("What's holding them here")
+# may ever show: Melissa's stay factors — the things that keep
+# people. These are the group keys (see group_shap_reasons)
+# behind the eight reasons; each comment gives the display name.
+# Any other factor, however strong its holding pull, is not a
+# stay factor and never appears on the holding side.
+HOLDING_ALLOWED_KEYS = (
+    MANAGER_GROUP_KEY,        # "Their manager"
+    "AppreciationScore",      # "Feeling appreciated"
+    "CultureScore",           # "Workplace culture"
+    "MonthlyIncome",          # "Monthly pay"
+    "BenefitsSatisfaction",   # "Benefits rating"
+    "TrainingTimesLastYear",  # "Learning & development"
+    "TeamScore",              # "Their team"
+    "WorkLifeBalance",        # "Work-life balance"
+)
+
+# The same eight stay factors by their display names.
+HOLDING_ALLOWED_NAMES = (
+    "Their manager", "Feeling appreciated", "Workplace culture",
+    "Monthly pay", "Benefits rating", "Learning & development",
+    "Their team", "Work-life balance",
+)
 
 # Plain-English name for every non-one-hot feature that can reach
 # the panels, in Melissa's wording.
@@ -255,18 +288,21 @@ def panel_reasons(grouped: pd.DataFrame,
     Returns ``(pushing_out, holding_here)``: positive-pull reasons
     strongest first, negative-pull reasons strongest (most
     negative) first, at most ``top_n`` each. Protected
-    characteristics never appear in either panel, and "Job level"
-    appears only in the pushing-out panel — if it points toward
-    staying for this person it is omitted entirely (Melissa's
-    rule: job level is a reason people leave, not a reason they
-    stay).
+    characteristics never appear in either panel. The holding
+    panel is restricted to Melissa's stay factors
+    (:data:`HOLDING_ALLOWED_KEYS`) — a factor that is not one of
+    the things that keep people never appears there, however
+    strong its holding pull, so the panel may hold fewer than
+    ``top_n`` bars, or none. That restriction also keeps "Job
+    level" out of the holding panel (Melissa's rule: job level is
+    a reason people leave, not a reason they stay).
     """
     visible = grouped[~grouped["key"].isin(PROTECTED_KEYS)]
     push = visible[visible["shap"] > 0].sort_values(
         "shap", ascending=False).head(top_n)
-    hold = visible[visible["shap"] < 0].sort_values(
-        "shap", ascending=True)
-    hold = hold[hold["key"] != "JobLevel"].head(top_n)
+    hold = visible[(visible["shap"] < 0)
+                   & visible["key"].isin(HOLDING_ALLOWED_KEYS)]
+    hold = hold.sort_values("shap", ascending=True).head(top_n)
     return (push.reset_index(drop=True), hold.reset_index(drop=True))
 
 

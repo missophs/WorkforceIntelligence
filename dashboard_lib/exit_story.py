@@ -12,8 +12,11 @@ language model is involved at run time, and no number is invented:
   2. **Pressures vs anchors** — the person's grouped reasons (the
      same grouping the reasons panels beside it use, from
      ``dashboard_lib.reasons``) split by direction: positive pulls
-     are "what's pushing them out", negative ones are "what's
-     holding them".
+     are "what's pushing them out", and the anchors are the stay
+     factors (manager, appreciation, culture, pay, benefits,
+     learning, team, work-life balance) with a holding pull —
+     the same holding rule as the panels, so a non-stay factor is
+     never presented as an anchor.
   3. **People like them** — peer context: the employee compared with
      colleagues in the same department, job role, and job-level group
      (the grouping widens only if that cohort is too small to be fair).
@@ -60,7 +63,8 @@ def split_pressures_anchors(
     Returns ``(pressures, anchors)``: lists of ``(name, shap)`` pairs,
     strongest first, using exactly the grouping and display rules of
     the reasons panels (protected characteristics are never reasons;
-    job level never appears as an anchor).
+    anchors are Melissa's stay factors only, so job level — like
+    every other non-stay factor — never appears as an anchor).
     """
     grouped = group_shap_reasons(shap_series, emp_row)
     push, hold = panel_reasons(grouped, top_n=top_n)
@@ -281,17 +285,12 @@ def _anchor_clauses(
     ]
     candidates.extend(good_scores)
 
-    if int(emp_row["StockOptionLevel"]) >= 1:
-        candidates.append((
-            strength("StockOptionLevel"),
-            f"they hold stock options (level "
-            f"{int(emp_row['StockOptionLevel'])} of 3)",
-        ))
-    if int(emp_row["YearsAtCompany"]) >= 5:
-        candidates.append((
-            strength("YearsAtCompany"),
-            f"they have been here {_years(emp_row['YearsAtCompany'])}",
-        ))
+    # Only stay factors may be anchors (Melissa's rule — the same
+    # list as the holding panel): stock options and time served
+    # used to appear here, and neither is a thing that keeps
+    # people, so both clauses are gone. What remains is the
+    # manager, the stay scores, work-life balance, benefits, and
+    # the rewarded-top-performer clause (pay + benefits) below.
     if int(emp_row["YearsWithCurrManager"]) >= 3:
         candidates.append((
             strength("Their manager"),
@@ -486,7 +485,7 @@ def render_exit_story(
             for label, _value in anchors:
                 st.markdown(f"- {label}")
         else:
-            st.markdown("- Nothing in the model is holding them here.")
+            st.markdown("- Very little is holding this person here.")
 
     st.markdown("**People like them**")
     st.markdown(
