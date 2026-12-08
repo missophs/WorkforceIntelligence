@@ -1035,26 +1035,49 @@ def file_noticed_bullets(frame: pd.DataFrame,
     return bullets
 
 
-def parse_uploaded_file(data: bytes) -> dict:
-    """Read an uploaded CSV into the file maths.
+def _read_upload_frame(data: bytes,
+                       filename: str | None) -> pd.DataFrame:
+    """Read an uploaded file's bytes as a table: Excel (.xlsx)
+    when the name says so or the bytes carry the zip signature
+    every .xlsx starts with, CSV otherwise."""
+    name = (filename or "").lower()
+    if name.endswith(".xlsx") or data[:2] == b"PK":
+        return pd.read_excel(io.BytesIO(data), engine="openpyxl")
+    return pd.read_csv(io.BytesIO(data))
+
+
+def parse_uploaded_file(data: bytes,
+                        filename: str | None = None) -> dict:
+    """Read an uploaded file (.csv or .xlsx) into the file maths.
 
     Returns ``{"ok": True, "frame": ..., "numbers": ...,
-    "bullets": ...}``, or ``{"ok": False, "missing": [...]}``
-    naming the required columns the file does not have (an
-    unreadable file reports every required column missing).
+    "bullets": ...}``; ``{"ok": False, "missing": [...]}``
+    naming the required columns the file does not have; or
+    ``{"ok": False, "unreadable": True}`` when the file cannot
+    be read at all — empty, corrupt, or not a spreadsheet.
+    Every failure is a plain result, never an exception: a
+    wrong file must never put a red error box on the page.
     """
+    if not data:
+        return {"ok": False, "unreadable": True}
     try:
-        frame = pd.read_csv(io.BytesIO(data))
+        frame = _read_upload_frame(data, filename)
     except Exception:
-        return {"ok": False, "missing": list(FILE_REQUIRED_COLUMNS)}
+        return {"ok": False, "unreadable": True}
+    if frame is None or len(frame.columns) == 0 or len(frame) == 0:
+        return {"ok": False, "unreadable": True}
     missing = [c for c in FILE_REQUIRED_COLUMNS
                if c not in frame.columns]
     if missing:
         return {"ok": False, "missing": missing}
-    numbers = file_numbers(frame)
+    try:
+        numbers = file_numbers(frame)
+        bullets = file_noticed_bullets(frame, numbers)
+    except Exception:
+        return {"ok": False, "unreadable": True}
     return {
         "ok": True, "frame": frame, "numbers": numbers,
-        "bullets": file_noticed_bullets(frame, numbers),
+        "bullets": bullets,
     }
 
 
@@ -1069,16 +1092,18 @@ def _upload_widget_key() -> str:
     return f"people_upload_{st.session_state.get(_UPLOAD_GEN_KEY, 0)}"
 
 
-def _read_upload_bytes() -> bytes | None:
-    """The current upload's bytes, from session state — read
-    before the uploader widget renders, so the hero and the
-    headline numbers above the input block can already use the
-    file's figures on the rerun the upload triggers."""
+def _read_upload_bytes() -> tuple[bytes, str | None] | None:
+    """The current upload's bytes and file name, from session
+    state — read before the uploader widget renders, so the
+    hero and the headline numbers above the input block can
+    already use the file's figures on the rerun the upload
+    triggers. An empty file still returns its (empty) bytes,
+    so the page can say plainly that it couldn't be read."""
     up = st.session_state.get(_upload_widget_key())
     if up is None:
         return None
     try:
-        return up.getvalue()
+        return up.getvalue(), getattr(up, "name", None)
     except Exception:
         return None
 
@@ -1099,7 +1124,8 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
     n = board_numbers(df, risk)
 
     upload = _read_upload_bytes()
-    parsed = parse_uploaded_file(upload) if upload else None
+    parsed = (parse_uploaded_file(upload[0], upload[1])
+              if upload is not None else None)
     file_mode = bool(parsed and parsed["ok"])
     fn = parsed["numbers"] if file_mode else None
 
@@ -1342,7 +1368,7 @@ def _render_input_block(frames: dict, parsed: dict | None,
     with b2:
         st.file_uploader(
             "Try it with a file like this one",
-            type=["csv"], key=_upload_widget_key(),
+            type=["csv", "xlsx"], key=_upload_widget_key(),
         )
     st.caption(
         "In a real company this file comes out of the HR system "
@@ -1352,12 +1378,20 @@ def _render_input_block(frames: dict, parsed: dict | None,
         "and Fairness Audit — run on the built-in example "
         "company.")
     if parsed is not None and not parsed["ok"]:
-        st.warning(
-            "**Your file:** this file is missing the columns "
-            "the app needs: "
-            + ", ".join(parsed["missing"])
-            + ". Nothing was worked out from it — the example "
-            "company above is untouched.")
+        if parsed.get("unreadable"):
+            st.warning(
+                "**Your file:** this file couldn't be read — "
+                "it looks empty, or it isn't a spreadsheet the "
+                "app can open. Nothing was worked out from it. "
+                "Drop in a .csv or .xlsx file like the example "
+                "file instead.")
+        else:
+            st.warning(
+                "**Your file:** this file is missing the columns "
+                "the app needs: "
+                + ", ".join(parsed["missing"])
+                + ". Nothing was worked out from it — the example "
+                "company above is untouched.")
     if file_mode:
         fn = parsed["numbers"]
         st.success(

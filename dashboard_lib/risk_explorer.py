@@ -42,8 +42,8 @@ from .ui import (
 # reason last to settle. Both re-animate when the selected
 # person changes (animation on data update), so a new person's
 # chart is visibly *theirs*, not a silent swap.
-SURVIVAL_ANIM_MS = 1400
-REASONS_ANIM_MS = 1100
+SURVIVAL_ANIM_MS = 1000
+REASONS_ANIM_MS = 900
 
 # The "how long they actually stayed" marker on the survival
 # chart: the same strong red the static chart used.
@@ -142,6 +142,9 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
+
+    st.divider()
+    _render_talking_points(shap_series, emp_row)
 
     # The Exit Story re-tells this same employee's facts as a narrative —
     # it reuses the selection, the row, and the SHAP series computed
@@ -787,6 +790,106 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
         "will leave); the exact unit is called log-odds, but the "
         "length and direction are what matter."
     )
+
+
+# Openers for the stay conversation, by the person's top push
+# reason (the group keys of dashboard_lib.reasons). Each one is
+# something a manager can actually say first — plain words, no
+# numbers, no model language.
+_TALKING_OPENERS = {
+    "Their manager": (
+        "Start with a simple check-in: ask how the work is really "
+        "going, and what would make the next month easier — then "
+        "listen more than you talk."),
+    "MonthlyIncome": (
+        "Raise pay plainly and early: say you are looking at how "
+        "their pay compares, and tell them when they will hear "
+        "back."),
+    "OverTime": (
+        "Talk about the extra hours: ask which of them feel worth "
+        "it, and agree one thing that can stop, move, or be "
+        "shared."),
+    "BenefitsSatisfaction": (
+        "Ask about the benefits they actually use, and say you "
+        "will check what can be improved in their package."),
+    "YearsSinceLastPromotion": (
+        "Talk about their next step: ask what role they want "
+        "next, and name one thing that would get them closer to "
+        "it."),
+    "YearsAtCompany": (
+        "They are still new here: ask what has surprised them so "
+        "far, and what they still need to do the job well."),
+    "TotalWorkingYears": (
+        "Ask about their experience: what they have done before "
+        "that this job is not using yet."),
+    "WorkLifeBalance": (
+        "Ask how work is fitting around the rest of their life, "
+        "and agree one change that protects their time."),
+    "AppreciationScore": (
+        "Say thank you properly: name one specific thing they did "
+        "well recently, and what it meant."),
+    "CultureScore": (
+        "Ask how the workplace feels from where they sit, and "
+        "what one change would make it better."),
+    "TeamScore": (
+        "Ask how the team feels from where they sit, and what "
+        "one change would make it better to work in."),
+    "TrainingTimesLastYear": (
+        "Ask what they would like to learn next, and offer one "
+        "real option — a course, a project, or time with someone "
+        "senior."),
+}
+
+
+def talking_points(shap_series: pd.Series,
+                   emp_row: pd.Series) -> list[str]:
+    """Three stay-conversation talking points for one person,
+    generated from their own computed reasons: an opener aimed
+    at their strongest push reason, a point built on their
+    strongest holding factor, and a closing step. Template text
+    over the same grouped reasons the panels above draw — no
+    new numbers."""
+    grouped = group_shap_reasons(shap_series, emp_row)
+    push, hold = panel_reasons(grouped)
+    points: list[str] = []
+    if len(push):
+        top = push.iloc[0]
+        key, name = str(top["key"]), str(top["name"])
+        points.append(
+            _TALKING_OPENERS.get(key)
+            or f"Open with their biggest reason — {name.lower()}: "
+               f"ask how it is affecting them, and what would help "
+               f"most.")
+    else:
+        points.append(
+            "Start with a simple check-in: ask how the work is "
+            "really going, and what would make the next month "
+            "easier — then listen more than you talk.")
+    if len(hold):
+        hold_name = str(hold.iloc[0]["name"])
+        points.append(
+            f"Build on what is holding them here — "
+            f"{hold_name.lower()}: ask what is working well about "
+            f"it, and how the two of you can protect it.")
+    else:
+        points.append(
+            "Very little is holding them here right now — ask, "
+            "plainly, what one change would make them want to "
+            "stay.")
+    points.append(
+        "End by agreeing one small next step together, and a "
+        "date to talk again — then do what you said you would.")
+    return points
+
+
+def _render_talking_points(shap_series: pd.Series,
+                           emp_row: pd.Series) -> None:
+    """"What to say to them" — the stay conversation, under the
+    recommendations."""
+    st.subheader("What to say to them")
+    st.markdown("\n".join(
+        f"- {point}" for point in talking_points(shap_series,
+                                                 emp_row)))
 
 
 def _render_recommendations(

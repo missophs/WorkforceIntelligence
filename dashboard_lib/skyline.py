@@ -376,7 +376,14 @@ function init() {{
       ((ev.clientX - rect.left) / rect.width) * 2 - 1,
       -((ev.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(nd, camera);
-    var hits = raycaster.intersectObjects(buildings);
+    // recursive MUST stay false: every building carries an
+    // edge-cage LineSegments child, and with the default
+    // recursive raycast the nearest "hit" is usually one of
+    // those cages — which has no userData.index, so the pick
+    // came back undefined and the popup never opened (the
+    // scene's original live defect, on top of the click
+    // jitter below). Meshes only, please.
+    var hits = raycaster.intersectObjects(buildings, false);
     return hits.length ? hits[0].object.userData.index : -1;
   }}
   function money(v) {{
@@ -419,45 +426,66 @@ function init() {{
     materials.forEach(function (m) {{ m.emissive.multiplyScalar(0); }});
     if (REDUCED) renderer.render(scene, camera);
   }});
-  renderer.domElement.addEventListener('click', function (ev) {{
-    if (dragMoved) {{ dragMoved = false; return; }}
-    var i = pickBuilding(ev);
-    if (i >= 0) {{ showPopup(i); }}
-    else {{ hidePopup(); }}
-    if (REDUCED) renderer.render(scene, camera);
-  }});
-
   // Drag-rotate (Motion Advanced gestures pattern): dragging
   // turns the skyline by hand. The turntable pauses while
   // dragging and for three seconds after, then resumes —
   // interruption without a fight (Animate skill). A drag is
-  // not a click: the click handler ignores the release of a
-  // real drag (dragMoved), so the popup does not open at the
-  // end of a turn.
+  // not a click — but a click is not a drag either: a press
+  // whose pointer stays within CLICK_TOLERANCE_PX of where it
+  // landed is a click, however much it jitters on the way
+  // (real clicks drift by a few pixels; the first version of
+  // this scene treated any 1px move as a drag and swallowed
+  // the click, so the popup never opened for a human hand —
+  // only the rig's pixel-perfect clicks got through). The
+  // popup therefore opens on pointerup, for presses that
+  // stayed inside the tolerance; a genuine drag rotates and
+  // opens nothing.
+  var CLICK_TOLERANCE_PX = 6;
   var dragging = false;
   var dragMoved = false;
   var dragLastX = 0;
+  var dragStartX = 0;
+  var dragStartY = 0;
   var rotateResumeAt = 0;
   renderer.domElement.addEventListener('pointerdown', function (ev) {{
     dragging = true;
     dragMoved = false;
     dragLastX = ev.clientX;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
   }});
   renderer.domElement.addEventListener('pointermove', function (ev) {{
     if (!dragging) return;
     var dx = ev.clientX - dragLastX;
     dragLastX = ev.clientX;
-    if (Math.abs(dx) > 0) dragMoved = true;
-    world.rotation.y += dx * 0.005;
-    if (REDUCED) renderer.render(scene, camera);
+    if (Math.hypot(ev.clientX - dragStartX,
+                   ev.clientY - dragStartY) > CLICK_TOLERANCE_PX) {{
+      dragMoved = true;
+    }}
+    if (dragMoved) {{
+      world.rotation.y += dx * 0.005;
+      if (REDUCED) renderer.render(scene, camera);
+    }}
   }});
-  function endDrag() {{
+  function endDrag(ev, cancelled) {{
     if (!dragging) return;
     dragging = false;
     rotateResumeAt = Date.now() + 3000;
+    var wasDrag = dragMoved;
+    dragMoved = false;
+    if (!cancelled && ev && !wasDrag) {{
+      var i = pickBuilding(ev);
+      if (i >= 0) {{ showPopup(i); }}
+      else {{ hidePopup(); }}
+      if (REDUCED) renderer.render(scene, camera);
+    }}
   }}
-  renderer.domElement.addEventListener('pointerup', endDrag);
-  renderer.domElement.addEventListener('pointercancel', endDrag);
+  renderer.domElement.addEventListener('pointerup',
+    function (ev) {{ endDrag(ev, false); }});
+  window.addEventListener('pointerup',
+    function (ev) {{ endDrag(ev, false); }});
+  renderer.domElement.addEventListener('pointercancel',
+    function () {{ endDrag(null, true); }});
 
   var camera = new THREE.PerspectiveCamera(
     40, BOX.clientWidth / BOX.clientHeight, 0.1, 300);
