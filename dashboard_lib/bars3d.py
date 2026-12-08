@@ -153,21 +153,27 @@ def race_payload(cum: pd.DataFrame) -> dict:
     }
 
 
-def trend_payload(trend: pd.DataFrame) -> list[dict]:
+def trend_payload(trend: pd.DataFrame,
+                  costs: list[float] | None = None) -> list[dict]:
     """The Board trend as scene data, from the yearly_turnover frame.
 
     One row per year: the year, its turnover percent (the
     ``Turnover`` column — the exact series the ECharts trend
     plotted) and its leaver count (``Left during the year``).
+    ``costs``, when given, is the aligned per-year replacement
+    cost of that year's leavers — the click popup quotes it.
     """
-    return [
-        {
+    rows = []
+    for i, (_, row) in enumerate(trend.iterrows()):
+        rows.append({
             "year": int(row["Year"]),
             "pct": float(row["Turnover"]),
             "count": int(row["Left during the year"]),
-        }
-        for _, row in trend.iterrows()
-    ]
+            "cost": (float(costs[i])
+                     if costs is not None and i < len(costs)
+                     else None),
+        })
+    return rows
 
 
 def _payload_json(payload) -> str:
@@ -182,14 +188,27 @@ def _payload_json(payload) -> str:
 def _race_readout_html(frame: dict) -> str:
     """The big year + leader line, pre-filled with a year's values
     (the final year at build time — what a no-JavaScript or
-    reduced-motion visitor keeps). The hidden "Resume" control is
-    part of the readout: the scene script shows it only while the
-    race is paused by a bar click, and clicking it resumes."""
+    reduced-motion visitor keeps)."""
     return (
         f'<div id="year">{frame["year"]}</div>'
         f'<div id="leader">{_html.escape(frame["leader"])}: '
         f'{frame["leader_value"]} left</div>'
-        f'<span id="resume" role="button" tabindex="0">Resume</span>'
+    )
+
+
+def _race_popup_html() -> str:
+    """The race's click popup — the same overlay panel style as
+    the skyline and trend popups. It carries the clicked bar's
+    own line plus the "Resume" control (shown only while the
+    race is paused by a bar click; clicking it resumes)."""
+    return (
+        '<div id="popup" role="dialog" '
+        'aria-label="Department figures">'
+        '<button id="popup-close" type="button" '
+        'aria-label="Close department figures">&times;</button>'
+        '<div id="popup-text"></div>'
+        '<span id="resume" role="button" tabindex="0">Resume</span>'
+        '</div>'
     )
 
 
@@ -236,10 +255,21 @@ def race_document(cum: pd.DataFrame,
   #year {{ font-size: 30px; font-weight: 700; color: {CHART_ACCENT};
           line-height: 1.15; }}
   #leader {{ font-size: 1rem; font-weight: 600; margin-top: 2px; }}
-  #resume {{ display: none; position: absolute; top: 8px; right: 4px;
+  #resume {{ display: inline-block; margin-top: 6px;
             font-size: 0.9rem; font-weight: 600;
             color: {CHART_ACCENT}; text-decoration: underline;
             cursor: pointer; }}
+  #popup {{ position: absolute; top: 10px; left: 10px; z-index: 5;
+           display: none; background: #FFFFFF;
+           border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
+           border-radius: 10px; padding: 10px 36px 10px 12px;
+           font-size: 0.95rem; font-weight: 600; color: #10243E;
+           box-shadow: 0 6px 18px rgba(16,36,62,.25);
+           max-width: 78%; }}
+  #popup-close {{ position: absolute; top: 2px; right: 6px;
+                 background: none; border: none; cursor: pointer;
+                 font-size: 17px; font-weight: 700;
+                 color: #10243E; padding: 2px 4px; }}
   #scene {{ position: relative; width: 100%; height: {scene_px}px; }}
   #scene canvas {{ display: block; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
@@ -255,6 +285,7 @@ def race_document(cum: pd.DataFrame,
 <div id="readout">{_race_readout_html(final)}</div>
 <div id="scene">
   <div id="fallback">{RACE_FALLBACK_LINE}</div>
+  {_race_popup_html()}
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -265,6 +296,9 @@ var FALLBACK = document.getElementById('fallback');
 var YEAR_EL = document.getElementById('year');
 var LEADER_EL = document.getElementById('leader');
 var RESUME_EL = document.getElementById('resume');
+var POPUP_EL = document.getElementById('popup');
+var POPUP_TEXT = document.getElementById('popup-text');
+var POPUP_CLOSE = document.getElementById('popup-close');
 var REDUCED = !!(window.matchMedia &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 var BLUE = new THREE.Color('{CHART_ACCENT}');
@@ -514,25 +548,81 @@ function init() {{
   }});
 
   // Clicking a bar pauses the race (in reduced-motion mode too:
-  // pausing is a state, not a motion) and the readout shows the
-  // clicked bar's own line for the displayed year. The Resume
-  // control restarts the loop from the same year.
+  // pausing is a state, not a motion) and the popup panel — the
+  // same overlay style as the skyline and trend popups — shows
+  // the clicked bar's own line for the displayed year, with the
+  // Resume control inside it. Resume (or the popup's X, which
+  // also resumes) restarts the loop from the same year.
   renderer.domElement.addEventListener('click', function (ev) {{
+    if (scrubMoved) {{ scrubMoved = false; return; }}
     var name = pickBar(ev);
     if (!name) return;
     paused = true;
+    scrubResumeAt = 0;
     hovered = name;
     var f = frames[fi];
-    LEADER_EL.textContent = name + ' — ' + f.values[name] +
+    var line = name + ' — ' + f.values[name] +
       ' left by end of ' + f.year;
-    RESUME_EL.style.display = 'block';
+    LEADER_EL.textContent = line;
+    POPUP_TEXT.textContent = line;
+    POPUP_EL.style.display = 'block';
   }});
   function resume() {{
     if (!paused) return;
     paused = false;
-    RESUME_EL.style.display = 'none';
+    scrubResumeAt = 0;
+    POPUP_EL.style.display = 'none';
     setFrameText(fi);
   }}
+
+  // Drag-scrub (Motion Advanced gestures pattern): dragging
+  // across the scene moves through the years directly — one
+  // frame per ~36 px of travel — instead of only watching the
+  // autoplay. Scrubbing pauses the cycle; on release the race
+  // holds the scrubbed year for four seconds, then resumes
+  // from it. A drag is not a click: the click handler above
+  // ignores the release of a real drag (scrubMoved), so the
+  // popup does not pop up at the end of a scrub.
+  var scrubbing = false;
+  var scrubMoved = false;
+  var scrubStartX = 0;
+  var scrubStartFi = 0;
+  var scrubResumeAt = 0;
+  renderer.domElement.addEventListener('pointerdown', function (ev) {{
+    scrubbing = true;
+    scrubMoved = false;
+    scrubStartX = ev.clientX;
+    scrubStartFi = fi;
+    scrubResumeAt = 0;
+  }});
+  renderer.domElement.addEventListener('pointermove', function (ev) {{
+    if (!scrubbing) return;
+    var steps = Math.round((ev.clientX - scrubStartX) / 36);
+    if (steps === 0) return;
+    scrubMoved = true;
+    paused = true;
+    anim = null;  // a scrub cancels any in-flight year move
+    POPUP_EL.style.display = 'none';
+    var target = Math.min(Math.max(scrubStartFi + steps, 0), last);
+    if (target !== fi) {{
+      fi = target;
+      place(fi);
+      setFrameText(fi);
+      syncMeshes(1);
+      renderer.render(scene, camera);
+    }}
+  }});
+  function endScrub() {{
+    if (!scrubbing) return;
+    scrubbing = false;
+    if (scrubMoved) scrubResumeAt = Date.now() + 4000;
+  }}
+  renderer.domElement.addEventListener('pointerup', endScrub);
+  renderer.domElement.addEventListener('pointercancel', endScrub);
+  POPUP_CLOSE.addEventListener('click', function (ev) {{
+    ev.stopPropagation();
+    resume();
+  }});
   RESUME_EL.addEventListener('click', resume);
   RESUME_EL.addEventListener('keydown', function (ev) {{
     if (ev.key === 'Enter' || ev.key === ' ') {{
@@ -586,13 +676,23 @@ function init() {{
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
     if (!ensureSize() || !onScreen()) return;
     if (paused) {{
-      // Paused by a bar click: scene time freezes (so an
-      // in-flight animation and the year stepper both hold),
-      // but the scene still renders — the hover lift must stay
-      // live under the pointer.
-      syncMeshes(1);
-      renderer.render(scene, camera);
-      return;
+      // A scrub pause times out on the wall clock (scene time
+      // is frozen here): after four still seconds the race
+      // resumes from the scrubbed year. A click pause has no
+      // timeout — it waits for Resume.
+      if (scrubResumeAt && Date.now() >= scrubResumeAt) {{
+        paused = false;
+        scrubResumeAt = 0;
+        setFrameText(fi);
+      }} else {{
+        // Paused: scene time freezes (so an in-flight
+        // animation and the year stepper both hold), but the
+        // scene still renders — the hover lift must stay live
+        // under the pointer.
+        syncMeshes(1);
+        renderer.render(scene, camera);
+        return;
+      }}
     }}
     elapsed += dt;
     if (REDUCED) {{
@@ -714,7 +814,8 @@ def _year_sprite_js() -> str:
 
 
 def trend_document(trend: pd.DataFrame,
-                   height_px: int = TREND_HEIGHT_PX) -> str:
+                   height_px: int = TREND_HEIGHT_PX,
+                   costs: list[float] | None = None) -> str:
     """One self-contained HTML document drawing the 3D trend.
 
     Five chunky columns, one per year, standing left-to-right
@@ -728,7 +829,7 @@ def trend_document(trend: pd.DataFrame,
     figures sit in the legend strip regardless). Draw
     calls: 5 columns + 5 year labels + the ground = 11.
     """
-    rows = trend_payload(trend)
+    rows = trend_payload(trend, costs)
     height_px = int(height_px)
     scene_px = height_px - _TREND_READOUT_PX - _TREND_LEGEND_PX
     final = rows[-1]
@@ -745,6 +846,19 @@ def trend_document(trend: pd.DataFrame,
              display: flex; align-items: center; }}
   #scene {{ position: relative; width: 100%; height: {scene_px}px; }}
   #scene canvas {{ display: block; }}
+  #popup {{ position: absolute; top: 10px; left: 10px; z-index: 5;
+           display: none; background: #FFFFFF;
+           border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
+           border-radius: 10px; padding: 10px 36px 10px 12px;
+           font-size: 0.9rem; line-height: 1.45; color: #10243E;
+           box-shadow: 0 6px 18px rgba(16,36,62,.25);
+           max-width: 78%; }}
+  #popup .p-title {{ font-weight: 700; font-size: 1rem;
+                    margin-bottom: 2px; }}
+  #popup-close {{ position: absolute; top: 2px; right: 6px;
+                 background: none; border: none; cursor: pointer;
+                 font-size: 17px; font-weight: 700;
+                 color: #10243E; padding: 2px 4px; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
               align-items: center; justify-content: center;
               text-align: center; padding: 0 24px;
@@ -761,6 +875,12 @@ def trend_document(trend: pd.DataFrame,
 <div id="readout">{_html.escape(_trend_readout_text(final))}</div>
 <div id="scene">
   <div id="fallback">{TREND_FALLBACK_LINE}</div>
+  <div id="popup" role="dialog" aria-label="Year figures">
+    <button id="popup-close" type="button"
+            aria-label="Close year figures">&times;</button>
+    <div class="p-title" id="popup-title"></div>
+    <div id="popup-body"></div>
+  </div>
 </div>
 {_trend_legend_html(rows)}
 <script type="module">
@@ -827,6 +947,7 @@ function init() {{
     var mat = new THREE.MeshLambertMaterial({{color: BLUE.clone()}});
     var mesh = new THREE.Mesh(geo, mat);
     mesh.position.x = slotX(i);
+    mesh.userData.index = i;
     scene.add(mesh);
     var label = yearLabel(String(row.year));
     // Fully in front of the column (its front face is at z=1.0),
@@ -890,6 +1011,67 @@ function init() {{
       r.top < (window.innerHeight || 0);
   }}
 
+  // Clicking / tapping a column opens the popup panel with
+  // that year's figures (leavers, turnover %, replacement
+  // cost); hovering lifts the column's colour. Same panel
+  // style as the skyline and race popups.
+  var POPUP = document.getElementById('popup');
+  var POPUP_TITLE = document.getElementById('popup-title');
+  var POPUP_BODY = document.getElementById('popup-body');
+  var colMeshes = cols.map(function (c) {{ return c.mesh; }});
+  var raycaster = new THREE.Raycaster();
+  var trendHovered = -1;
+  function pickColumn(ev) {{
+    var rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return -1;
+    var nd = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(nd, camera);
+    var hits = raycaster.intersectObjects(colMeshes);
+    return hits.length ? hits[0].object.userData.index : -1;
+  }}
+  var trendPopupOpen = false;
+  function hideTrendPopup() {{
+    POPUP.style.display = 'none';
+    trendPopupOpen = false;
+  }}
+  document.getElementById('popup-close')
+    .addEventListener('click', function (ev) {{
+      ev.stopPropagation();
+      hideTrendPopup();
+    }});
+  renderer.domElement.addEventListener('pointermove',
+    function (ev) {{
+      trendHovered = pickColumn(ev);
+      renderer.domElement.style.cursor =
+        trendHovered >= 0 ? 'pointer' : '';
+      cols.forEach(function (c, i) {{
+        c.mat.emissive.copy(c.mat.color);
+        c.mat.emissive.multiplyScalar(i === trendHovered ? 0.45 : 0.0);
+      }});
+    }});
+  renderer.domElement.addEventListener('pointerleave', function () {{
+    trendHovered = -1;
+    renderer.domElement.style.cursor = '';
+    cols.forEach(function (c) {{ c.mat.emissive.multiplyScalar(0); }});
+  }});
+  renderer.domElement.addEventListener('click', function (ev) {{
+    var i = pickColumn(ev);
+    if (i < 0) {{ hideTrendPopup(); return; }}
+    var r = DATA[i];
+    POPUP_TITLE.textContent = String(r.year);
+    var body = r.count + ' people left — ' +
+      r.pct.toFixed(1) + '% turnover';
+    if (r.cost !== null && r.cost !== undefined) {{
+      body += '<br>Replacing them cost about $' +
+        Math.round(r.cost).toLocaleString('en-US');
+    }}
+    POPUP_BODY.innerHTML = body;
+    POPUP.style.display = 'block';
+    trendPopupOpen = true;
+  }});
+
   if (REDUCED) {{
     // Calm mode: all columns up at once, the final year
     // highlighted — and the highlight still steps year to year
@@ -914,6 +1096,11 @@ function init() {{
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
     if (!ensureSize() || !onScreen()) return;
     elapsed += dt;
+    // Interruption rule (Animate skill): while the year's
+    // popup is open the highlight cycle holds — the reader is
+    // looking at that year's figures, so the orange must not
+    // wander off to another year underneath the panel.
+    if (trendPopupOpen) nextSwitch += dt;
     if (REDUCED) {{
       if (elapsed >= nextSwitch) {{
         active = (active + 1) % n;
@@ -953,6 +1140,8 @@ function init() {{
 </html>"""
 
 
-def trend_html(trend: pd.DataFrame) -> None:
+def trend_html(trend: pd.DataFrame,
+               costs: list[float] | None = None) -> None:
     """Render the 3D trend columns through a self-sizing frame."""
-    components.html(trend_document(trend), height=TREND_HEIGHT_PX)
+    components.html(trend_document(trend, costs=costs),
+                    height=TREND_HEIGHT_PX)

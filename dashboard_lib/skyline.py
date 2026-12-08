@@ -220,7 +220,10 @@ def skyline_document(buildings: list[dict],
     scene_px = height_px - _LEGEND_PX
     payload = _json.dumps([
         {"name": b["name"], "h": round(float(b["height"]), 3),
-         "c": b["color"]}
+         "c": b["color"], "people": int(b.get("people", 0)),
+         "left": int(b.get("left", 0)),
+         "pct": round(float(b["rate"]) * 100, 1),
+         "dollars": round(float(b["dollars"]), 0)}
         for b in buildings
     ]).replace("</", "<\\/")
     return f"""<!DOCTYPE html>
@@ -232,6 +235,19 @@ def skyline_document(buildings: list[dict],
   body {{ font-family: "Source Sans Pro", sans-serif; color: #31333F; }}
   #scene {{ position: relative; width: 100%; height: {scene_px}px; }}
   #scene canvas {{ display: block; }}
+  #popup {{ position: absolute; top: 10px; left: 10px; z-index: 5;
+           display: none; background: #FFFFFF;
+           border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
+           border-radius: 10px; padding: 10px 36px 10px 12px;
+           font-size: 0.9rem; line-height: 1.45; color: #10243E;
+           box-shadow: 0 6px 18px rgba(16,36,62,.25);
+           max-width: 78%; }}
+  #popup .p-title {{ font-weight: 700; font-size: 1rem;
+                    margin-bottom: 2px; }}
+  #popup-close {{ position: absolute; top: 2px; right: 6px;
+                 background: none; border: none; cursor: pointer;
+                 font-size: 17px; font-weight: 700;
+                 color: #10243E; padding: 2px 4px; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
               align-items: center; justify-content: center;
               text-align: center; padding: 0 24px;
@@ -251,6 +267,12 @@ def skyline_document(buildings: list[dict],
 <body>
 <div id="scene">
   <div id="fallback">{FALLBACK_LINE}</div>
+  <div id="popup" role="dialog" aria-label="Department figures">
+    <button id="popup-close" type="button"
+            aria-label="Close department figures">&times;</button>
+    <div class="p-title" id="popup-title"></div>
+    <div id="popup-body"></div>
+  </div>
 </div>
 {_legend_html(buildings)}
 <script type="module">
@@ -316,20 +338,126 @@ function init() {{
   var edgeGeo = new THREE.EdgesGeometry(geo);
   var edgeMat = new THREE.LineBasicMaterial({{color: 0x10243E}});
   var buildings = [];
+  var materials = [];
   for (var i = 0; i < n; i++) {{
     var row = Math.floor(i / cols);
     var inRow = Math.min(cols, n - row * cols);
     var col = i - row * cols;
-    var mesh = new THREE.Mesh(
-      geo, new THREE.MeshLambertMaterial({{color: new THREE.Color(DATA[i].c)}}));
+    var mat = new THREE.MeshLambertMaterial(
+      {{color: new THREE.Color(DATA[i].c)}});
+    var mesh = new THREE.Mesh(geo, mat);
     mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));
     mesh.position.set(
       (col - (inRow - 1) / 2) * SPACING, 0,
       (row - (rows - 1) / 2) * SPACING);
     mesh.scale.y = REDUCED ? DATA[i].h : 0.001;
+    mesh.userData.index = i;
     world.add(mesh);
     buildings.push(mesh);
+    materials.push(mat);
   }}
+
+  // Clicking / tapping a building opens the popup panel with
+  // that department's figures (people, share who left, dollars
+  // at risk); hovering lifts the building's colour. Raycasting
+  // runs against the building meshes only. While the popup is
+  // open the turntable pauses, so the panel's building stays
+  // put; the X (or a click on empty sky) closes it.
+  var POPUP = document.getElementById('popup');
+  var POPUP_TITLE = document.getElementById('popup-title');
+  var POPUP_BODY = document.getElementById('popup-body');
+  var popupOpen = false;
+  var hovered = -1;
+  var raycaster = new THREE.Raycaster();
+  function pickBuilding(ev) {{
+    var rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return -1;
+    var nd = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(nd, camera);
+    var hits = raycaster.intersectObjects(buildings);
+    return hits.length ? hits[0].object.userData.index : -1;
+  }}
+  function money(v) {{
+    return '$' + Math.round(v).toLocaleString('en-US');
+  }}
+  function showPopup(i) {{
+    var d = DATA[i];
+    POPUP_TITLE.textContent = d.name;
+    POPUP_BODY.innerHTML =
+      d.people.toLocaleString('en-US') + ' people<br>' +
+      d.left.toLocaleString('en-US') + ' left — ' +
+      d.pct.toFixed(1) + '% of its people<br>' +
+      money(d.dollars) + ' of replacement money at risk';
+    POPUP.style.display = 'block';
+    popupOpen = true;
+  }}
+  function hidePopup() {{
+    POPUP.style.display = 'none';
+    popupOpen = false;
+  }}
+  document.getElementById('popup-close')
+    .addEventListener('click', function (ev) {{
+      ev.stopPropagation();
+      hidePopup();
+      if (REDUCED) renderer.render(scene, camera);
+    }});
+  renderer.domElement.addEventListener('pointermove',
+    function (ev) {{
+      hovered = pickBuilding(ev);
+      renderer.domElement.style.cursor = hovered >= 0 ? 'pointer' : '';
+      for (var i = 0; i < n; i++) {{
+        materials[i].emissive.copy(materials[i].color);
+        materials[i].emissive.multiplyScalar(i === hovered ? 0.45 : 0.0);
+      }}
+      if (REDUCED) renderer.render(scene, camera);
+    }});
+  renderer.domElement.addEventListener('pointerleave', function () {{
+    hovered = -1;
+    renderer.domElement.style.cursor = '';
+    materials.forEach(function (m) {{ m.emissive.multiplyScalar(0); }});
+    if (REDUCED) renderer.render(scene, camera);
+  }});
+  renderer.domElement.addEventListener('click', function (ev) {{
+    if (dragMoved) {{ dragMoved = false; return; }}
+    var i = pickBuilding(ev);
+    if (i >= 0) {{ showPopup(i); }}
+    else {{ hidePopup(); }}
+    if (REDUCED) renderer.render(scene, camera);
+  }});
+
+  // Drag-rotate (Motion Advanced gestures pattern): dragging
+  // turns the skyline by hand. The turntable pauses while
+  // dragging and for three seconds after, then resumes —
+  // interruption without a fight (Animate skill). A drag is
+  // not a click: the click handler ignores the release of a
+  // real drag (dragMoved), so the popup does not open at the
+  // end of a turn.
+  var dragging = false;
+  var dragMoved = false;
+  var dragLastX = 0;
+  var rotateResumeAt = 0;
+  renderer.domElement.addEventListener('pointerdown', function (ev) {{
+    dragging = true;
+    dragMoved = false;
+    dragLastX = ev.clientX;
+  }});
+  renderer.domElement.addEventListener('pointermove', function (ev) {{
+    if (!dragging) return;
+    var dx = ev.clientX - dragLastX;
+    dragLastX = ev.clientX;
+    if (Math.abs(dx) > 0) dragMoved = true;
+    world.rotation.y += dx * 0.005;
+    if (REDUCED) renderer.render(scene, camera);
+  }});
+  function endDrag() {{
+    if (!dragging) return;
+    dragging = false;
+    rotateResumeAt = Date.now() + 3000;
+  }}
+  renderer.domElement.addEventListener('pointerup', endDrag);
+  renderer.domElement.addEventListener('pointercancel', endDrag);
 
   var camera = new THREE.PerspectiveCamera(
     40, BOX.clientWidth / BOX.clientHeight, 0.1, 300);
@@ -362,7 +490,9 @@ function init() {{
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
     if (!visible) return;
     elapsed += dt;
-    world.rotation.y += dt * 0.1;  // one slow turn, ~a minute a lap
+    if (!popupOpen && !dragging && Date.now() >= rotateResumeAt) {{
+      world.rotation.y += dt * 0.1;  // one slow turn, ~a minute a lap
+    }}
     for (var i = 0; i < n; i++) {{
       var p = Math.min(Math.max((elapsed - i * 0.045) / 1.0, 0), 1);
       var e = 1 - Math.pow(1 - p, 3);  // ease-out rise, ~1s each

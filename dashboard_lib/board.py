@@ -24,6 +24,7 @@ multipliers.
 """
 from __future__ import annotations
 
+import io
 import re
 
 import numpy as np
@@ -33,9 +34,17 @@ import streamlit as st
 from .bars3d import trend_html
 from .config import CHART_ACCENT, CHART_GRID
 from .skyline import prepare_buildings, skyline_html
-from .ui import count_up_metric, echarts_timeline, info_card, js_fn
+from .ui import (
+    count_up_metric, echarts_timeline, info_card, js_fn, noticed_box,
+)
 
 REPLACEMENT_MULTIPLIER = 1.0
+# The research range around the standard rule (Gallup's
+# replacement-cost estimate: half to twice a year's pay per
+# leaver). The Overview shows its money as this range around
+# the standard figure; the standard figure itself is unchanged.
+RANGE_LOW_MULTIPLIER = 0.5
+RANGE_HIGH_MULTIPLIER = 2.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
 LATEST_YEAR = 2025
 
@@ -43,7 +52,7 @@ LATEST_YEAR = 2025
 # to the chart — see dashboard_lib.ui.echarts_timeline): a new year
 # every ~1.4s, each step eased over 0.9s so the line visibly grows.
 TREND_PLAY_INTERVAL_MS = 1400
-TREND_ANIM_MS = 900
+TREND_ANIM_MS = 700
 
 
 # ---------------------------------------------------------------------------
@@ -119,6 +128,16 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     forecast_leavers = float(prob.sum())
     dollars_at_risk = float(
         (prob * annual * REPLACEMENT_MULTIPLIER).sum())
+    # The same sums at the research range's ends — half and
+    # twice a year's pay — computed from the same salary data.
+    total_cost_low = float(
+        (annual[is_leaver] * RANGE_LOW_MULTIPLIER).sum())
+    total_cost_high = float(
+        (annual[is_leaver] * RANGE_HIGH_MULTIPLIER).sum())
+    dollars_at_risk_low = float(
+        (prob * annual * RANGE_LOW_MULTIPLIER).sum())
+    dollars_at_risk_high = float(
+        (prob * annual * RANGE_HIGH_MULTIPLIER).sum())
     # The same forecast split by job level — identical inputs and
     # arithmetic, just grouped, so the level rows sum back to the
     # two headline figures exactly.
@@ -154,6 +173,13 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     )
 
     trend = yearly_turnover(df)
+    # Replacement cost of each trend year's leavers (same rule,
+    # same multiplier) — the trend chart's click popup quotes it.
+    trend_costs = [
+        float((annual[is_leaver & (exit_year == year)]
+               * REPLACEMENT_MULTIPLIER).sum())
+        for year in TREND_YEARS
+    ]
 
     below = (df["BandPosition"] == "Below band").to_numpy()
     pct_below_by_dept = (
@@ -180,11 +206,15 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
 
     return {
         "total_cost": total_cost,
+        "total_cost_low": total_cost_low,
+        "total_cost_high": total_cost_high,
         "n_leavers": int(is_leaver.sum()),
         "latest_year_cost": latest_cost,
         "n_latest_year": int(latest_mask.sum()),
         "forecast_leavers": forecast_leavers,
         "dollars_at_risk": dollars_at_risk,
+        "dollars_at_risk_low": dollars_at_risk_low,
+        "dollars_at_risk_high": dollars_at_risk_high,
         "forecast_by_level": forecast_by_level,
         "strong_leavers_avg_tenure": (
             None if pd.isna(strong_leavers_tenure)
@@ -197,6 +227,7 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
         "strong_high_risk": strong_high_risk,
         "strong_leavers_by_dept": strong_leavers_by_dept,
         "trend": trend,
+        "trend_costs": trend_costs,
         "worst_below_dept": str(pct_below_by_dept.idxmax()),
         "worst_below_pct": float(pct_below_by_dept.max()),
         "rising_dept": rising_dept,
@@ -306,11 +337,13 @@ def skyline_data(df: pd.DataFrame, risk: pd.DataFrame) -> list[dict]:
         "left": (df["Attrition"] == 1).astype(float),
     })
     agg = (frame.groupby("Department")
-           .agg(dollars=("at_risk", "sum"), rate=("left", "mean"))
+           .agg(dollars=("at_risk", "sum"), rate=("left", "mean"),
+                people=("left", "size"), left=("left", "sum"))
            .sort_values("dollars", ascending=False))
     return [
         {"name": str(name), "dollars": float(row["dollars"]),
-         "rate": float(row["rate"])}
+         "rate": float(row["rate"]), "people": int(row["people"]),
+         "left": int(row["left"])}
         for name, row in agg.iterrows()
     ]
 
@@ -496,33 +529,713 @@ def what_to_do_first(n: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# The top of the page: hero strip, intro, the way in, noticed box
+#
+# The pattern Melissa set from her other app (layout only — every
+# word and figure here is this app's own): one navy hero strip
+# carrying the bottom line in a single sentence, her intro
+# paragraph under it, then the way in for the reader's own file,
+# the four headline numbers, and a short "What the system
+# noticed" summary box. The detailed sections stay below as the
+# evidence.
+# ---------------------------------------------------------------------------
+
+INTRO_PARAGRAPH = (
+    "This live dashboard shows, in practical terms, what modern "
+    "people analytics can do: predict who is likely to leave, "
+    "explain that risk for an individual employee in plain "
+    "reasons (the explainer is called SHAP), show when someone "
+    "is likely to leave, and check the model treats every group "
+    "fairly — before any action is taken."
+)
+
+HERO_NAVY = "#10243E"
+
+
+def hero_sentence(n: dict, tenant_name: str) -> str:
+    """The hero strip's one sentence, built from board_numbers."""
+    return (
+        f"People leaving has cost {tenant_name} about "
+        f"${n['total_cost']:,.0f} in replacement costs — and with "
+        f"about {n['forecast_leavers']:.0f} more leavers expected "
+        f"in the next 12 months, another "
+        f"${n['dollars_at_risk']:,.0f} is at risk."
+    )
+
+
+def file_hero_sentence(fn: dict) -> str:
+    """The hero sentence when the page shows an uploaded file."""
+    return (
+        f"People leaving has cost the company in your file about "
+        f"${fn['total_cost']:,.0f} in replacement costs — and at "
+        f"that file's leaving rate, about "
+        f"{fn['forecast_leavers']:.0f} more leavers in the next "
+        f"year would put another ${fn['dollars_at_risk']:,.0f} "
+        f"at risk."
+    )
+
+
+def hero_html(sentence: str, figure: str) -> str:
+    """The navy hero strip: white text on the app's ink navy
+    (contrast well above 4.5:1), the key dollar figure set
+    large inside the sentence.
+
+    Motion (Animate + Motion Advanced skills): on the FIRST
+    view in a session the strip fades/rises in as step one of
+    the Overview's short opening sequence (240 ms, strong
+    ease-out, transform + opacity only). The strip's own script
+    sets a sessionStorage flag, so later reruns show it static
+    — motion never replays on an unrelated rerun. Reduced
+    motion gets the fade only, no rise."""
+    import html as _html
+
+    text = _html.escape(sentence)
+    big = _html.escape(figure)
+    if big in text:
+        text = text.replace(
+            big, f'<span class="wi-hero-figure">{big}</span>', 1)
+    return f"""<style>
+  .wi-hero {{ font-family: "Source Sans Pro", sans-serif;
+             background: {HERO_NAVY}; color: #FFFFFF;
+             border-radius: 12px; padding: 16px 20px;
+             font-size: 1.16rem; line-height: 1.45;
+             font-weight: 600; margin: 2px 0 12px 0; }}
+  .wi-hero-figure {{ font-size: 1.6em; font-weight: 700;
+                    white-space: nowrap; }}
+  .wi-hero-seq {{ animation: wiHeroIn .24s cubic-bezier(0.23, 1, 0.32, 1) both; }}
+  @keyframes wiHeroIn {{ from {{ opacity: 0; transform: translateY(6px); }}
+                        to {{ opacity: 1; transform: none; }} }}
+  @media (prefers-reduced-motion: reduce) {{
+    .wi-hero-seq {{ animation: wiHeroFade .2s ease both; }}
+  }}
+  @keyframes wiHeroFade {{ from {{ opacity: 0; }} to {{ opacity: 1; }} }}
+</style>
+<script>
+(function () {{
+  try {{
+    if (window.sessionStorage &&
+        !window.sessionStorage.getItem("wi-seq-done")) {{
+      window.sessionStorage.setItem("wi-seq-done", "1");
+      document.getElementById("wi-hero").classList.add("wi-hero-seq");
+    }}
+  }} catch (e) {{ /* no storage: the strip simply shows */ }}
+}})();
+</script>
+<div class="wi-hero" id="wi-hero">{text}</div>"""
+
+
+def range_strip_text(n: dict) -> str:
+    """The money as a range, around the standard figure: the
+    same salary sums at half and at twice a year's pay per
+    leaver (the range research firms use). Works for both
+    board_numbers and file_numbers dicts — same keys."""
+    return (
+        f"**The range:** at half a year's pay per leaver, "
+        f"leaving has cost about **${n['total_cost_low']:,.0f}** "
+        f"and **${n['dollars_at_risk_low']:,.0f}** is at risk; "
+        f"at twice a year's pay, **${n['total_cost_high']:,.0f}** "
+        f"and **${n['dollars_at_risk_high']:,.0f}**. Worked out "
+        f"at between half and twice a year's pay per person who "
+        f"leaves — the range research firms use."
+    )
+
+
+def early_warning(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
+    """New joiners — the first-90-days early warning, from the
+    frames already here: how many people are new (the data
+    counts whole years, so YearsAtCompany == 0 — everyone in
+    their first year — is the closest count), how many of them
+    are in the High Risk group, and the three highest-risk
+    names with their chances."""
+    is_new = (df["YearsAtCompany"] == 0).to_numpy()
+    prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
+    tier = risk["RiskTier"].to_numpy()
+    names = df["Name"].astype(str).to_numpy()
+    idx = np.where(is_new)[0]
+    order = idx[np.argsort(-prob[idx])] if len(idx) else idx
+    return {
+        "count": int(is_new.sum()),
+        "high": int((tier[is_new] == "High Risk").sum()),
+        "top": [(str(names[i]), float(prob[i]) * 100)
+                for i in order[:3]],
+    }
+
+
+def noticed_bullets(df: pd.DataFrame, n: dict,
+                    changed: dict | None = None) -> list[str]:
+    """Short one-line bullets for the "What the system noticed"
+    box — every line computed from the same frames the page's
+    detailed sections use, kept short: this box is the summary
+    layer, the sections below are the evidence."""
+    bullets: list[str] = []
+    mq = df.groupby("ManagerQuality")["Attrition"].mean() * 100
+    if 1 in mq.index and 4 in mq.index:
+        bullets.append(
+            f"**People leave managers:** {mq.loc[1]:.0f}% of "
+            f"people with a 1-of-4 manager left, against "
+            f"{mq.loc[4]:.0f}% with a 4-of-4 manager.")
+    early = float(df.loc[df["YearsAtCompany"] <= 2,
+                         "Attrition"].mean() * 100)
+    rest = float(df.loc[df["YearsAtCompany"] > 2,
+                        "Attrition"].mean() * 100)
+    bullets.append(
+        f"**Leaving happens early:** {early:.0f}% of people in "
+        f"their first two years left, against {rest:.0f}% of "
+        f"everyone else.")
+    if n["strong_share_leavers"] > n["strong_share_all"]:
+        bullets.append(
+            f"**Losing our best people:** top performers are "
+            f"{n['strong_share_leavers']:.0f}% of everyone who "
+            f"left, against {n['strong_share_all']:.0f}% of the "
+            f"workforce.")
+    else:
+        bullets.append(
+            f"**Top performers:** "
+            f"{n['strong_share_leavers']:.0f}% of the people who "
+            f"left were top performers, against "
+            f"{n['strong_share_all']:.0f}% of the workforce.")
+    if n["rising_dept"] is not None:
+        bullets.append(
+            f"**Fastest-rising turnover:** {n['rising_dept']} — "
+            f"up {n['rising_rise']:.1f} points since "
+            f"{TREND_YEARS[0]}.")
+    if n["most_strong_losses_dept"] is not None:
+        bullets.append(
+            f"**Most top performers lost:** "
+            f"{n['most_strong_losses_dept']} — "
+            f"{n['most_strong_losses_n']} people rated 4 of 4 "
+            f"left from there.")
+    bullets.append(
+        f"**Pay furthest below band:** {n['worst_below_dept']} "
+        f"— {n['worst_below_pct']:.1f}% of its people are paid "
+        f"below their pay band.")
+    changed = changed if changed is not None else what_changed(df)
+    trend = n["trend"]
+    t_prev = float(trend.loc[trend["Year"] == changed["prev_year"],
+                             "Turnover"].iloc[0])
+    t_last = float(trend.loc[trend["Year"] == changed["last_year"],
+                             "Turnover"].iloc[0])
+    verb = ("rose" if t_last - t_prev > 0.05 else
+            "fell" if t_prev - t_last > 0.05 else "held steady")
+    bullets.append(
+        f"**What changed:** turnover {verb} — {t_last:.1f}% of "
+        f"people left in {changed['last_year']}, against "
+        f"{t_prev:.1f}% in {changed['prev_year']}.")
+    return bullets
+
+
+# ---------------------------------------------------------------------------
+# The way in: the file format, the example file, the upload maths
+#
+# The file is the tool's front door. The columns below are the
+# exact format the uploader accepts and the download serves —
+# one row per person, in plain words. A valid uploaded file
+# fills this page out (hero, headline numbers, noticed bullets,
+# department figures, trend); the model pages keep running on
+# the built-in example company.
+# ---------------------------------------------------------------------------
+
+FILE_COLUMNS = [
+    "Name", "Department", "Manager", "Job level", "Monthly pay",
+    "Years at company", "Left", "Year left", "Gender", "Age",
+    "Race",
+]
+FILE_REQUIRED_COLUMNS = [
+    "Name", "Department", "Manager", "Job level", "Monthly pay",
+    "Years at company", "Left",
+]
+
+_EXAMPLE_DEPARTMENTS = [
+    # (department, monthly-pay base, manager names)
+    ("Engineering", 7200, ["Priya Nair", "Tom Becker"]),
+    ("Sales", 5400, ["Marcus Webb", "Laura Chen"]),
+    ("Customer Support", 3900, ["Dana Ortiz", "Chris Novak"]),
+    ("Operations", 4600, ["Sam Whitfield", "Erin Doyle"]),
+    ("Finance", 6100, ["Rachel Kim", "Omar Haddad"]),
+    ("Human Resources", 5200, ["Julie Moreau", "Ben Osei"]),
+    ("Marketing", 5600, ["Nina Petrova", "Jack Malone"]),
+    ("Warehouse", 3600, ["Gary Boone", "Tara Singh"]),
+]
+_EXAMPLE_FIRST = [
+    "James", "Mary", "Robert", "Patricia", "John", "Jennifer",
+    "Michael", "Linda", "David", "Elizabeth", "William", "Barbara",
+    "Richard", "Susan", "Joseph", "Jessica", "Thomas", "Sarah",
+    "Charles", "Karen", "Daniel", "Nancy", "Matthew", "Lisa",
+    "Anthony", "Betty", "Mark", "Margaret", "Donald", "Sandra",
+    "Steven", "Ashley", "Paul", "Kimberly", "Andrew", "Emily",
+    "Kevin", "Michelle", "Brian", "Dorothy",
+]
+_EXAMPLE_LAST = [
+    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia",
+    "Miller", "Davis", "Rodriguez", "Martinez", "Hernandez",
+    "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor",
+    "Moore", "Jackson", "Martin", "Lee", "Perez", "Thompson",
+    "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis",
+    "Robinson", "Walker", "Young", "Allen", "King", "Wright",
+    "Scott", "Torres", "Nguyen", "Hill",
+]
+_EXAMPLE_RACES = [
+    "White", "Black", "Asian", "Hispanic or Latino",
+    "Other or multiracial",
+]
+
+
+def example_file_frame(n_people: int = 300) -> pd.DataFrame:
+    """The example company file — a small made-up company in the
+    exact format the uploader accepts (~300 people, 8
+    departments, roughly 15% left).
+
+    Deterministic (a fixed-seed generator), so the downloaded
+    file, the workspace copies (example_company.csv / .xlsx)
+    and the tests all see the same rows. Leaving is likelier
+    for people in their first two years and at lower job
+    levels, so the file's own numbers tell the same kind of
+    story the app exists to surface.
+    """
+    rng = np.random.RandomState(20261208)
+    rows = []
+    for i in range(int(n_people)):
+        dept, base, managers = _EXAMPLE_DEPARTMENTS[
+            i % len(_EXAMPLE_DEPARTMENTS)]
+        level = int(rng.choice([1, 2, 3, 4, 5],
+                               p=[0.30, 0.30, 0.22, 0.12, 0.06]))
+        pay = int(round(base * (0.72 + 0.22 * (level - 1))
+                        * float(rng.uniform(0.88, 1.12)) / 10.0) * 10)
+        years = int(rng.choice(
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20],
+            p=[0.09, 0.10, 0.09, 0.09, 0.08, 0.08, 0.07, 0.06,
+               0.06, 0.05, 0.05, 0.05, 0.04, 0.04, 0.03, 0.02]))
+        p_leave = 0.30 if years <= 2 else 0.09
+        p_leave += {1: 0.05, 2: 0.02, 3: 0.0, 4: -0.02, 5: -0.03}[level]
+        left = bool(rng.uniform() < max(p_leave, 0.02))
+        year_left = ""
+        if left:
+            year_left = int(rng.choice(
+                [2021, 2022, 2023, 2024, 2025],
+                p=[0.12, 0.16, 0.20, 0.24, 0.28]))
+        rows.append({
+            "Name": (f"{_EXAMPLE_FIRST[i % len(_EXAMPLE_FIRST)]} "
+                     f"{_EXAMPLE_LAST[(i * 7 + 3) % len(_EXAMPLE_LAST)]}"),
+            "Department": dept,
+            "Manager": managers[i % len(managers)],
+            "Job level": level,
+            "Monthly pay": pay,
+            "Years at company": years,
+            "Left": "Yes" if left else "No",
+            "Year left": year_left,
+            "Gender": "Female" if i % 5 in (0, 2) else "Male",
+            "Age": int(rng.randint(22, 63)),
+            "Race": _EXAMPLE_RACES[i % len(_EXAMPLE_RACES)],
+        })
+    return pd.DataFrame(rows, columns=FILE_COLUMNS)
+
+
+def example_file_csv() -> bytes:
+    """The example company file as CSV bytes (the download)."""
+    return example_file_frame().to_csv(index=False).encode("utf-8")
+
+
+def sample_input_table(df: pd.DataFrame) -> pd.DataFrame:
+    """The first rows of the built-in company's own file, in the
+    upload format — what the reader's file should look like."""
+    dept = _department_labels(df)
+    gender = (df["GenderLabel"] if "GenderLabel" in df
+              else df["Gender"])
+    out = pd.DataFrame({
+        "Name": df["Name"].astype(str),
+        "Department": dept.astype(str),
+        "Manager": df["ManagerName"].astype(str),
+        "Job level": df["JobLevel"].astype(int),
+        "Monthly pay": df["MonthlyIncome"].astype(int),
+        "Years at company": df["YearsAtCompany"].astype(int),
+        "Left": np.where(df["Attrition"] == 1, "Yes", "No"),
+        "Year left": [
+            str(int(y)) if a == 1 else ""
+            for y, a in zip(df["ExitYear"], df["Attrition"])
+        ],
+        "Gender": gender.astype(str),
+        "Age": df["Age"].astype(int),
+        "Race": df["RaceLabel"].astype(str),
+    })
+    return out.head(8).reset_index(drop=True)
+
+
+def _left_mask(series: pd.Series) -> pd.Series:
+    """Which rows of an uploaded file count as "left"."""
+    def _is_left(v) -> bool:
+        if isinstance(v, (bool, np.bool_)):
+            return bool(v)
+        if isinstance(v, (int, float, np.integer, np.floating)):
+            return float(v) == 1.0
+        return str(v).strip().lower() in ("yes", "y", "true", "1",
+                                          "left")
+    return series.map(_is_left)
+
+
+def file_numbers(frame: pd.DataFrame) -> dict:
+    """The Overview maths for an uploaded file, worked out from
+    its rows alone: costs by the standard rule (one year of pay
+    per leaver), the forecast as the file's own leaving rate
+    applied to the people still here, department figures, and a
+    yearly trend from the Year left column where it is present.
+    """
+    pay = pd.to_numeric(frame["Monthly pay"],
+                        errors="coerce").fillna(0.0)
+    annual = pay * 12
+    left = _left_mask(frame["Left"])
+    total_cost = float((annual[left] * REPLACEMENT_MULTIPLIER).sum())
+    n_left = int(left.sum())
+    n_people = int(len(frame))
+
+    year_left = pd.to_numeric(frame.get("Year left"),
+                              errors="coerce")
+    latest_year = None
+    latest_cost = 0.0
+    n_latest = 0
+    if year_left is not None and left.any():
+        years = year_left[left].dropna()
+        if len(years):
+            latest_year = int(years.max())
+            mask = left & (year_left == latest_year)
+            latest_cost = float(
+                (annual[mask] * REPLACEMENT_MULTIPLIER).sum())
+            n_latest = int(mask.sum())
+
+    rate = (n_left / n_people) if n_people else 0.0
+    stayers = ~left
+    forecast_leavers = float(rate * int(stayers.sum()))
+    dollars_at_risk = float(
+        rate * annual[stayers].sum() * REPLACEMENT_MULTIPLIER)
+    total_cost_low = float(
+        (annual[left] * RANGE_LOW_MULTIPLIER).sum())
+    total_cost_high = float(
+        (annual[left] * RANGE_HIGH_MULTIPLIER).sum())
+    dollars_at_risk_low = float(
+        rate * annual[stayers].sum() * RANGE_LOW_MULTIPLIER)
+    dollars_at_risk_high = float(
+        rate * annual[stayers].sum() * RANGE_HIGH_MULTIPLIER)
+
+    dept_frame = pd.DataFrame({
+        "Department": frame["Department"].astype(str),
+        "annual": annual, "left": left.astype(float),
+    })
+    departments = []
+    for name, sub in dept_frame.groupby("Department"):
+        d_left = int(sub["left"].sum())
+        d_people = int(len(sub))
+        d_rate = d_left / d_people if d_people else 0.0
+        d_stayers = sub.loc[sub["left"] == 0]
+        departments.append({
+            "name": str(name), "people": d_people,
+            "left": d_left, "rate": float(d_rate),
+            "dollars": float(d_rate * d_stayers["annual"].sum()
+                             * REPLACEMENT_MULTIPLIER),
+        })
+    departments.sort(key=lambda d: -d["dollars"])
+
+    trend = None
+    trend_costs: list[float] = []
+    if year_left is not None:
+        leaver_years = sorted(
+            int(y) for y in year_left[left].dropna().unique())
+        if len(leaver_years) >= 2:
+            rows = []
+            for year in leaver_years:
+                in_year = left & (year_left == year)
+                employed = int(stayers.sum()) + int(
+                    (left & (year_left >= year)).sum())
+                rows.append({
+                    "Year": year,
+                    "Employed during the year": employed,
+                    "Left during the year": int(in_year.sum()),
+                    "Turnover": (int(in_year.sum()) / employed * 100
+                                 if employed else 0.0),
+                })
+                trend_costs.append(float(
+                    (annual[in_year]
+                     * REPLACEMENT_MULTIPLIER).sum()))
+            trend = pd.DataFrame(rows)
+
+    return {
+        "people": n_people, "n_leavers": n_left,
+        "total_cost": total_cost,
+        "total_cost_low": total_cost_low,
+        "total_cost_high": total_cost_high,
+        "latest_year": latest_year, "latest_year_cost": latest_cost,
+        "n_latest_year": n_latest,
+        "forecast_leavers": forecast_leavers,
+        "dollars_at_risk": dollars_at_risk,
+        "dollars_at_risk_low": dollars_at_risk_low,
+        "dollars_at_risk_high": dollars_at_risk_high,
+        "rate_pct": rate * 100,
+        "departments": departments,
+        "trend": trend, "trend_costs": trend_costs,
+    }
+
+
+def file_noticed_bullets(frame: pd.DataFrame,
+                         fn: dict) -> list[str]:
+    """Short noticed bullets for an uploaded file, from its rows:
+    the department losing the biggest share, early leaving, the
+    widest group gap (gender / age / race, where present), and
+    the trend from Year left where present."""
+    bullets: list[str] = []
+    by_rate = max(fn["departments"], key=lambda d: d["rate"])
+    bullets.append(
+        f"**{by_rate['name']} is losing the biggest share of "
+        f"its people:** {by_rate['rate'] * 100:.0f}% of its "
+        f"{by_rate['people']} people left.")
+    years = pd.to_numeric(frame["Years at company"],
+                          errors="coerce")
+    left = _left_mask(frame["Left"])
+    if int(left.sum()):
+        early_share = float(
+            (years[left] <= 2).mean() * 100)
+        bullets.append(
+            f"**Leaving happens early:** {early_share:.0f}% of "
+            f"the people who left had been here two years or "
+            f"less.")
+    # Widest group gap across the split columns present.
+    best = None  # (gap, high_label, high_pct, low_label, low_pct)
+    splits: dict[str, pd.Series] = {}
+    if "Gender" in frame:
+        splits["Gender"] = frame["Gender"].astype(str)
+    if "Race" in frame:
+        splits["Race"] = frame["Race"].astype(str)
+    if "Age" in frame:
+        age = pd.to_numeric(frame["Age"], errors="coerce")
+        splits["Age"] = pd.cut(
+            age, bins=[0, 29, 44, 200],
+            labels=["Under 30", "30 to 44", "45 and over"]
+        ).astype(str)
+    for column, groups in splits.items():
+        rates = {}
+        for label in groups.dropna().unique():
+            mask = groups == label
+            if int(mask.sum()) >= 20:
+                rates[str(label)] = float(left[mask].mean() * 100)
+        if len(rates) >= 2:
+            hi = max(rates, key=rates.get)
+            lo = min(rates, key=rates.get)
+            gap = rates[hi] - rates[lo]
+            if best is None or gap > best[0]:
+                best = (gap, hi, rates[hi], lo, rates[lo])
+    if best is not None and best[0] >= 1.0:
+        bullets.append(
+            f"**The widest gap between groups:** {best[1]} left "
+            f"at {best[2]:.0f}%, against {best[4]:.0f}% for "
+            f"{best[3]}.")
+    if fn["trend"] is not None:
+        trend = fn["trend"]
+        peak = trend.loc[trend["Left during the year"].idxmax()]
+        bullets.append(
+            f"**The busiest year for leaving:** "
+            f"{int(peak['Left during the year'])} people left in "
+            f"{int(peak['Year'])}.")
+    return bullets
+
+
+def parse_uploaded_file(data: bytes) -> dict:
+    """Read an uploaded CSV into the file maths.
+
+    Returns ``{"ok": True, "frame": ..., "numbers": ...,
+    "bullets": ...}``, or ``{"ok": False, "missing": [...]}``
+    naming the required columns the file does not have (an
+    unreadable file reports every required column missing).
+    """
+    try:
+        frame = pd.read_csv(io.BytesIO(data))
+    except Exception:
+        return {"ok": False, "missing": list(FILE_REQUIRED_COLUMNS)}
+    missing = [c for c in FILE_REQUIRED_COLUMNS
+               if c not in frame.columns]
+    if missing:
+        return {"ok": False, "missing": missing}
+    numbers = file_numbers(frame)
+    return {
+        "ok": True, "frame": frame, "numbers": numbers,
+        "bullets": file_noticed_bullets(frame, numbers),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 
-def render_board_view(frames: dict) -> None:
-    """Render the Overview tab into the current Streamlit container."""
+_UPLOAD_GEN_KEY = "upload_gen"
+
+
+def _upload_widget_key() -> str:
+    return f"people_upload_{st.session_state.get(_UPLOAD_GEN_KEY, 0)}"
+
+
+def _read_upload_bytes() -> bytes | None:
+    """The current upload's bytes, from session state — read
+    before the uploader widget renders, so the hero and the
+    headline numbers above the input block can already use the
+    file's figures on the rerun the upload triggers."""
+    up = st.session_state.get(_upload_widget_key())
+    if up is None:
+        return None
+    try:
+        return up.getvalue()
+    except Exception:
+        return None
+
+
+def _reset_upload() -> None:
+    """Back-to-the-example callback: a fresh uploader key makes
+    the widget come back empty, so the page returns to the
+    built-in example company."""
+    st.session_state[_UPLOAD_GEN_KEY] = (
+        int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
+
+
+def render_board_view(frames: dict, role: str = "hr") -> None:
+    """Render the Overview page into the current container."""
     df = frames["df"]
     risk = frames["risk"]
+    tenant_name = frames["tenant"]["name"]
     n = board_numbers(df, risk)
 
+    upload = _read_upload_bytes()
+    parsed = parse_uploaded_file(upload) if upload else None
+    file_mode = bool(parsed and parsed["ok"])
+    fn = parsed["numbers"] if file_mode else None
+
+    # 1. The hero strip — the bottom line in one sentence, its
+    # key dollar figure large.
+    if file_mode:
+        st.html(hero_html(
+            file_hero_sentence(fn),
+            f"${fn['total_cost']:,.0f}"),
+            unsafe_allow_javascript=True)
+    else:
+        st.html(hero_html(
+            hero_sentence(n, tenant_name),
+            f"${n['total_cost']:,.0f}"),
+            unsafe_allow_javascript=True)
+
+    # 2. The intro paragraph, in Melissa's exact words.
+    st.markdown(INTRO_PARAGRAPH)
+
+    # 3. The way in — the reader's own file.
+    _render_input_block(frames, parsed, file_mode)
+
+    # 4. The four headline numbers (rolling count-ups, the
+    # shared card style), with the money shown as a range
+    # around the standard figure.
+    if file_mode:
+        _render_file_kpis(fn)
+        st.markdown(range_strip_text(fn))
+    else:
+        _render_kpis(n)
+        st.markdown(range_strip_text(n))
+
+    # 5. What the system noticed — the short summary layer,
+    # with the new-joiner early warning under it.
+    if file_mode:
+        noticed_box(parsed["bullets"])
+        _render_file_early_warning(parsed["frame"])
+    else:
+        noticed_box(noticed_bullets(df, n))
+        _render_early_warning(df, risk, role)
+
+    # 6. How the numbers were worked out — quiet, collapsed.
+    with st.expander("How the numbers on this page were worked out"):
+        st.markdown(
+            "Replacing a person who leaves is costed at one year "
+            "of their pay — a middle-of-the-road planning figure "
+            "covering hiring, cover, and lost output while the "
+            "new person gets up to speed.\n\n"
+            "The forecast adds up every current employee's chance "
+            "of leaving over the next 12 months, worked out by "
+            "the fair model — the model built without using "
+            "gender, age or race.\n\n"
+            "For each person, the app adds up the reasons pushing "
+            "their risk up and the reasons holding it down."
+        )
+
+    if file_mode:
+        _render_file_sections(parsed)
+        return
+
+    # The evidence below, unchanged.
+    st.subheader("Where the money is at risk")
     st.markdown(
-        "The one-page summary for the top of the company: what people "
-        "leaving costs, what is coming next, whether the company is "
-        "losing its best people, and what to watch. Every number is "
-        f"worked out live from {frames['tenant']['name']}'s own "
-        "numbers."
+        "Each building is a department. Taller means more money "
+        "at risk if people leave. Orange marks the department "
+        "losing the biggest share of its people. Click a building "
+        "to see its figures."
     )
-    st.caption(
-        "**How the money figures work:** replacing a person who leaves "
-        "is costed at one year of their pay (a replacement multiplier "
-        "of 1.0 × annual salary) — a middle-of-the-road planning "
-        "figure covering hiring, cover, and lost output while the new "
-        "person gets up to speed. The ROI Calculator tab lets you test "
-        "other multipliers."
+    skyline_html(prepare_buildings(skyline_data(df, risk)))
+
+    _render_summary_cards(frames.get("findings", ""))
+
+    st.subheader("What to do first")
+    st.markdown(what_to_do_first(n))
+
+    _render_what_changed(df)
+
+    st.divider()
+    _render_forecast(n)
+
+    st.divider()
+    _render_regretted_loss(n)
+
+    st.divider()
+    _render_trend(n)
+
+    st.divider()
+    _render_watchouts(n)
+
+    st.info(
+        "**Example benchmark, for scale only:** similar large "
+        "companies often see yearly turnover somewhere around "
+        "13–18%. This line is an illustrative example to give "
+        "the numbers scale — it is not a sourced statistic, and "
+        "a real board pack would use a named benchmark study."
     )
 
-    # Headline numbers roll up from zero (v8) — same labels, values
-    # and sub-lines as the st.metric cards they replaced.
+
+def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
+                          role: str) -> None:
+    """The new-joiner panel under the noticed box. Counts for
+    every role; the names only in the HR view (the same role
+    rule as the chat)."""
+    ew = early_warning(df, risk)
+    lines = [
+        f"**{ew['count']} people** are in their first year "
+        f"here — the data counts whole years, so this is the "
+        f"closest count to the first 90 days — and "
+        f"**{ew['high']} of them are in the High Risk group.**"
+    ]
+    if role == "hr" and ew["top"]:
+        lines.append(
+            "Highest risk: " + "; ".join(
+                f"**{name}** — {pct:.0f}% chance of leaving "
+                f"within a year" for name, pct in ew["top"]) + ".")
+    info_card("New joiners — first 90 days",
+              _card_body_html(lines))
+
+
+def _render_file_early_warning(frame: pd.DataFrame) -> None:
+    """The file's new-joiner count (risk scores come from the
+    full model, which runs on the built-in example)."""
+    years = pd.to_numeric(frame["Years at company"],
+                          errors="coerce")
+    count = int((years == 0).sum())
+    info_card(
+        "New joiners — first 90 days",
+        _card_body_html([
+            f"**{count} people** in this file are in their "
+            "first year here. Which of them are at risk comes "
+            "from the full model, which runs on the built-in "
+            "example company."]))
+
+
+def _render_kpis(n: dict) -> None:
+    """The built-in example's four headline numbers."""
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         count_up_metric(
@@ -549,42 +1262,168 @@ def render_board_view(frames: dict) -> None:
             "next 12 months",
         )
 
-    # The 3D skyline (v14): the same forecast dollars, one building
-    # per department — see dashboard_lib.skyline for how and why it
-    # is built the way it is.
+
+def _render_file_kpis(fn: dict) -> None:
+    """The uploaded file's four headline numbers — the same
+    cards, worked out from the file's rows (see file_numbers)."""
+    latest = fn["latest_year"]
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        count_up_metric(
+            "Cost of everyone who left",
+            fn["total_cost"], "money",
+            f"{fn['n_leavers']} people",
+        )
+    with c2:
+        count_up_metric(
+            (f"Cost of {latest}'s leavers alone"
+             if latest is not None else "Cost of the latest "
+             "year's leavers"),
+            fn["latest_year_cost"], "money",
+            f"{fn['n_latest_year']} people",
+        )
+    with c3:
+        count_up_metric(
+            "Expected leavers, next 12 months",
+            fn["forecast_leavers"], "int",
+            "at this file's leaving rate",
+        )
+    with c4:
+        count_up_metric(
+            "Replacement money at risk",
+            fn["dollars_at_risk"], "money",
+            "next 12 months",
+        )
+
+
+def _render_input_block(frames: dict, parsed: dict | None,
+                        file_mode: bool) -> None:
+    """"Use it with your own people" — the way in: the example
+    line, three short steps, a sample of the built-in company's
+    file, the download + upload pair, and the state of any file
+    the reader has dropped in."""
+    tenant_name = frames["tenant"]["name"]
+    st.subheader("Use it with your own people")
+    st.markdown(
+        f"The company below — {tenant_name} — is an example, "
+        "already filled in so you can see how it looks. To use "
+        "this with your own people, drop your file in here."
+    )
+    s1, s2, s3 = st.columns(3)
+    with s1:
+        info_card(
+            "1. Your HR system exports a file",
+            "One row per person, with the columns in the table "
+            "below.")
+    with s2:
+        info_card(
+            "2. Drop the file in here",
+            "Use the box under the table — or download the "
+            "example file and drop it back in to see it worked "
+            "out.")
+    with s3:
+        info_card(
+            "3. The app works the numbers out",
+            "Every number is worked out from those rows. Nobody "
+            "types numbers in by hand.")
+    st.dataframe(sample_input_table(frames["df"]),
+                 hide_index=True, use_container_width=True)
+    st.caption(
+        "The first rows of the example company's file — the "
+        "same shape your file needs.")
+    b1, b2 = st.columns(2)
+    with b1:
+        st.download_button(
+            "Download the example file",
+            data=example_file_csv(),
+            file_name="example_company.csv",
+            mime="text/csv",
+        )
+    with b2:
+        st.file_uploader(
+            "Try it with a file like this one",
+            type=["csv"], key=_upload_widget_key(),
+        )
+    st.caption(
+        "In a real company this file comes out of the HR system "
+        "(like Workday, ADP or BambooHR) — nobody types it.")
+    st.markdown(
+        "The full model pages — Risk Explorer, Survival Curves "
+        "and Fairness Audit — run on the built-in example "
+        "company.")
+    if parsed is not None and not parsed["ok"]:
+        st.warning(
+            "**Your file:** this file is missing the columns "
+            "the app needs: "
+            + ", ".join(parsed["missing"])
+            + ". Nothing was worked out from it — the example "
+            "company above is untouched.")
+    if file_mode:
+        fn = parsed["numbers"]
+        st.success(
+            f"**Showing: the file you dropped in** — "
+            f"{fn['people']:,} people, {fn['n_leavers']:,} of "
+            "them left. Every number on this page now comes "
+            "from your file; the other pages still show the "
+            "built-in example.")
+        st.button(
+            "← Back to the built-in example",
+            key="back_to_example", on_click=_reset_upload)
+
+
+def _render_file_sections(parsed: dict) -> None:
+    """The uploaded file's evidence sections: the department
+    skyline + table, and the trend from Year left where the
+    file carries it. The fuller sections (findings, What to do
+    first, best people) belong to the built-in example."""
+    fn = parsed["numbers"]
     st.subheader("Where the money is at risk")
     st.markdown(
-        "Each building is a department. Taller means more money at "
-        "risk if people leave. Orange marks the department losing "
-        "the biggest share of its people."
+        "Each building is a department in your file. Taller "
+        "means more money at risk if people leave. Orange marks "
+        "the department losing the biggest share of its people. "
+        "Click a building to see its figures."
     )
-    skyline_html(prepare_buildings(skyline_data(df, risk)))
+    skyline_html(prepare_buildings(fn["departments"]))
+    table = pd.DataFrame({
+        "Department": [d["name"] for d in fn["departments"]],
+        "People": [f"{d['people']:,}" for d in fn["departments"]],
+        "People who left": [
+            f"{d['left']:,}" for d in fn["departments"]],
+        "Share who left": [
+            f"{d['rate'] * 100:.1f}%" for d in fn["departments"]],
+        "Replacement money at risk": [
+            f"${d['dollars']:,.0f}" for d in fn["departments"]],
+    })
+    st.dataframe(table, hide_index=True, use_container_width=True)
 
-    _render_summary_cards(frames.get("findings", ""))
-
-    st.subheader("What to do first")
-    st.markdown(what_to_do_first(n))
-
-    _render_what_changed(df)
-
-    st.divider()
-    _render_forecast(n)
-
-    st.divider()
-    _render_regretted_loss(n)
-
-    st.divider()
-    _render_trend(n)
-
-    st.divider()
-    _render_watchouts(n)
+    if fn["trend"] is not None:
+        st.divider()
+        st.subheader("Is it getting better or worse?")
+        trend = fn["trend"]
+        ttable = pd.DataFrame({
+            "Year": trend["Year"].astype(int).map(str),
+            "People employed during the year": trend[
+                "Employed during the year"].astype(int)
+                .map("{:,}".format),
+            "People who left": trend[
+                "Left during the year"].astype(int)
+                .map("{:,}".format),
+            "Turnover": trend["Turnover"].map("{:.1f}%".format),
+        })
+        st.dataframe(ttable, hide_index=True,
+                     use_container_width=True)
+        st.caption(
+            "Worked out from the Year left column: everyone "
+            "still here, plus everyone who left in that year or "
+            "later, counts as employed that year.")
+        trend_html(trend, fn["trend_costs"])
 
     st.info(
-        "**Example benchmark, for scale only:** similar large "
-        "companies often see yearly turnover somewhere around 13–18%. "
-        "This line is an illustrative example to give the numbers "
-        "scale — it is not a sourced statistic, and a real board pack "
-        "would use a named benchmark study."
+        "The fuller sections of this page — the headline "
+        "findings, What to do first, and Are we losing our best "
+        "people? — run on the built-in example company, like "
+        "the model pages."
     )
 
 
@@ -856,8 +1695,9 @@ def _render_trend(n: dict) -> None:
     # for the big bar charts) — bars3d.trend_html renders this same
     # trend frame through a self-contained HTML frame. The ECharts
     # options builder above stays as the reference series the
-    # figures tests assert the 3D payload against.
-    trend_html(trend)
+    # figures tests assert the 3D payload against. The year's
+    # replacement costs ride along for the click popup.
+    trend_html(trend, n.get("trend_costs"))
 
 
 def _render_watchouts(n: dict) -> None:

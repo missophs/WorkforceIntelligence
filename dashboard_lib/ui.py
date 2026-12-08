@@ -408,8 +408,77 @@ def info_card(title: str, body_html: str) -> None:
     )
 
 
-_COUNT_UP_MS = 2000
+def noticed_html(bullets: list[str]) -> str:
+    """The "What the system noticed" box as HTML.
+
+    One recognisable callout (the pattern Melissa pointed at in
+    the sister app): a pale-blue wash with a strong left rule,
+    a bold title, and the bullets as a real list — real text,
+    never colour-alone. ``bullets`` are markdown-flavoured
+    strings (``**bold**`` spans); they are escaped, then the
+    bold spans become <strong>, exactly like the summary cards.
+    Kept separate from rendering so the tests can assert on the
+    exact HTML.
+    """
+    items = ""
+    for bullet in bullets:
+        text = _html.escape(str(bullet))
+        text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+        items += f"<li>{text}</li>"
+    return f"""<style>
+  .wi-noticed {{ font-family: "Source Sans Pro", sans-serif;
+                color: {CARD_TEXT}; background: #EFF4FB;
+                border: {CARD_BORDER}; border-left: 6px solid #1F6FD6;
+                border-radius: {CARD_RADIUS};
+                padding: {CARD_PADDING}; margin: 4px 0 12px 0; }}
+  .wi-noticed-title {{ font-size: 1.02rem; font-weight: 700;
+                       color: {CARD_INK}; margin-bottom: 4px; }}
+  .wi-noticed ul {{ margin: 0; padding-left: 1.15rem; }}
+  .wi-noticed li {{ margin-bottom: 2px; line-height: 1.45; }}
+  .wi-noticed-seq {{ animation: wiNoticedIn .24s cubic-bezier(0.23, 1, 0.32, 1) .32s both; }}
+  @keyframes wiNoticedIn {{ from {{ opacity: 0; transform: translateY(6px); }}
+                           to {{ opacity: 1; transform: none; }} }}
+  @media (prefers-reduced-motion: reduce) {{
+    .wi-noticed-seq {{ animation: wiNoticedFade .2s ease .32s both; }}
+  }}
+  @keyframes wiNoticedFade {{ from {{ opacity: 0; }} to {{ opacity: 1; }} }}
+</style>
+<script>
+(function () {{
+  // Last step of the Overview's first-view sequence (hero,
+  // then the KPI count-ups, then this box): the hero's script
+  // sets the session flag; this box animates only while the
+  // flag was freshly set on this render — checked by seeing
+  // the hero strip carrying its sequence class. On any later
+  // rerun the box is static.
+  try {{
+    var hero = document.getElementById("wi-hero");
+    if (hero && hero.classList.contains("wi-hero-seq")) {{
+      document.getElementById("wi-noticed")
+        .classList.add("wi-noticed-seq");
+    }}
+  }} catch (e) {{ /* the box simply shows */ }}
+}})();
+</script>
+<div class="wi-noticed" id="wi-noticed">
+  <div class="wi-noticed-title">What the system noticed</div>
+  <ul>{items}</ul>
+</div>"""
+
+
+def noticed_box(bullets: list[str]) -> None:
+    """Render the "What the system noticed" box (see
+    :func:`noticed_html`). A page with nothing to say shows no
+    box at all rather than filler."""
+    bullets = [b for b in bullets if b]
+    if not bullets:
+        return
+    st.html(noticed_html(bullets), unsafe_allow_javascript=True)
+
+
+_COUNT_UP_MS = 1600
 _COUNT_UP_DELAY_MS = 250
+_COUNT_UP_STAGGER_MS = 70
 
 # Count-up value sizing (v12): the four Board/Overview cards sit in
 # quarter-width columns (~250-260px at desktop widths), and the
@@ -497,10 +566,31 @@ def _count_up_html(label: str, target: float, kind: str,
     var TARGET = {float(target)!r};
     var FINAL = {_json.dumps(final)};
     var DURATION = {_COUNT_UP_MS};
-    var START_DELAY = {_COUNT_UP_DELAY_MS};
-    function fmt(v) {{ {_COUNT_UP_JS_FORMAT[kind]} }}
     var el = document.getElementById({_json.dumps(element_id)});
     if (!el) return;
+    // Animate-skill interruption rule: a headline number rolls
+    // ONCE per session. Streamlit reruns (an upload, a widget
+    // interaction, a company switch back and forth) re-emit this
+    // script; without the guard the number would restart from
+    // zero every time, which reads as flicker, not information.
+    // The roll is keyed by the card's label + final value, so a
+    // genuinely new figure (an uploaded file's numbers) still
+    // rolls once, while the same figure never rolls twice.
+    var KEY = "wi-countup|" + {_json.dumps(label)} + "|" + FINAL;
+    try {{
+      if (window.sessionStorage &&
+          window.sessionStorage.getItem(KEY)) {{ return; }}
+      if (window.sessionStorage) {{
+        window.sessionStorage.setItem(KEY, "1");
+      }}
+    }} catch (e2) {{ /* no storage: roll anyway */ }}
+    // Imperative-sequence stagger (Motion Advanced): cards on
+    // the same page roll in turn, ~70 ms apart, in render order
+    // — one short sequence, not four numbers shouting at once.
+    var seq = window.__wiCountUpSeq || 0;
+    window.__wiCountUpSeq = seq + 1;
+    var START_DELAY = {_COUNT_UP_DELAY_MS} + seq * {_COUNT_UP_STAGGER_MS};
+    function fmt(v) {{ {_COUNT_UP_JS_FORMAT[kind]} }}
     var t0 = null;
     function tick(now) {{
       if (t0 === null) t0 = now;
@@ -526,7 +616,7 @@ def count_up_metric(label: str, target: float, kind: str,
     A drop-in replacement for ``st.metric`` for the few numbers that
     headline a page (the Overview page's top row, the Why People Leave KPI row): same
     label, same value, same small sub-line — but after a short beat
-    (250 ms) the value counts up over ~2 seconds with an ease-out and
+    (250 ms) the value counts up over 1.6 seconds with an ease-out and
     lands exactly on the formatted target. ``kind`` is one of
     ``"money"`` ($ + commas), ``"int"`` (commas), ``"pct"`` (1 decimal
     + %) or ``"yrs"`` (1 decimal + " yrs"). Visitors who prefer
