@@ -26,6 +26,29 @@ import pandas as pd
 import streamlit as st
 
 
+def pay_fix_numbers(df: pd.DataFrame) -> dict:
+    """The headline cost-to-fix figures, computed from the frame.
+
+    For each person paid below the middle of their band (compa-ratio
+    under 1.00), the yearly cost of the fix is the monthly gap to the
+    band's middle times 12. Also returns the whole yearly pay bill so
+    the cost can be read as a share of it. The Pay & Equity tab and
+    the Ask the Data chat both read from here, so the two can never
+    quote different figures.
+    """
+    below_mid = df[df["CompaRatio"] < 1.0]
+    monthly_gap = below_mid["BandMidpoint"] - below_mid["MonthlyIncome"]
+    cost = float((monthly_gap * 12).sum())
+    payroll = float((df["MonthlyIncome"] * 12).sum())
+    pct = cost / payroll * 100 if payroll else 0.0
+    return {
+        "cost": cost,
+        "people": int(len(below_mid)),
+        "payroll": payroll,
+        "pct_of_payroll": pct,
+    }
+
+
 def render_pay_equity(frames: dict) -> None:
     """Render the Pay & Equity tab into the current Streamlit container."""
     df = frames["df"]
@@ -89,15 +112,13 @@ def _render_cost_to_fix(df: pd.DataFrame) -> None:
         "number in a pay-equity fix plan."
     )
 
-    below_mid = df[df["CompaRatio"] < 1.0]
-    monthly_gap = below_mid["BandMidpoint"] - below_mid["MonthlyIncome"]
-    cost = float((monthly_gap * 12).sum())
-    payroll = float((df["MonthlyIncome"] * 12).sum())
-    pct = cost / payroll * 100 if payroll else 0.0
+    numbers = pay_fix_numbers(df)
+    cost = numbers["cost"]
+    pct = numbers["pct_of_payroll"]
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Yearly cost to fix pay", f"${cost:,.0f}")
-    c2.metric("People lifted to the middle", f"{len(below_mid):,}")
+    c2.metric("People lifted to the middle", f"{numbers['people']:,}")
     c3.metric("Share of the total pay bill", f"{pct:.1f}%")
     st.caption(
         "Read against the Board View page: fixing pay for everyone "

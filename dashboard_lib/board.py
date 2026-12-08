@@ -210,6 +210,80 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     }
 
 
+def what_changed(df: pd.DataFrame) -> dict:
+    """What changed in the latest year — the direction of travel and
+    the biggest department movers, computed from the same
+    :func:`yearly_turnover` frames the trend chart and table use.
+
+    Returns the latest two years, a one-line direction statement
+    (latest year against the year before), and the department with
+    the biggest rise in leavers between those years and the one
+    with the biggest fall — each as a dict with the department name
+    and the two years' leaver counts, or ``None`` when no
+    department moved that way. Lines are only produced when the
+    data supports them: a tenant with no rising department gets
+    ``rise``/``rise_line`` as ``None`` rather than a dressed-up
+    guess. The pre-worded ``*_line`` strings are what the Board
+    View block prints; the Ask the Data chat reuses them verbatim.
+    """
+    trend = yearly_turnover(df)
+    years = [int(y) for y in trend["Year"]]
+    prev_year, last_year = years[-2], years[-1]
+    t_prev = float(trend.loc[trend["Year"] == prev_year,
+                             "Turnover"].iloc[0])
+    t_last = float(trend.loc[trend["Year"] == last_year,
+                             "Turnover"].iloc[0])
+    if t_last - t_prev > 0.05:
+        direction_line = (
+            f"Turnover **rose** in the latest year — {t_last:.1f}% "
+            f"of people left in {last_year}, up from {t_prev:.1f}% "
+            f"in {prev_year}.")
+    elif t_prev - t_last > 0.05:
+        direction_line = (
+            f"Turnover **fell** in the latest year — {t_last:.1f}% "
+            f"of people left in {last_year}, down from {t_prev:.1f}% "
+            f"in {prev_year}.")
+    else:
+        direction_line = (
+            f"Turnover **held steady** in the latest year — about "
+            f"{t_last:.1f}% of people left in {last_year}, much the "
+            f"same as {t_prev:.1f}% in {prev_year}.")
+
+    dept_trend = yearly_turnover(df, _department_labels(df))
+    counts: dict[str, dict[int, int]] = {}
+    for dept_name, year, left in zip(
+            dept_trend["Department"], dept_trend["Year"],
+            dept_trend["Left during the year"]):
+        counts.setdefault(str(dept_name), {})[int(year)] = int(left)
+    rise = fall = None
+    for name, by_year in counts.items():
+        if prev_year not in by_year or last_year not in by_year:
+            continue
+        diff = by_year[last_year] - by_year[prev_year]
+        entry = {"department": name, "from": by_year[prev_year],
+                 "to": by_year[last_year]}
+        if diff > 0 and (rise is None or diff > rise["to"] - rise["from"]):
+            rise = entry
+        if diff < 0 and (fall is None or diff < fall["to"] - fall["from"]):
+            fall = entry
+    rise_line = (
+        f"**Biggest rise in leavers:** {rise['department']} — "
+        f"{rise['to']} people left in {last_year}, up from "
+        f"{rise['from']} in {prev_year}."
+        if rise is not None else None)
+    fall_line = (
+        f"**Biggest fall in leavers:** {fall['department']} — "
+        f"{fall['to']} people left in {last_year}, down from "
+        f"{fall['from']} in {prev_year}."
+        if fall is not None else None)
+    return {
+        "prev_year": prev_year, "last_year": last_year,
+        "direction_line": direction_line,
+        "rise": rise, "fall": fall,
+        "rise_line": rise_line, "fall_line": fall_line,
+    }
+
+
 def skyline_data(df: pd.DataFrame, risk: pd.DataFrame) -> list[dict]:
     """Per-department inputs for the 3D skyline on this page.
 
@@ -399,6 +473,8 @@ def render_board_view(frames: dict) -> None:
     st.subheader("What to do first")
     st.markdown(what_to_do_first(n))
 
+    _render_what_changed(df)
+
     st.divider()
     _render_forecast(n)
 
@@ -418,6 +494,22 @@ def render_board_view(frames: dict) -> None:
         "scale — it is not a sourced statistic, and a real board pack "
         "would use a named benchmark study."
     )
+
+
+def _render_what_changed(df: pd.DataFrame) -> None:
+    """The "What changed" block — latest year against the one before.
+
+    Every line comes from :func:`what_changed`; a line the data
+    can't support (no department rose, say) is simply left out.
+    """
+    changed = what_changed(df)
+    lines = [line for line in (changed["direction_line"],
+                               changed["rise_line"],
+                               changed["fall_line"]) if line]
+    if not lines:
+        return
+    st.subheader("What changed")
+    st.markdown("\n\n".join(lines))
 
 
 def _render_forecast(n: dict) -> None:
