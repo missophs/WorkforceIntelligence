@@ -12,10 +12,28 @@ explicit pixel height, the pinned three.js 0.160.0 ES-module build
 via importmap from jsdelivr, ``pixelRatio`` capped at 2, one
 directional + ambient light, NO shadow maps, a delta-time loop
 from a clamped clock, rendering paused while the frame is
-off-screen (IntersectionObserver), ``prefers-reduced-motion``
-rendering the finished scene static, and a fallback line that is
+measured size-less or off-screen, and a fallback line that is
 in the document from the start and is only hidden once the scene
-has drawn its first frame.
+has drawn a first frame at a real size.
+
+Two traps the first live deployment fell into, and the rules
+that now guard them:
+
+  * ``prefers-reduced-motion`` calms a scene (no rise, no
+    easing, no colour fade) but never freezes it: the years
+    still step, swapping instantly on a slower beat. A stepped
+    data chart parked on its final frame reads as broken, and
+    an environment that reports reduced motion unasked (an OS
+    setting, an emulation profile) must not be able to kill
+    the chart outright — v15's trend did exactly that.
+  * The frame can mount inside a tab that is not showing yet,
+    where its container measures zero. Fitting the camera then
+    leaves it at the origin staring at the floor slab, and one
+    such frame is enough to hide the fallback and strand the
+    scene. So: no fitting, no drawing, no time passing until
+    the container has a real size — re-measured on every tick
+    and on every ResizeObserver signal, never trusted to a
+    one-off observer state.
 
 Data paths — reused, not recomputed:
 
@@ -289,7 +307,7 @@ function init() {{
   var camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
   function fitCamera() {{
     var w = BOX.clientWidth, h = BOX.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h) return false;
     camera.aspect = w / h;
     var halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     var need = (TOTAL_W / 2 + 1.2) / (halfTan * camera.aspect);
@@ -297,8 +315,8 @@ function init() {{
     camera.position.set(dist * 0.16, dist * 0.42, dist * 0.89);
     camera.lookAt(0, 2.1, 0);
     camera.updateProjectionMatrix();
+    return true;
   }}
-  fitCamera();
 
   function setFrameText(fi) {{
     var f = frames[fi];
@@ -357,77 +375,106 @@ function init() {{
                    : 1 - Math.pow(-2 * p + 2, 3) / 2;
   }}
 
-  // Pause rendering while the frame is off-screen.
-  var visible = true;
-  if ('IntersectionObserver' in window) {{
-    new IntersectionObserver(function (entries) {{
-      visible = entries[0].isIntersecting;
-    }}, {{threshold: 0.02}}).observe(BOX);
+  // Size + on-screen gating (see the module docstring): the
+  // container can measure zero at mount inside an unshown tab,
+  // and no frame may draw — nor the fallback hide — until it
+  // has a real size and the camera has been fitted to it. The
+  // size is re-measured on every tick and on ResizeObserver
+  // signals (a window resize alone does not reach every tab
+  // switch), never trusted to one-off observer state.
+  var lastW = 0, lastH = 0;
+  function ensureSize() {{
+    var w = BOX.clientWidth, h = BOX.clientHeight;
+    if (!w || !h) return false;
+    if (w !== lastW || h !== lastH) {{
+      renderer.setSize(w, h);
+      fitCamera();
+      lastW = w; lastH = h;
+    }}
+    return true;
+  }}
+  if ('ResizeObserver' in window) {{
+    new ResizeObserver(function () {{ ensureSize(); }}).observe(BOX);
+  }}
+  window.addEventListener('resize', ensureSize);
+
+  function onScreen() {{
+    var r = BOX.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 &&
+      r.top < (window.innerHeight || 0);
   }}
 
-  window.addEventListener('resize', function () {{
-    var w = BOX.clientWidth, h = BOX.clientHeight;
-    if (!w || !h) return;
-    renderer.setSize(w, h);
-    fitCamera();
-    if (REDUCED) renderer.render(scene, camera);
-  }});
+  function syncMeshes(lerpRate) {{
+    names.forEach(function (name) {{
+      var b = bars[name];
+      b.mesh.position.x = b.x;
+      b.mesh.scale.y = Math.max(b.h, 0.001);
+      if (lerpRate >= 1) {{
+        b.mat.color.copy(name === frames[fi].leader ? ORANGE : BLUE);
+      }} else {{
+        b.mat.color.lerp(name === frames[fi].leader ? ORANGE : BLUE,
+                         lerpRate);
+      }}
+    }});
+  }}
 
+  // Calm mode (prefers-reduced-motion): the bars stand at the
+  // final year and the years then step by instant swaps on a
+  // slower beat (see tick) — calmed, never frozen. Full mode
+  // opens with the rise below instead.
+  var stepAt = 2.4;
   if (REDUCED) {{
     place(last);
     setFrameText(last);
-    names.forEach(function (name) {{
-      bars[name].mesh.position.x = bars[name].x;
-      bars[name].mesh.scale.y = bars[name].h;
+  }} else {{
+    // Opening move: bars start at the final year's slots, flat,
+    // and rise into the final year's values with a small
+    // stagger — the chart first appears complete, as the
+    // timeline charts did.
+    place(last);
+    names.forEach(function (name) {{ bars[name].h = 0.001; }});
+    var delays = {{}};
+    frames[last].order.forEach(function (name, slot) {{
+      delays[name] = slot * 0.045;
     }});
-    renderer.render(scene, camera);
-    FALLBACK.style.display = 'none';
-    return;
+    startAnim(last, 0.95, delays);
+    holdUntil = 0;  // set when the opening move lands
   }}
-
-  // Opening move: bars start at the final year's slots, flat, and
-  // rise into the final year's values with a small stagger — the
-  // chart first appears complete, as the timeline charts did.
-  place(last);
-  names.forEach(function (name) {{ bars[name].h = 0.001; }});
-  var delays = {{}};
-  frames[last].order.forEach(function (name, slot) {{
-    delays[name] = slot * 0.045;
-  }});
-  startAnim(last, 0.95, delays);
-  holdUntil = 0;  // set when the opening move lands
 
   var clock = new THREE.Clock();
   var firstFrame = true;
   function tick() {{
     requestAnimationFrame(tick);
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
-    if (!visible) return;
+    if (!ensureSize() || !onScreen()) return;
     elapsed += dt;
-    if (anim) {{
-      var done = true;
-      names.forEach(function (name) {{
-        var p = (elapsed - anim.t0 - (anim.delay[name] || 0)) / anim.dur;
-        if (p < 1) done = false;
-        p = Math.min(Math.max(p, 0), 1);
-        var e = easeInOut(p);
-        bars[name].x = anim.fromX[name] +
-          (anim.toX[name] - anim.fromX[name]) * e;
-        bars[name].h = anim.fromH[name] +
-          (anim.toH[name] - anim.fromH[name]) * e;
-      }});
-      if (done) {{ anim = null; holdUntil = elapsed + 1.05; }}
-    }} else if (elapsed >= holdUntil) {{
-      startAnim((fi + 1) % frames.length, 0.9, null);
+    if (REDUCED) {{
+      if (elapsed >= stepAt) {{
+        fi = (fi + 1) % frames.length;
+        place(fi);
+        setFrameText(fi);
+        stepAt = elapsed + 2.4;
+      }}
+      syncMeshes(1);
+    }} else {{
+      if (anim) {{
+        var done = true;
+        names.forEach(function (name) {{
+          var p = (elapsed - anim.t0 - (anim.delay[name] || 0)) / anim.dur;
+          if (p < 1) done = false;
+          p = Math.min(Math.max(p, 0), 1);
+          var e = easeInOut(p);
+          bars[name].x = anim.fromX[name] +
+            (anim.toX[name] - anim.fromX[name]) * e;
+          bars[name].h = anim.fromH[name] +
+            (anim.toH[name] - anim.fromH[name]) * e;
+        }});
+        if (done) {{ anim = null; holdUntil = elapsed + 1.05; }}
+      }} else if (elapsed >= holdUntil) {{
+        startAnim((fi + 1) % frames.length, 0.9, null);
+      }}
+      syncMeshes(1 - Math.exp(-dt * 5));
     }}
-    var lerpRate = 1 - Math.exp(-dt * 5);
-    names.forEach(function (name) {{
-      var b = bars[name];
-      b.mesh.position.x = b.x;
-      b.mesh.scale.y = Math.max(b.h, 0.001);
-      b.mat.color.lerp(
-        name === frames[fi].leader ? ORANGE : BLUE, lerpRate);
-    }});
     renderer.render(scene, camera);
     if (firstFrame) {{
       firstFrame = false;
@@ -506,8 +553,9 @@ def trend_document(trend: pd.DataFrame,
     active column turns orange, the rest stay app blue — looping
     with no buttons, while the readout above names the active
     year, its percent and its leaver count. Reduced motion: all
-    columns up, the final year highlighted, no cycling (and every
-    year's figures sit in the legend strip regardless). Draw
+    columns up at once, and the highlight still steps year to
+    year by instant swaps on a slower beat (and every year's
+    figures sit in the legend strip regardless). Draw
     calls: 5 columns + 5 year labels + the ground = 11.
     """
     rows = trend_payload(trend)
@@ -560,6 +608,11 @@ var ORANGE = new THREE.Color('{CHART_HIGHLIGHT}');
 try {{ init(); }} catch (e) {{ /* the fallback line stays visible */ }}
 
 function init() {{
+  // The opening readout goes in FIRST (readoutText is hoisted):
+  // in full mode the chart opens on the first year, and no later
+  // failure may leave the server-rendered final year's line
+  // standing as if the stepper had run and stopped.
+  if (!REDUCED) READOUT.textContent = readoutText(0);
   var renderer = new THREE.WebGLRenderer({{antialias: true, alpha: true}});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(BOX.clientWidth, BOX.clientHeight);
@@ -611,7 +664,7 @@ function init() {{
   var camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
   function fitCamera() {{
     var w = BOX.clientWidth, h = BOX.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h) return false;
     camera.aspect = w / h;
     var halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     var need = (TOTAL_W / 2 + 1.0) / (halfTan * camera.aspect);
@@ -619,8 +672,8 @@ function init() {{
     camera.position.set(dist * 0.20, dist * 0.44, dist * 0.88);
     camera.lookAt(0, 2.0, 0);
     camera.updateProjectionMatrix();
+    return true;
   }}
-  fitCamera();
 
   function readoutText(i) {{
     var r = DATA[i];
@@ -634,62 +687,83 @@ function init() {{
     }});
   }}
 
-  // Pause rendering while the frame is off-screen.
-  var visible = true;
-  if ('IntersectionObserver' in window) {{
-    new IntersectionObserver(function (entries) {{
-      visible = entries[0].isIntersecting;
-    }}, {{threshold: 0.02}}).observe(BOX);
+  // Size + on-screen gating, same rule as the race (see the
+  // module docstring): nothing draws, and the fallback stays,
+  // until the container has a real size and the camera has
+  // been fitted to it; the size is re-measured on every tick
+  // and on ResizeObserver signals.
+  var lastW = 0, lastH = 0;
+  function ensureSize() {{
+    var w = BOX.clientWidth, h = BOX.clientHeight;
+    if (!w || !h) return false;
+    if (w !== lastW || h !== lastH) {{
+      renderer.setSize(w, h);
+      fitCamera();
+      lastW = w; lastH = h;
+    }}
+    return true;
+  }}
+  if ('ResizeObserver' in window) {{
+    new ResizeObserver(function () {{ ensureSize(); }}).observe(BOX);
+  }}
+  window.addEventListener('resize', ensureSize);
+
+  function onScreen() {{
+    var r = BOX.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 &&
+      r.top < (window.innerHeight || 0);
   }}
 
-  window.addEventListener('resize', function () {{
-    var w = BOX.clientWidth, h = BOX.clientHeight;
-    if (!w || !h) return;
-    renderer.setSize(w, h);
-    fitCamera();
-    if (REDUCED) renderer.render(scene, camera);
-  }});
-
   if (REDUCED) {{
-    // All columns up, the final year highlighted, no cycling.
+    // Calm mode: all columns up at once, the final year
+    // highlighted — and the highlight still steps year to year
+    // by instant swaps on a slower beat (see tick). Parking it
+    // on the final year forever made the chart read as stuck.
     cols.forEach(function (c, i) {{
       c.h = c.target;
       c.mat.color.copy(i === n - 1 ? ORANGE : BLUE);
     }});
     applyHeights();
-    renderer.render(scene, camera);
-    FALLBACK.style.display = 'none';
-    return;
   }}
 
-  var active = 0;
-  READOUT.textContent = readoutText(0);
+  var active = REDUCED ? n - 1 : 0;
   var elapsed = 0;
   var INTRO_END = 0.13 * (n - 1) + 0.95;  // last column's rise done
-  var nextSwitch = INTRO_END + 1.2;
+  var nextSwitch = REDUCED ? 2.4 : INTRO_END + 1.2;
 
   var clock = new THREE.Clock();
   var firstFrame = true;
   function tick() {{
     requestAnimationFrame(tick);
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
-    if (!visible) return;
+    if (!ensureSize() || !onScreen()) return;
     elapsed += dt;
-    cols.forEach(function (c, i) {{
-      var p = Math.min(Math.max((elapsed - i * 0.13) / 0.95, 0), 1);
-      var e = 1 - Math.pow(1 - p, 3);  // ease-out rise
-      c.h = Math.max(0.001, c.target * e);
-    }});
-    applyHeights();
-    if (elapsed >= nextSwitch) {{
-      active = (active + 1) % n;
-      READOUT.textContent = readoutText(active);
-      nextSwitch = elapsed + 1.75;
+    if (REDUCED) {{
+      if (elapsed >= nextSwitch) {{
+        active = (active + 1) % n;
+        READOUT.textContent = readoutText(active);
+        nextSwitch = elapsed + 2.4;
+      }}
+      cols.forEach(function (c, i) {{
+        c.mat.color.copy(i === active ? ORANGE : BLUE);
+      }});
+    }} else {{
+      cols.forEach(function (c, i) {{
+        var p = Math.min(Math.max((elapsed - i * 0.13) / 0.95, 0), 1);
+        var e = 1 - Math.pow(1 - p, 3);  // ease-out rise
+        c.h = Math.max(0.001, c.target * e);
+      }});
+      applyHeights();
+      if (elapsed >= nextSwitch) {{
+        active = (active + 1) % n;
+        READOUT.textContent = readoutText(active);
+        nextSwitch = elapsed + 1.75;
+      }}
+      var lerpRate = 1 - Math.exp(-dt * 5);
+      cols.forEach(function (c, i) {{
+        c.mat.color.lerp(i === active ? ORANGE : BLUE, lerpRate);
+      }});
     }}
-    var lerpRate = 1 - Math.exp(-dt * 5);
-    cols.forEach(function (c, i) {{
-      c.mat.color.lerp(i === active ? ORANGE : BLUE, lerpRate);
-    }});
     renderer.render(scene, camera);
     if (firstFrame) {{
       firstFrame = false;
