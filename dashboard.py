@@ -21,25 +21,26 @@ small and easy to navigate:
                              anchors, peer context) for Risk Explorer
         best_fix.py        — Best-Fix Finder: re-scores the selected
                              employee under four single changes
-        board.py           — "Board View" tab
-        overview.py        — "Overview" tab
+        board.py           — "Overview" tab (the board summary)
+        overview.py        — "Why People Leave" tab
         risk_explorer.py   — "Risk Explorer" tab
         survival.py        — "Survival Curves" tab
         fairness.py        — "Fairness Audit" tab
         pay_equity.py      — "Pay & Equity" tab
         hiring.py          — "Hiring Funnel" tab
         roi.py             — "ROI Calculator" tab
-        ask.py             — "Ask the Data" tab: a deterministic
-                             chat (no language model, no API key)
-                             answering questions from the same data
-                             paths the other tabs use
+        ask.py             — the chat widget's fact pack and
+                             reference answerer (deterministic —
+                             no language model, no API key)
+        chat_widget.py     — the one floating chat widget,
+                             rendered on every page
 
 This entry point wires things together: it resolves *who is viewing*
 (demo mode, or the OAuth sign-in once ``[auth]`` secrets are
 configured — see ``dashboard_lib.tenancy``), *which company* they may
-see, and *which tabs their role allows*, then renders exactly those
-tabs for that tenant's sealed artifact folder. No business logic
-lives here.
+see, and *which pages their role allows*, then renders those pages
+one at a time (paged navigation) for that tenant's sealed artifact
+folder. No business logic lives here.
 """
 from __future__ import annotations
 
@@ -49,7 +50,6 @@ from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
 from dashboard_lib.chat_widget import render_chat_widget
 from dashboard_lib.board import render_board_view
 from dashboard_lib.fairness import render_fairness_audit
-from dashboard_lib.flow import render_tab_footer
 from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
 from dashboard_lib.pay_equity import render_pay_equity
@@ -199,7 +199,7 @@ def _sidebar_granted_controls(access) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Intro + "Start here" guide (inside the Board View tab)
+# Intro + "Start here" guide (on the Overview page)
 # ---------------------------------------------------------------------------
 
 _TAB_BLURBS = {
@@ -208,7 +208,10 @@ _TAB_BLURBS = {
         "leaving costs, what is coming next, and whether the company "
         "is losing its best people"
     ),
-    "overview": "the big picture",
+    "overview": (
+        "why people leave: which departments and groups lose the "
+        "most people, and what drives leaving overall"
+    ),
     "risk": "one employee at a time and the reasons behind their risk",
     "survival": "when people leave",
     "fairness": "the check that the model is fair",
@@ -223,9 +226,17 @@ _TAB_BLURBS = {
 _COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
                 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
+# The chat line used by both the intro and the "Start here" guide.
+_ASK_LINE = (
+    "**Any questions?** — the button at the bottom right of every "
+    "page: ask questions about this company's numbers in "
+    "plain words, and it answers from the same figures on "
+    "these pages."
+)
+
 
 def _render_intro(meta: dict, visible: list[str]) -> None:
-    """Intro box — rendered inside the Board View tab.
+    """Intro box — rendered on the Overview page.
 
     A plain description of what the dashboard does, then one bullet
     per tab this visitor's role can see, saying what each tab is
@@ -236,12 +247,7 @@ def _render_intro(meta: dict, visible: list[str]) -> None:
         f"- **{TAB_LABELS[key]}** — {_TAB_BLURBS[key]}"
         for key in visible
     )
-    bullets += (
-        "\n- **Ask** — the button at the bottom right of every "
-        "page: ask questions about this company's numbers in "
-        "plain words, and it answers from the same figures on "
-        "these pages."
-    )
+    bullets += f"\n- {_ASK_LINE}"
     st.info(
         "This live dashboard shows, in practical terms, what modern "
         "people analytics can do: predict who is likely to leave, "
@@ -249,7 +255,7 @@ def _render_intro(meta: dict, visible: list[str]) -> None:
         "reasons (the explainer is called SHAP), show *when* someone "
         "is likely to leave, and check the model treats every group "
         "fairly — before any action is taken.\n\n"
-        f"Explore the {_COUNT_WORDS[len(visible)]} tabs at the top "
+        f"Explore the {_COUNT_WORDS[len(visible)]} pages at the top "
         f"of this page:\n\n{bullets}"
     )
 
@@ -262,7 +268,7 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
         dept_examples = f", from {depts[0]} to {depts[-1]}"
     return {
         "board": (
-            "**Board View** — the one-page summary for the top of the "
+            "**Overview** — the one-page summary for the top of the "
             "company: what people leaving costs, what is coming in the "
             "next 12 months, whether the company is losing its best "
             "people, the trend over the last five years, and three "
@@ -270,7 +276,7 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "it."
         ),
         "overview": (
-            "**Overview** — read the headline findings box first, then the "
+            "**Why People Leave** — read the headline findings box first, then the "
             "four numbers at the top. Scroll down to see which departments "
             "and jobs lose the most people, how many leavers went early, "
             "and what drives people to leave overall."
@@ -323,22 +329,182 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
 
 
 def _render_start_here(meta: dict, visible: list[str]) -> None:
-    """'Start here' guide box — rendered inside the Board View tab.
+    """'Start here' guide box — rendered on the Overview page.
 
-    Sits at the BOTTOM of the Board tab (Melissa's 5,000-foot
-    rule: the Board's first screen is the company summary, not
-    instructions). Only the tabs this visitor's role can see
-    are listed, renumbered in display order.
+    Sits at the BOTTOM of the Overview page (Melissa's 5,000-foot
+    rule: the page's first screen is the company summary, not
+    instructions). Only the pages this visitor's role can see
+    are listed, as bullets (Melissa, Dec 8, 2026: bullets, not
+    a numbered list), plus the Ask line.
     """
     steps = _start_here_steps(meta)
-    body = "\n\n".join(
-        f"{i}. {steps[key]}" for i, key in enumerate(visible, start=1)
-    )
+    lines = [f"• {steps[key]}" for key in visible]
+    lines.append(f"• {_ASK_LINE}")
+    body = "\n\n".join(lines)
     st.info(
         "**Start here — how to use this dashboard**\n\n"
-        "Use the tabs at the top of this page, in order. You are "
-        f"on **Board View** now:\n\n{body}"
+        "Use the page buttons at the top of this page, in order. "
+        f"You are on **Overview** now:\n\n{body}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Paged navigation — a pills selector styled as the tab bar, one
+# page rendered at a time, and native Back / Continue buttons at
+# the foot of each page.
+#
+# This replaces st.tabs plus the old flow component. The
+# component's parent-document tab click worked in a local replica
+# but not on Streamlit Cloud, whose sandboxed component iframes
+# cannot reach the parent document — the button degraded to its
+# hint text and the flow went nowhere. Plain Streamlit state has
+# no such boundary: the selector, the buttons and the rendered
+# page all read and write the same session state (the pattern
+# the sister app uses). flow.py is retired and deleted.
+# ---------------------------------------------------------------------------
+
+_PAGE_KEY = "page"
+_PILLS_KEY = "page_pills"
+
+# The page selector, styled as the tab bar it replaces: a quiet
+# row of page names with a rule under it, the current page filled
+# in the app's blue. Selectors verified against Streamlit 1.68's
+# pills markup in the local Chromium rig. The same block carries
+# the app-wide accessibility rules (Web Accessibility skill):
+# captions dark enough to read (4.5:1 on white) and a visible
+# focus ring on the page selector and the native buttons.
+_NAV_CSS = """
+<style>
+div[data-testid="stPills"] {
+  border-bottom: 2px solid #C9D4E4;
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+}
+div[data-testid="stCaptionContainer"] p {
+  color: #4A4D57;
+}
+div[data-testid="stPills"] button:focus-visible,
+div[data-testid="stButton"] button:focus-visible {
+  outline: 3px solid #E8833A;
+  outline-offset: 2px;
+}
+</style>
+"""
+
+# Scroll to the top of the new page whenever the page changes.
+# A Streamlit rerun otherwise keeps the old scroll position, so
+# Continue could land the reader halfway down the next page.
+# Emitted through st.html — the script runs in the app's main
+# document (the same mechanism the count-up numbers use), NOT a
+# sandboxed components.html iframe, which could not reach the
+# page's scroll position at all. The emission is recorded in
+# session state (``_SCROLL_COUNT_KEY``) so the tests can prove
+# the script goes out exactly on page-change renders and on no
+# others — AppTest cannot observe scroll itself.
+_SCROLL_PAGE_KEY = "_scroll_top_page"
+_SCROLL_COUNT_KEY = "_scroll_top_count"
+_SCROLL_TOP_HTML = """
+<script>
+(function () {
+  try {
+    window.scrollTo(0, 0);
+    var main = document.querySelector("section.main");
+    if (main) { main.scrollTop = 0; }
+    if (document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+    }
+  } catch (e) { /* the page simply keeps its scroll position */ }
+})();
+</script>
+"""
+
+
+def _scroll_to_top_on_page_change(page: str) -> None:
+    """Emit the scroll-to-top script if ``page`` just changed.
+
+    Called once per render, before the page's content: the first
+    render of a page (including the app's first load) scrolls to
+    the top; a rerun on the same page (a slider move, a filter
+    change) emits nothing, so the reader is never yanked back
+    up mid-task.
+    """
+    if st.session_state.get(_SCROLL_PAGE_KEY) == page:
+        return
+    st.session_state[_SCROLL_PAGE_KEY] = page
+    st.session_state[_SCROLL_COUNT_KEY] = (
+        int(st.session_state.get(_SCROLL_COUNT_KEY, 0)) + 1
+    )
+    st.html(_SCROLL_TOP_HTML, unsafe_allow_javascript=True)
+
+
+def _go_to_page(key: str) -> None:
+    """Button callback: make ``key`` the current page.
+
+    Sets both the page state and the selector's widget state, so
+    after the rerun the selector shows the page the button chose.
+    """
+    st.session_state[_PAGE_KEY] = key
+    st.session_state[_PILLS_KEY] = key
+
+
+def _render_page_nav(visible: list[str]) -> str:
+    """Render the page selector; return the current page key.
+
+    The selector's value and the Back / Continue callbacks share
+    one session-state pair, so the selector, the buttons and the
+    rendered page can never disagree. A stored page the current
+    role cannot see (the role changed) falls back to the first
+    visible page.
+    """
+    current = st.session_state.get(_PAGE_KEY)
+    if current not in visible:
+        current = visible[0]
+        st.session_state[_PAGE_KEY] = current
+    if st.session_state.get(_PILLS_KEY) not in visible:
+        st.session_state[_PILLS_KEY] = current
+    chosen = st.pills(
+        "Pages",
+        options=visible,
+        format_func=lambda key: TAB_LABELS[key],
+        key=_PILLS_KEY,
+        label_visibility="collapsed",
+    )
+    if chosen is not None and chosen != current:
+        current = chosen
+        st.session_state[_PAGE_KEY] = current
+    return current
+
+
+def _render_page_footer(visible: list[str], current: str) -> None:
+    """Native Back / Continue buttons at the foot of a page.
+
+    The first page gets Continue only, the last Back only, the
+    rest both. Clicking one sets the page state (see
+    :func:`_go_to_page`) and Streamlit reruns on the new page.
+    """
+    index = visible.index(current)
+    previous_key = visible[index - 1] if index > 0 else None
+    next_key = (visible[index + 1]
+                if index + 1 < len(visible) else None)
+    if previous_key is None and next_key is None:
+        return
+    # Nothing else lives at the foot of a page (Melissa, Dec 8,
+    # 2026): just the two native buttons, side by side.
+    columns = st.columns(2)
+    if previous_key is not None:
+        with columns[0]:
+            st.button(
+                f"← Back to {TAB_LABELS[previous_key]}",
+                key=f"nav_back_{current}",
+                on_click=_go_to_page, args=(previous_key,),
+            )
+    if next_key is not None:
+        with columns[1 if previous_key is not None else 0]:
+            st.button(
+                f"Continue to {TAB_LABELS[next_key]} →",
+                key=f"nav_next_{current}",
+                on_click=_go_to_page, args=(next_key,),
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -346,12 +512,15 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    """Resolve viewer + company + role, then render the allowed tabs.
+    """Resolve viewer + company + role, then render one page.
 
-    The tab bar comes straight after the title and caption, at the very
-    top of the page, so visitors can see where to click without
-    scrolling. The intro and "Start here" boxes live inside the
-    Board View tab (the tab shown first), before the board content.
+    The page selector comes straight after the title and caption,
+    at the very top of the page, so visitors can see where to
+    click without scrolling. Exactly one page renders at a time;
+    the intro and "Start here" boxes live on the Overview page
+    (the page shown first). The sidebar is global, and the
+    floating chat widget renders outside the navigation, so both
+    are present on every page.
     """
     auth_on = _auth_configured()
     logged_in, email = _sign_in_state() if auth_on else (False, None)
@@ -393,7 +562,7 @@ def main() -> None:
         f"{int(meta['n_departments'])} departments."
     )
 
-    # The sidebar is global across tabs, so it's rendered once here.
+    # The sidebar is global across pages, so it's rendered once here.
     render_sidebar(meta, access_note)
 
     # Cached per-tenant loaders — heavy work runs at most once per
@@ -402,45 +571,32 @@ def main() -> None:
     models = load_models(tenant_id)
 
     visible = tabs_for_role(role)
-    tabs = st.tabs([TAB_LABELS[key] for key in visible])
-    tab_by_key = dict(zip(visible, tabs))
+    st.markdown(_NAV_CSS, unsafe_allow_html=True)
+    page = _render_page_nav(visible)
+    _scroll_to_top_on_page_change(page)
 
-    if "board" in tab_by_key:
-        with tab_by_key["board"]:
-            _render_intro(meta, visible)
-            render_board_view(frames)
-            _render_start_here(meta, visible)
-            render_tab_footer(frames, models, role, visible, "board")
-    if "overview" in tab_by_key:
-        with tab_by_key["overview"]:
-            render_overview(frames, models)
-            render_tab_footer(frames, models, role, visible, "overview")
-    if "risk" in tab_by_key:
-        with tab_by_key["risk"]:
-            render_risk_explorer(frames, models)
-            render_tab_footer(frames, models, role, visible, "risk")
-    if "survival" in tab_by_key:
-        with tab_by_key["survival"]:
-            render_survival_curves(frames)
-            render_tab_footer(frames, models, role, visible, "survival")
-    if "fairness" in tab_by_key:
-        with tab_by_key["fairness"]:
-            render_fairness_audit(frames)
-            render_tab_footer(frames, models, role, visible, "fairness")
-    if "pay_equity" in tab_by_key:
-        with tab_by_key["pay_equity"]:
-            render_pay_equity(frames)
-            render_tab_footer(frames, models, role, visible, "pay_equity")
-    if "hiring" in tab_by_key:
-        with tab_by_key["hiring"]:
-            render_hiring_funnel(frames)
-            render_tab_footer(frames, models, role, visible, "hiring")
-    if "roi" in tab_by_key:
-        with tab_by_key["roi"]:
-            render_roi_calculator(frames)
-            render_tab_footer(frames, models, role, visible, "roi")
-    # The one floating chat widget — outside the tabs, so it is
-    # on every page (dashboard_lib.chat_widget).
+    if page == "board":
+        _render_intro(meta, visible)
+        render_board_view(frames)
+        _render_start_here(meta, visible)
+    elif page == "overview":
+        render_overview(frames, models)
+    elif page == "risk":
+        render_risk_explorer(frames, models)
+    elif page == "survival":
+        render_survival_curves(frames)
+    elif page == "fairness":
+        render_fairness_audit(frames)
+    elif page == "pay_equity":
+        render_pay_equity(frames)
+    elif page == "hiring":
+        render_hiring_funnel(frames)
+    elif page == "roi":
+        render_roi_calculator(frames)
+    _render_page_footer(visible, page)
+
+    # The one floating chat widget — outside the page navigation,
+    # so it is on every page (dashboard_lib.chat_widget).
     render_chat_widget(frames, models, role)
 
 
