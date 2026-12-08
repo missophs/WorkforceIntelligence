@@ -10,7 +10,7 @@ content, state coverage; Web Accessibility skill — real
 buttons, aria labels, visible focus, 4.5:1 contrast, answers
 as text):
 
-* A pill button labelled "Any questions?" sits fixed at the
+* A pill button labelled "Ask Chat" sits fixed at the
   bottom right of the screen, offset above Streamlit's Manage
   app button. Clicking it (or pressing it again, the panel's
   X, or Escape) opens / closes a 440x600px panel (capped at
@@ -104,8 +104,22 @@ html,body{margin:0;padding:0;background:transparent;height:100%;
   max-width:440px;max-height:600px;background:var(--paper);
   border:1px solid var(--line);border-radius:14px;
   box-shadow:0 10px 34px rgba(16,36,62,.30);display:none;
-  flex-direction:column;overflow:hidden;}
-#panel.open{display:flex;}
+  flex-direction:column;overflow:hidden;
+  opacity:0;transform:translateY(8px) scale(.97);
+  transform-origin:bottom right;
+  transition:opacity .22s cubic-bezier(0.23, 1, 0.32, 1),
+             transform .22s cubic-bezier(0.23, 1, 0.32, 1),
+             visibility 0s linear .22s;visibility:hidden;}
+#panel.open{display:flex;opacity:1;transform:none;visibility:visible;
+  transition:opacity .22s cubic-bezier(0.23, 1, 0.32, 1),
+             transform .22s cubic-bezier(0.23, 1, 0.32, 1),
+             visibility 0s;}
+#panel.closing{display:flex;}
+@media (prefers-reduced-motion: reduce){
+  #panel{transform:none;transition:opacity .2s ease,
+    visibility 0s linear .2s;}
+  #panel.open{transform:none;transition:opacity .2s ease,visibility 0s;}
+}
 #panel header{flex:0 0 auto;background:var(--blue);color:#FFFFFF;
   padding:10px 14px;
   display:flex;align-items:center;justify-content:space-between;}
@@ -191,7 +205,17 @@ function placeFrame(){
 }
 function setOpen(open){
   isOpen = open;
-  $("panel").classList.toggle("open", open);
+  var panel = $("panel");
+  if(open){
+    panel.classList.remove("closing");
+    panel.classList.add("open");
+  } else if(panel.classList.contains("open")){
+    // Exit the way it entered (Animate skill): fade/settle
+    // back over the same 220 ms, then display:none.
+    panel.classList.remove("open");
+    panel.classList.add("closing");
+    setTimeout(() => panel.classList.remove("closing"), 230);
+  }
   $("ask-btn").style.display = open ? "none" : "flex";
   $("ask-btn").setAttribute("aria-expanded", open ? "true" : "false");
   placeFrame();
@@ -584,9 +608,9 @@ def build_chat_document(pack: dict) -> str:
         "initial-scale=1\">\n"
         f"<style>{_WIDGET_CSS}</style>\n</head>\n<body>\n"
         "<button id=\"ask-btn\" type=\"button\" "
-        "aria-label=\"Open chat: any questions?\" "
+        "aria-label=\"Open chat\" "
         "aria-expanded=\"false\" aria-controls=\"panel\">"
-        "Any questions?</button>\n"
+        "Ask Chat</button>\n"
         "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask the Data "
         "chat\">\n"
         "<header><div><div class=\"title\">Ask the Data</div>"

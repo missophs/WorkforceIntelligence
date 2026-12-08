@@ -46,7 +46,7 @@ EXIT_YEARS = [2021, 2022, 2023, 2024, 2025]
 # new year every ~1.4s, each step eased over 0.9s so every bar
 # visibly grows.
 DEPT_PLAY_INTERVAL_MS = 1400
-DEPT_ANIM_MS = 900
+DEPT_ANIM_MS = 700
 
 
 def overview_takeaway(df: pd.DataFrame) -> str:
@@ -304,7 +304,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
     ]
     return {
         "animation": True,
-        "animationDuration": 1100,
+        "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
             "text": f"Share who left, by {title.lower()}",
@@ -903,7 +903,7 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
     ]
     return {
         "animation": True,
-        "animationDuration": 1100,
+        "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
             "text": "Top 15 reasons people leave, across the whole workforce",
