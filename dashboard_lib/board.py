@@ -27,8 +27,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import streamlit as st
-from streamlit_echarts import st_echarts
 
+from .bars3d import trend_html
 from .config import CHART_ACCENT, CHART_GRID
 from .skyline import prepare_buildings, skyline_html
 from .ui import count_up_metric, echarts_timeline, js_fn
@@ -522,6 +522,10 @@ def _trend_echarts_options(trend: pd.DataFrame) -> dict:
     option carries its year as a big title, so "which year am I
     looking at?" is answered on the chart itself. Kept separate from
     rendering so the options can be unit-checked directly.
+
+    Since v15 the page renders 3D columns (bars3d.trend_html)
+    instead; this builder remains as the reference series — the
+    figures tests assert the 3D payload equals these options.
     """
     years = [int(y) for y in trend["Year"]]
     values = [float(v) for v in trend["Turnover"]]
@@ -625,11 +629,12 @@ def _render_trend(n: dict) -> None:
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    st_echarts(
-        _trend_echarts_options(trend),
-        height="420px",
-        key="board-trend",
-    )
+    # v15: the trend is 3D columns now (Melissa's scope: 3D only
+    # for the big bar charts) — bars3d.trend_html renders this same
+    # trend frame through a self-contained HTML frame. The ECharts
+    # options builder above stays as the reference series the
+    # figures tests assert the 3D payload against.
+    trend_html(trend)
 
 
 def _render_watchouts(n: dict) -> None:

@@ -22,9 +22,10 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+from .bars3d import race_html
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
 from .ui import (
-    count_up_metric, echarts_html, echarts_timeline, tier_threshold_rows,
+    count_up_metric, echarts_timeline, tier_threshold_rows,
 )
 
 # Exit years present in the generated data (leavers carry an ExitYear;
@@ -349,6 +350,11 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
     template strings, so the whole structure is plain JSON (the
     tests round-trip it). Kept separate from rendering so the
     options can be unit-checked directly.
+
+    Since v15 the page renders the 3D race (bars3d.race_html)
+    instead; this builder remains as the reference series — the
+    figures tests assert the 3D payload equals these options, year
+    by year, department by department.
     """
     years = [int(y) for y in cum.columns]
     max_value = float(cum.iloc[:, -1].max())
@@ -469,19 +475,18 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
-        # v11: rendered through a self-sizing HTML frame, not
-        # st_echarts — this tab's content mounts while hidden, and
-        # streamlit-echarts sized its iframe from that hidden
-        # container and never recovered (the chart sat blank live).
-        # See dashboard_lib.ui.echarts_html. Height preserved from
-        # the st_echarts call it replaces (560px).
-        echarts_html(_department_echarts_options(cum), 560)
+        # v15: the race is a 3D scene now (Melissa's scope: 3D only
+        # for the big bar charts) — bars3d.race_html renders the
+        # same cumulative frame through a self-sizing HTML frame,
+        # the v11-proven path for this hidden tab. The ECharts
+        # options builder above stays as the reference series the
+        # figures tests assert the 3D payload against.
+        race_html(cum)
         st.caption(
-            "The orange dot along the bottom marks the year you are "
-            "looking at. Each bar is the total number of people who "
-            "had left that department by the end of that year, and "
-            "the bars swap places as the totals grow: the orange bar "
-            "is that year's biggest."
+            "Each bar is the total number of people who had left "
+            "that department by the end of the year shown above "
+            "the chart, and the bars swap places as the totals "
+            "grow: the orange bar is that year's biggest."
         )
 
     # Reconstruct the department label from the one-hot columns, as in the
