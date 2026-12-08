@@ -290,14 +290,16 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "the sort order. Then pick a person from the **Select an "
             "employee** list in the main area to see why they are at risk "
             "and what to do about it — and, at the bottom, their Exit "
-            "Story and the Best-Fix Finder, which tests four single "
-            "changes (pay, benefits, overtime, promotion) and shows which "
-            "one the model says would help most."
+            "Story and the Best-Fix Finder, which tests five single "
+            "changes (pay, benefits, overtime, promotion, a stronger "
+            "manager) and shows which one the model says would help "
+            "most."
         ),
         "survival": (
-            "**Survival Curves** — use the **Split people by** list to "
-            "compare groups (for example, people who work overtime vs. "
-            "people who don't) and see *when* each group tends to leave."
+            "**Survival Curves** — use the **Compare two groups of "
+            "people** list to compare groups (for example, people who "
+            "work overtime vs. people who don't) and see *when* each "
+            "group tends to leave."
         ),
         "fairness": (
             "**Fairness Audit** — nothing to click here. Just read the "
@@ -305,10 +307,10 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "unfairly."
         ),
         "pay_equity": (
-            "**Pay & Equity** — also just reading: where pay sits "
-            "against the pay bands (the compa-ratio), by department and "
-            "for women and men — and, at the bottom, what it would cost "
-            "to lift everyone to the middle of their band."
+            "**Pay & Equity** — also just reading: the headline cost "
+            "of lifting everyone paid below the middle of their band "
+            "up to that middle, why pay is one of the reasons people "
+            "leave, and a link at the bottom to the full pay audit."
         ),
         "hiring": (
             "**Hiring Funnel** — how hiring works: follow candidates "
