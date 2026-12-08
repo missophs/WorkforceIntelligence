@@ -29,6 +29,10 @@ small and easy to navigate:
         pay_equity.py      — "Pay & Equity" tab
         hiring.py          — "Hiring Funnel" tab
         roi.py             — "ROI Calculator" tab
+        ask.py             — "Ask the Data" tab: a deterministic
+                             chat (no language model, no API key)
+                             answering questions from the same data
+                             paths the other tabs use
 
 This entry point wires things together: it resolves *who is viewing*
 (demo mode, or the OAuth sign-in once ``[auth]`` secrets are
@@ -42,6 +46,7 @@ from __future__ import annotations
 import streamlit as st
 
 from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
+from dashboard_lib.ask import render_ask_the_data
 from dashboard_lib.board import render_board_view
 from dashboard_lib.fairness import render_fairness_audit
 from dashboard_lib.hiring import render_hiring_funnel
@@ -212,10 +217,15 @@ _TAB_BLURBS = {
         "long it takes"
     ),
     "roi": "for what it costs to act — and what it saves",
+    "ask": (
+        "for asking questions about this company's numbers in "
+        "plain words — the app answers from the same figures on "
+        "these pages"
+    ),
 }
 
 _COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
-                6: "six", 7: "seven", 8: "eight"}
+                6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
 def _render_intro(meta: dict, visible: list[str]) -> None:
@@ -322,6 +332,11 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "move the sliders: how well the help works, what it costs per "
             "person, and what it costs to replace someone who leaves. The "
             "money result updates as you move them."
+        ),
+        "ask": (
+            "**Ask the Data** — type a question about this company's "
+            "numbers, or tap one of the suggested questions, and the "
+            "app answers from the same figures on these pages."
         ),
     }
 
@@ -435,6 +450,9 @@ def main() -> None:
     if "roi" in tab_by_key:
         with tab_by_key["roi"]:
             render_roi_calculator(frames)
+    if "ask" in tab_by_key:
+        with tab_by_key["ask"]:
+            render_ask_the_data(frames, models, role)
 
 
 if __name__ == "__main__":
