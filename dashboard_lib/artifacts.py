@@ -115,7 +115,7 @@ def load_models(tenant_id: str = DEFAULT_TENANT_ID) -> dict:
         # X-frame before ``predict``/``predict_proba`` or before feeding rows
         # into the SHAP LinearExplainer.
         "scaler": joblib.load(art / "scaler_classifier.joblib"),
-        # Fairness-constrained Cox model (no gender/age inputs).
+        # Fairness-constrained Cox model (no gender/age/race inputs).
         "cph_fair": joblib.load(art / "cph_fair.joblib"),
         # Full Cox model (includes gender + age) — kept for comparison.
         "cph_full": joblib.load(art / "cph_full.joblib"),
