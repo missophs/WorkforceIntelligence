@@ -1,6 +1,6 @@
 """Hiring Funnel tab.
 
-Shows Meridian Group's (fictional) hiring for one year:
+Shows Meridian Group's hiring:
 
   1. The funnel itself — how many candidates reach each stage, and the
      conversion rate between stages.
@@ -14,11 +14,11 @@ and are labelled as made-up example data, like the rest of Meridian.
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
 from .config import PALETTE
+from .ui import echarts_html, js_fn
 
 STAGES = ["Applied", "Screened", "Interviewed", "Offer", "Hired"]
 
@@ -60,7 +60,6 @@ def hiring_takeaway(hiring: pd.DataFrame) -> str:
             f"applicants were hired"
         )
     return (
-        f"**Written by the app from the numbers on this page.** "
         f"Of {total:,} applicants, {hires:,} were hired — a yield "
         f"of {yield_pct:.1f}%. Where candidates come from matters: "
         f"**{best}** sent the people most likely to be hired "
@@ -82,6 +81,10 @@ def render_hiring_funnel(frames: dict) -> None:
         "interviewed, offered, hired — and shows where they drop out "
         "and which sources send the people who actually get hired."
     )
+    st.markdown(
+        f"{len(postings)} job postings in the data "
+        "(the data does not record posting dates)"
+    )
     st.info(
         "These hiring numbers were created for this app. In a real "
         "company they would come from the hiring system."
@@ -102,7 +105,7 @@ def render_hiring_funnel(frames: dict) -> None:
         "inspired by the open-source hr-people-analytics-pipeline by "
         "gastonjrodriguez (GitHub); the implementation is original to "
         f"this codebase and runs on {frames['tenant']['name']}'s "
-        "fictional data."
+        "data."
     )
 
 
@@ -118,6 +121,65 @@ def _stage_counts(hiring: pd.DataFrame) -> pd.Series:
     return pd.Series(
         {stage: int((reached >= i).sum()) for i, stage in enumerate(STAGES)}
     )
+
+
+def _funnel_echarts_options(counts: pd.Series) -> dict:
+    """The hiring funnel as an interactive ECharts bar chart.
+
+    One horizontal bar per stage, in funnel order (Applied at
+    the top), the count printed at the end of every bar (D3
+    skill: direct labels), and a hover tooltip carrying the
+    count and its share of all applicants. Replaces a static
+    figure the reader could neither hover nor question; the
+    numbers are the same stage counts the table above shows.
+    """
+    total = int(counts.iloc[0])
+    return {
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { return p.name + ': ' + "
+                "Number(p.value).toLocaleString('en-US') + "
+                "' candidates (' + (Number(p.value) / "
+                f"{total}" + " * 100).toFixed(1) + '% of "
+                "applicants)'; }"),
+        },
+        "grid": {
+            "left": "3%", "right": "8%", "top": 24, "bottom": 40,
+            "containLabel": True,
+        },
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "name": "Candidates who reached this stage",
+            "nameLocation": "middle",
+            "nameGap": 28,
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 13},
+        },
+        "yAxis": {
+            "type": "category",
+            "inverse": True,
+            "data": [str(s) for s in counts.index],
+            "axisLabel": {"fontSize": 12, "color": "#31333F"},
+            "axisTick": {"show": False},
+        },
+        "series": [{
+            "type": "bar",
+            "data": [int(v) for v in counts.values],
+            "barWidth": "58%",
+            "itemStyle": {"color": PALETTE[0]},
+            "label": {
+                "show": True,
+                "position": "right",
+                "fontSize": 12,
+                "color": "#333333",
+                "formatter": js_fn(
+                    "function (p) { return Number(p.value)"
+                    ".toLocaleString('en-US'); }"),
+            },
+        }],
+    }
 
 
 def _render_funnel_totals(hiring: pd.DataFrame) -> None:
@@ -142,17 +204,7 @@ def _render_funnel_totals(hiring: pd.DataFrame) -> None:
     table["Candidates"] = table["Candidates"].astype(int).map("{:,}".format)
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    fig, ax = plt.subplots(figsize=(8, 3.5))
-    plot = counts.iloc[::-1]  # smallest stage at the top of the bar chart
-    ax.barh(plot.index, plot.values, color=PALETTE[0], alpha=0.85)
-    for i, n in enumerate(plot.values):
-        ax.text(n + total * 0.01, i, f"{n:,}", va="center", fontsize=9, color="#555")
-    ax.set(xlabel="Candidates who reached this stage", title="The hiring funnel")
-    ax.set_xlim(0, total * 1.12)
-    ax.grid(axis="x", alpha=0.3)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    echarts_html(_funnel_echarts_options(counts), 320)
 
     hires = int(counts["Hired"])
     st.caption(
@@ -243,3 +295,7 @@ def _render_by_department(hiring: pd.DataFrame, postings: pd.DataFrame) -> None:
         }
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
+    st.caption(
+        "Days open = the average number of days a posting stayed "
+        "open before it was filled or closed."
+    )

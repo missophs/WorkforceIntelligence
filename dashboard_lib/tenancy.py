@@ -72,8 +72,8 @@ TAB_KEYS: list[str] = [
 ]
 
 TAB_LABELS: dict[str, str] = {
-    "board": "Board View",
-    "overview": "Overview",
+    "board": "Overview",
+    "overview": "Why People Leave",
     "risk": "Risk Explorer",
     "survival": "Survival Curves",
     "fairness": "Fairness Audit",
@@ -100,8 +100,8 @@ ROLE_TABS: dict[str, list[str]] = {
 ROLES: list[str] = ["ceo", "finance", "hr"]
 
 ROLE_LABELS: dict[str, str] = {
-    "ceo": "CEO (board + money pages)",
-    "finance": "Finance (board + money pages)",
+    "ceo": "CEO (summary + money pages)",
+    "finance": "Finance (summary + money pages)",
     "hr": "HR (all pages)",
 }
 

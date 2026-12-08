@@ -10,10 +10,22 @@ content, state coverage; Web Accessibility skill — real
 buttons, aria labels, visible focus, 4.5:1 contrast, answers
 as text):
 
-* A round "Ask" button sits fixed at the bottom right of the
-  screen, offset above Streamlit's Manage app button. Clicking
-  it (or pressing it again, the panel's X, or Escape) opens /
-  closes a ~380x520px panel.
+* A pill button labelled "Any questions?" sits fixed at the
+  bottom right of the screen, offset above Streamlit's Manage
+  app button. Clicking it (or pressing it again, the panel's
+  X, or Escape) opens / closes a 440x600px panel (capped at
+  85% of the viewport height). The panel is a fixed-height
+  flex column: the header (with the company line — "Answers
+  for: Meridian Group") and the composer never move, and the
+  message list scrolls INSIDE the panel, so the X stays
+  reachable however long the answers get.
+* Placement does not depend on the widget's own script: the
+  app injects CSS that fixes the widget's keyed container
+  (``st-key-ask_widget``) to the viewport's bottom right with
+  a high z-index, so the button is on screen from first paint,
+  without scrolling. The widget script only resizes its own
+  frame element (collapsed 208x72, open 440x600) where the
+  frame allows it.
 * The widget is a self-contained ``components.html`` document.
   Answers are computed IN the widget from a per-tenant,
   per-role fact pack (:func:`dashboard_lib.ask.build_fact_pack`),
@@ -36,6 +48,7 @@ as text):
 
 from __future__ import annotations
 
+import html as _html
 import json
 
 import streamlit as st
@@ -43,28 +56,58 @@ import streamlit.components.v1 as components
 
 from dashboard_lib.ask import build_fact_pack
 
+# Injected into the app document by render_chat_widget: anchor
+# the widget's keyed container to the viewport's bottom right.
+# This is what puts the Ask button on screen from first paint —
+# the previous build positioned the frame from inside the
+# widget's own script, which only took effect once the frame
+# had been scrolled into view, so the button seemed to live at
+# the bottom of the page.
+_PLACEMENT_CSS = """
+<style>
+.st-key-ask_widget {
+  position: fixed !important;
+  right: 16px !important;
+  bottom: 16px !important;
+  z-index: 999999 !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.st-key-ask_widget iframe {
+  display: block !important;
+  border: none !important;
+  background: transparent !important;
+}
+</style>
+"""
+
 _WIDGET_CSS = """
 :root{
   --blue:#1F6FD6; --orange:#E8833A; --ink:#10243E; --muted:#44546A;
   --line:#C9D4E4; --paper:#FFFFFF; --soft:#EFF4FB;
 }
 *{box-sizing:border-box;}
-html,body{margin:0;padding:0;background:transparent;
+html,body{margin:0;padding:0;background:transparent;height:100%;
+  overflow:hidden;
   font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-#ask-btn{position:absolute;right:0;bottom:0;width:72px;height:72px;
-  border-radius:50%;border:3px solid #FFFFFF;background:var(--blue);
-  color:#FFFFFF;font-size:19px;font-weight:700;cursor:pointer;
+#ask-btn{position:absolute;right:0;bottom:0;height:56px;
+  padding:0 24px;border-radius:999px;border:3px solid #FFFFFF;
+  background:var(--blue);
+  color:#FFFFFF;font-size:17px;font-weight:700;cursor:pointer;
   box-shadow:0 4px 16px rgba(16,36,62,.35);display:flex;
-  align-items:center;justify-content:center;gap:2px;}
+  align-items:center;justify-content:center;gap:2px;white-space:nowrap;}
 #ask-btn:hover{background:#185AAE;}
 #ask-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
-#panel{position:absolute;right:0;bottom:0;width:380px;height:520px;
-  max-width:calc(100vw - 8px);background:var(--paper);
+#panel{position:absolute;right:0;bottom:0;width:100%;height:100%;
+  max-width:440px;max-height:600px;background:var(--paper);
   border:1px solid var(--line);border-radius:14px;
   box-shadow:0 10px 34px rgba(16,36,62,.30);display:none;
   flex-direction:column;overflow:hidden;}
 #panel.open{display:flex;}
-#panel header{background:var(--blue);color:#FFFFFF;padding:10px 14px;
+#panel header{flex:0 0 auto;background:var(--blue);color:#FFFFFF;
+  padding:10px 14px;
   display:flex;align-items:center;justify-content:space-between;}
 #panel header .title{font-size:16px;font-weight:700;}
 #panel header .sub{font-size:12px;opacity:.92;}
@@ -72,7 +115,8 @@ html,body{margin:0;padding:0;background:transparent;
   border-radius:8px;width:32px;height:32px;font-size:18px;font-weight:700;
   cursor:pointer;line-height:1;}
 #close-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
-#msgs{flex:1;overflow-y:auto;padding:12px 14px;font-size:14px;
+#msgs{flex:1 1 auto;min-height:0;overflow-y:auto;
+  padding:12px 14px;font-size:14px;
   line-height:1.45;color:var(--ink);}
 .msg{margin:0 0 12px 0;}
 .msg.user{text-align:right;}
@@ -82,8 +126,8 @@ html,body{margin:0;padding:0;background:transparent;
 .msg.bot .bubble{display:inline-block;max-width:96%;}
 .msg p{margin:0 0 7px 0;}
 .msg p:last-child{margin-bottom:0;}
-#typing{display:none;padding:0 14px 8px 14px;color:var(--muted);
-  font-size:13px;}
+#typing{display:none;flex:0 0 auto;padding:0 14px 8px 14px;
+  color:var(--muted);font-size:13px;}
 #typing .dot{display:inline-block;width:7px;height:7px;border-radius:50%;
   background:var(--blue);margin-right:3px;animation:blink 1s infinite;}
 #typing .dot:nth-child(2){animation-delay:.2s;}
@@ -92,13 +136,15 @@ html,body{margin:0;padding:0;background:transparent;
 @media (prefers-reduced-motion: reduce){
   #typing .dot{animation:none;opacity:.7;}
 }
-#chips{padding:0 12px 8px 12px;display:flex;flex-wrap:wrap;gap:6px;}
+#chips{flex:0 0 auto;max-height:104px;overflow-y:auto;
+  padding:0 12px 8px 12px;display:flex;flex-wrap:wrap;gap:6px;}
 .chip{background:#FFFFFF;border:1.5px solid var(--blue);color:var(--blue);
   border-radius:999px;padding:5px 10px;font-size:12.5px;cursor:pointer;
   text-align:left;}
 .chip:hover{background:var(--soft);}
 .chip:focus-visible{outline:3px solid var(--orange);outline-offset:1px;}
-#composer{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);}
+#composer{flex:0 0 auto;display:flex;gap:8px;padding:10px 12px;
+  border-top:1px solid var(--line);background:var(--paper);}
 #q{flex:1;border:1.5px solid var(--line);border-radius:9px;
   padding:9px 10px;font-size:14px;color:var(--ink);}
 #q:focus{outline:2px solid var(--blue);outline-offset:0;}
@@ -112,27 +158,43 @@ const PACK = __PACK_JSON__;
 const $ = (id) => document.getElementById(id);
 const msgs = $("msgs"), chipsBox = $("chips"), input = $("q");
 
-// --- iframe placement: the component iframe is fixed bottom-right;
-// collapsed it wraps the round button, open it wraps the panel.
+// --- iframe placement. The app document anchors the widget's
+// container to the viewport's bottom right (injected CSS on the
+// keyed container), so the button is on screen from first paint.
+// This script additionally sizes the frame itself — collapsed it
+// wraps the round button (lifted above the Manage app pill),
+// open it wraps the panel — and re-applies that sizing if the
+// host rewrites the frame's style on a rerun.
 const frame = window.frameElement;
-function placeFrame(open){
-  if(!frame) return;
-  frame.style.position = "fixed";
-  frame.style.right = "18px";
-  frame.style.bottom = open ? "18px" : "92px";
-  frame.style.zIndex = "100000";
-  frame.style.border = "none";
-  frame.style.background = "transparent";
-  frame.style.width = open ? "388px" : "76px";
-  frame.style.height = open ? "528px" : "76px";
-}
 let isOpen = false;
+let wantHeight = "72px";
+function placeFrame(){
+  if(!frame) return;
+  try{
+    // Open height: 600px, capped at 85% of the viewport where
+    // the parent height is readable (same-origin frames).
+    let h = 600;
+    try{
+      const vh = window.parent.innerHeight || 0;
+      if(vh) h = Math.min(600, Math.floor(vh * 0.85));
+    }catch(e){}
+    wantHeight = (isOpen ? h : 72) + "px";
+    frame.style.position = "fixed";
+    frame.style.right = "16px";
+    frame.style.bottom = isOpen ? "16px" : "92px";
+    frame.style.zIndex = "1000000";
+    frame.style.border = "none";
+    frame.style.background = "transparent";
+    frame.style.width = isOpen ? "440px" : "208px";
+    frame.style.height = wantHeight;
+  }catch(e){}
+}
 function setOpen(open){
   isOpen = open;
   $("panel").classList.toggle("open", open);
   $("ask-btn").style.display = open ? "none" : "flex";
   $("ask-btn").setAttribute("aria-expanded", open ? "true" : "false");
-  placeFrame(open);
+  placeFrame();
   if(open){ input.focus(); }
 }
 $("ask-btn").addEventListener("click", () => setOpen(true));
@@ -140,7 +202,13 @@ $("close-btn").addEventListener("click", () => setOpen(false));
 document.addEventListener("keydown", (e) => {
   if(e.key === "Escape" && isOpen) setOpen(false);
 });
-placeFrame(false);
+placeFrame();
+[400, 1200, 2500].forEach((ms) => setTimeout(placeFrame, ms));
+if(frame && window.MutationObserver){
+  new MutationObserver(() => {
+    if(frame.style.height !== wantHeight) placeFrame();
+  }).observe(frame, {attributes: true, attributeFilter: ["style"]});
+}
 
 // --- formatting helpers (same shapes as the Python answerer)
 const money = (x) => "$" + Math.round(x).toLocaleString("en-US");
@@ -515,13 +583,15 @@ def build_chat_document(pack: dict) -> str:
         "<meta name=\"viewport\" content=\"width=device-width, "
         "initial-scale=1\">\n"
         f"<style>{_WIDGET_CSS}</style>\n</head>\n<body>\n"
-        "<button id=\"ask-btn\" type=\"button\" aria-label=\"Open chat\" "
-        "aria-expanded=\"false\" aria-controls=\"panel\">Ask</button>\n"
+        "<button id=\"ask-btn\" type=\"button\" "
+        "aria-label=\"Open chat: any questions?\" "
+        "aria-expanded=\"false\" aria-controls=\"panel\">"
+        "Any questions?</button>\n"
         "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask the Data "
         "chat\">\n"
         "<header><div><div class=\"title\">Ask the Data</div>"
-        "<div class=\"sub\">Answers from this company's own "
-        "numbers</div></div>"
+        f"<div class=\"sub\">Answers for: "
+        f"{_html.escape(str(pack['tenant']['name']))}</div></div>"
         "<button id=\"close-btn\" type=\"button\" "
         "aria-label=\"Close chat\">&times;</button></header>\n"
         "<div id=\"msgs\" aria-live=\"polite\"></div>\n"
@@ -542,14 +612,23 @@ def build_chat_document(pack: dict) -> str:
 def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     """Render the floating chat for the current tenant + role.
 
-    Called once from ``dashboard.py``, outside the tab bar.
-    The fact pack is cached per (tenant, role) in session
-    state; switching tenant or role rebuilds it and the widget
-    document changes, so the conversation starts fresh.
+    Called once from ``dashboard.py``, outside the page
+    navigation. The fact pack is cached per (tenant, role) in
+    session state; switching tenant or role rebuilds it and the
+    widget document changes, so the conversation starts fresh.
+
+    The placement CSS is injected here, with the widget, so the
+    keyed container is anchored to the viewport's bottom right
+    from first paint — the button never waits for a scroll. The
+    component starts at the collapsed button's size; the
+    widget's own script grows its frame when the panel opens.
     """
     key = f"chat_pack:{frames['tenant']['id']}:{role}"
     pack = st.session_state.get(key)
     if pack is None:
         pack = build_fact_pack(frames, models, role)
         st.session_state[key] = pack
-    components.html(build_chat_document(pack), height=1, scrolling=False)
+    st.markdown(_PLACEMENT_CSS, unsafe_allow_html=True)
+    with st.container(key="ask_widget"):
+        components.html(
+            build_chat_document(pack), height=72, scrolling=False)

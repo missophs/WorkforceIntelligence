@@ -1,4 +1,4 @@
-"""Board View tab — the one-page summary for the top of the company.
+"""Overview tab — the one-page summary for the top of the company.
 
 Everything a board asks first, on one page, in plain English and in
 dollars:
@@ -33,7 +33,7 @@ import streamlit as st
 from .bars3d import trend_html
 from .config import CHART_ACCENT, CHART_GRID
 from .skyline import prepare_buildings, skyline_html
-from .ui import count_up_metric, echarts_timeline, js_fn
+from .ui import count_up_metric, echarts_timeline, info_card, js_fn
 
 REPLACEMENT_MULTIPLIER = 1.0
 TREND_YEARS = [2021, 2022, 2023, 2024, 2025]
@@ -102,7 +102,7 @@ def yearly_turnover(df: pd.DataFrame,
 
 
 def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
-    """Every figure the Board View shows, computed from the frames."""
+    """Every figure the Overview page shows, computed from the frames."""
     dept = _department_labels(df)
     annual = df["MonthlyIncome"].to_numpy(dtype=float) * 12
     is_leaver = (df["Attrition"] == 1).to_numpy()
@@ -500,7 +500,7 @@ def what_to_do_first(n: dict) -> str:
 # ---------------------------------------------------------------------------
 
 def render_board_view(frames: dict) -> None:
-    """Render the Board View tab into the current Streamlit container."""
+    """Render the Overview tab into the current Streamlit container."""
     df = frames["df"]
     risk = frames["risk"]
     n = board_numbers(df, risk)
@@ -588,15 +588,30 @@ def render_board_view(frames: dict) -> None:
     )
 
 
+def _card_body_html(sentences: list[str]) -> str:
+    """Card body HTML for findings sentences.
+
+    The sentences are markdown (``**bold**`` around the figures);
+    the card is HTML, so escape first, then turn the bold spans
+    into <strong>. Nothing else in the sentences is markup.
+    """
+    import html as _html
+
+    text = _html.escape(" ".join(sentences))
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+
+
 def _render_summary_cards(findings_text: str) -> None:
     """The headline findings' first point as four summary cards.
 
     The same sentences the findings text has always carried,
     split at render time into themed cards (see
     :func:`_summary_card_groups`) — wording and figures are
-    untouched, only the layout changes. If the paragraph cannot
-    be grouped cleanly, it is shown whole instead, so nothing is
-    ever lost to the regrouping.
+    untouched, only the layout changes. The cards use the app's
+    one card style (:func:`dashboard_lib.ui.info_card`), the
+    same frame as the number cards above them. If the paragraph
+    cannot be grouped cleanly, it is shown whole instead, so
+    nothing is ever lost to the regrouping.
     """
     groups = _summary_card_groups(findings_text)
     if not groups:
@@ -609,8 +624,7 @@ def _render_summary_cards(findings_text: str) -> None:
     columns = st.columns(len(groups))
     for column, (title, sentences) in zip(columns, groups):
         with column:
-            st.markdown(f"**{title}**")
-            st.markdown(" ".join(sentences))
+            info_card(title, _card_body_html(sentences))
 
 
 def _render_what_changed(df: pd.DataFrame) -> None:

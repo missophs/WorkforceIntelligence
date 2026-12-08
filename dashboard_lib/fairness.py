@@ -17,8 +17,6 @@ problem.
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 import streamlit as st
 from lifelines.utils import concordance_index
@@ -29,6 +27,7 @@ from .config import (
     DISPARITY_FLAG,
     PALETTE,
 )
+from .ui import echarts_multi_html, js_fn
 
 
 # Protected groupings we audit. Kept at module level so the summary section
@@ -142,7 +141,6 @@ def fairness_takeaway(risk: pd.DataFrame) -> str:
     else:
         chars_txt = char_names[0] if char_names else ""
     head = (
-        f"**Written by the app from the numbers on this page.** "
         f"Of the {total} checks below — three each for "
         f"{chars_txt} — {passed} pass and {len(flagged)} "
         f"{'is' if len(flagged) == 1 else 'are'} flagged."
@@ -316,6 +314,138 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
 # Calibration
 # ---------------------------------------------------------------------------
 
+def calibration_data(risk: pd.DataFrame) -> list[dict]:
+    """The calibration figures as data, one entry per grouping.
+
+    For every protected group: the share who actually left and
+    the model's average predicted chance, within each risk tier
+    (High / Moderate / Low), the group's headcount, and the
+    largest actual-vs-predicted gap in percentage points. The
+    charts and the in-words caption both read from here, and
+    the figures tests pin these numbers against the frames
+    directly — the same values the old static figure plotted.
+    """
+    out = []
+    for group_col, values, label in _GROUPINGS:
+        groups = []
+        for gval in values:
+            sub = risk[risk[group_col] == gval]
+            actual, predicted = [], []
+            for tier in _TIER_ORDER:
+                t = sub[sub["RiskTier"] == tier]
+                if t.empty:
+                    actual.append(0.0)
+                    predicted.append(0.0)
+                else:
+                    actual.append(float(t["Attrition"].mean()) * 100)
+                    predicted.append(
+                        float(t["AttritionProb1Yr"].mean()) * 100)
+            max_gap = max(
+                abs(a - p) for a, p in zip(actual, predicted))
+            groups.append({
+                "group": str(gval),
+                "n": int(len(sub)),
+                "actual": actual,
+                "predicted": predicted,
+                "max_gap_pp": float(max_gap),
+            })
+        out.append({"label": label, "groups": groups})
+    return out
+
+
+def _calibration_echarts_options(group: dict) -> dict:
+    """One group's calibration mini-chart (ECharts).
+
+    Actual vs predicted bars for the three risk tiers, on the
+    same fixed 0–80% scale the static figure used (an honest
+    scale: every group, every grouping, directly comparable).
+    Values sit on the bars (D3 skill: direct labels, no
+    legend-hunting — the two series are also in the legend and
+    the hover tooltip spells out both numbers). The biggest
+    gap rides as the chart's subtitle, green under the flag
+    line, red over it — the same annotation the static figure
+    carried, and the colour never carries the meaning alone:
+    the number is printed.
+    """
+    gap = group["max_gap_pp"]
+    flagged = gap > CALIBRATION_GAP_FLAG_PP
+    pct_label = js_fn(
+        "function (p) { return p.value == null ? '' : "
+        "Number(p.value).toFixed(1) + '%'; }")
+    return {
+        "title": {
+            "text": (f"{group['group']} "
+                     f"(number of people: {group['n']:,})"),
+            "subtext": f"Biggest gap: {gap:.1f}pp",
+            "left": "center",
+            "textStyle": {"fontSize": 13, "color": "#31333F"},
+            "subtextStyle": {
+                "fontSize": 12,
+                "color": "#B71C1C" if flagged else "#1B5E20",
+            },
+        },
+        "tooltip": {
+            "trigger": "axis",
+            "axisPointer": {"type": "shadow"},
+            "formatter": js_fn(
+                "function (ps) { var out = ps[0].name + ' Risk'; "
+                "ps.forEach(function (p) { out += '<br/>' + "
+                "p.seriesName + ': ' + Number(p.value).toFixed(1) "
+                "+ '%'; }); return out; }"),
+        },
+        "legend": {
+            "data": ["Actual", "Predicted"],
+            "bottom": 0,
+            "textStyle": {"fontSize": 11},
+        },
+        "grid": {
+            "left": "3%", "right": "4%", "top": 58, "bottom": 46,
+            "containLabel": True,
+        },
+        "xAxis": {
+            "type": "category",
+            "data": ["High", "Mod.", "Low"],
+            "axisLabel": {"fontSize": 11},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 80,
+            "axisLabel": {
+                "fontSize": 11,
+                "formatter": js_fn(
+                    "function (v) { return v + '%'; }"),
+            },
+            "name": "Share who left",
+            "nameTextStyle": {"fontSize": 11},
+        },
+        "series": [
+            {
+                "name": "Actual",
+                "type": "bar",
+                "data": [round(v, 1) for v in group["actual"]],
+                "itemStyle": {"color": PALETTE[0]},
+                "label": {
+                    "show": True, "position": "top",
+                    "fontSize": 10, "color": "#333333",
+                    "formatter": pct_label,
+                },
+            },
+            {
+                "name": "Predicted",
+                "type": "bar",
+                "data": [round(v, 1) for v in group["predicted"]],
+                "itemStyle": {"color": "#607D8B"},
+                "label": {
+                    "show": True, "position": "top",
+                    "fontSize": 10, "color": "#333333",
+                    "formatter": pct_label,
+                },
+            },
+        ],
+    }
+
+
 def _render_calibration_section(risk: pd.DataFrame) -> None:
     """Actual vs predicted attrition rate within each risk tier, per group."""
     st.subheader("Do the predictions match reality, group by group? (calibration)")
@@ -328,72 +458,30 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
         "accurate for everyone overall."
     )
 
-    for group_col, values, label in _GROUPINGS:
-        fig, axes = plt.subplots(
-            1, len(values), figsize=(4.5 * len(values), 4), sharey=True
+    # Interactive ECharts small multiples (one mini-chart per
+    # group value, hover for exact figures, values on the bars)
+    # — these replaced static figures, which the reader could
+    # neither hover nor question.
+    for grouping in calibration_data(risk):
+        echarts_multi_html(
+            [{"options": _calibration_echarts_options(g)}
+             for g in grouping["groups"]],
+            chart_height_px=300,
+            per_row=len(grouping["groups"]),
         )
-        if len(values) == 1:
-            axes = [axes]
-
-        for ax, gval in zip(axes, values):
-            sub = risk[risk[group_col] == gval]
-            actual, predicted = [], []
-            # Iterate tiers in a fixed order so the three bar triplets line up
-            # left→right consistently across all subplots.
-            for tier in _TIER_ORDER:
-                t = sub[sub["RiskTier"] == tier]
-                if t.empty:
-                    actual.append(0.0)
-                    predicted.append(0.0)
-                else:
-                    actual.append(t["Attrition"].mean())
-                    predicted.append(t["AttritionProb1Yr"].mean())
-
-            x = np.arange(3)
-            ax.bar(
-                x - 0.18,
-                [a * 100 for a in actual],
-                0.35,
-                label="Actual",
-                color=PALETTE[0],
-                alpha=0.85,
-            )
-            ax.bar(
-                x + 0.18,
-                [p * 100 for p in predicted],
-                0.35,
-                label="Predicted",
-                color="#607D8B",
-                alpha=0.75,
-                hatch="//",
-            )
-            ax.set_xticks(x)
-            ax.set_xticklabels(["High", "Mod.", "Low"], fontsize=9)
-            ax.set_title(f"{gval} (number of people: {len(sub)})")
-            ax.set_ylim(0, 80)
-            ax.legend(fontsize=8)
-
-            # Annotate the largest actual-vs-predicted gap so the reader can
-            # spot miscalibration without eyeballing the bars.
-            max_gap = max(abs(a - p) * 100 for a, p in zip(actual, predicted))
-            tag_color = "darkred" if max_gap > CALIBRATION_GAP_FLAG_PP else "darkgreen"
-            ax.text(
-                0.5,
-                0.95,
-                f"Biggest gap: {max_gap:.1f}pp",
-                transform=ax.transAxes,
-                ha="center",
-                va="top",
-                color=tag_color,
-                fontsize=9,
-                bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.85),
-            )
-
-        axes[0].set_ylabel("Share who left (%)")
-        fig.suptitle(f"Predicted vs. actual, by {label}", fontweight="bold")
-        fig.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
+        worst = max(grouping["groups"],
+                    key=lambda g: g["max_gap_pp"])
+        verdict = (
+            "over the 10-point flag line, so this grouping needs "
+            "a closer look"
+            if worst["max_gap_pp"] > CALIBRATION_GAP_FLAG_PP
+            else "under the 10-point flag line")
+        st.caption(
+            f"In words — {grouping['label']}: the biggest gap "
+            f"between what the model predicted and what actually "
+            f"happened is {worst['max_gap_pp']:.1f} points, for "
+            f"{worst['group']}, {verdict}."
+        )
 
 
 # ---------------------------------------------------------------------------
