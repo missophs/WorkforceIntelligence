@@ -68,7 +68,7 @@ def tenant_ids() -> list[str]:
 # from these keys, filtered by role.
 TAB_KEYS: list[str] = [
     "board", "overview", "risk", "survival",
-    "fairness", "pay_equity", "hiring", "roi", "ask",
+    "fairness", "pay_equity", "hiring", "roi",
 ]
 
 TAB_LABELS: dict[str, str] = {
@@ -80,27 +80,28 @@ TAB_LABELS: dict[str, str] = {
     "pay_equity": "Pay & Equity",
     "hiring": "Hiring Funnel",
     "roi": "ROI Calculator",
-    "ask": "Ask the Data",
 }
 
 # The role map: the whole point of roles is that a board member and an
 # HR analyst should not land on the same app.
-#   ceo     — the board summary, the two money pages, and Ask the Data
-#             (whose answers stay at company/department level for
-#             non-HR roles — person details are HR-only).
+#   ceo     — the board summary and the two money pages. (The chat
+#             widget floats on every page for every role; its
+#             answers stay at company/department level for non-HR
+#             roles — person details are HR-only, and never enter
+#             a non-HR fact pack at all.)
 #   finance — the same as ceo.
 #   hr      — everything.
 ROLE_TABS: dict[str, list[str]] = {
-    "ceo": ["board", "pay_equity", "roi", "ask"],
-    "finance": ["board", "pay_equity", "roi", "ask"],
+    "ceo": ["board", "pay_equity", "roi"],
+    "finance": ["board", "pay_equity", "roi"],
     "hr": list(TAB_KEYS),
 }
 
 ROLES: list[str] = ["ceo", "finance", "hr"]
 
 ROLE_LABELS: dict[str, str] = {
-    "ceo": "CEO (board + money pages + Ask the Data)",
-    "finance": "Finance (board + money pages + Ask the Data)",
+    "ceo": "CEO (board + money pages)",
+    "finance": "Finance (board + money pages)",
     "hr": "HR (all pages)",
 }
 

@@ -24,6 +24,8 @@ multipliers.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -370,6 +372,96 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     )
 
 
+def _first_finding_point(findings_text: str) -> str:
+    """Point 1 of a tenant's headline-findings text, on its own.
+
+    The findings text (``frames["findings"]``, from the tenant's
+    own ``findings.txt`` — never edited here) is a numbered list
+    under a bold heading. Point 1 is the long summary paragraph
+    this page re-presents as cards; the split happens at render
+    time, so the source text and every sentence in it stay
+    exactly as written.
+    """
+    if not findings_text:
+        return ""
+    start = re.search(r"(?m)^1\.\s+", findings_text)
+    if not start:
+        return ""
+    rest = findings_text[start.end():]
+    end = re.search(r"(?m)^2\.\s+", rest)
+    if end:
+        rest = rest[:end.start()]
+    return rest.strip()
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Split a findings paragraph into its sentences.
+
+    Splits only on sentence-ending punctuation followed by a
+    capital (or a bold opener), so decimals, percentages and
+    semicolon-joined clauses stay inside their sentence.
+    """
+    parts = re.split(
+        r"(?:(?<=[.!?]\*\*)|(?<=[.!?]))\s+(?=[A-Z*])", text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+# The four card titles for the findings summary, in display order.
+_SUMMARY_CARD_TITLES = (
+    "The manager effect",
+    "Other reasons a company can change",
+    "Losing our best people",
+    "By department",
+)
+
+
+def _summary_card_groups(findings_text: str) -> list[tuple[str, list[str]]]:
+    """Group point 1's sentences into the four summary cards.
+
+    Grouping is by each sentence's own content, so it follows
+    whichever tenant's findings text it is given (the figures
+    differ per tenant; nothing here is tenant-specific):
+
+    * top-performer sentences → "Losing our best people";
+    * the department highest/lowest sentence → "By department";
+    * the "other reasons a company can change" listing → "Other
+      reasons a company can change";
+    * manager sentences → "The manager effect";
+    * any remaining pay / overtime / benefits sentence → "Other
+      reasons a company can change".
+
+    Returns the four ``(title, sentences)`` pairs in display
+    order, or an empty list when the paragraph or any group is
+    missing — the caller then falls back to the plain paragraph,
+    so no sentence is ever dropped by the regrouping.
+    """
+    point = _first_finding_point(findings_text)
+    if not point:
+        return []
+    groups: dict[str, list[str]] = {t: [] for t in _SUMMARY_CARD_TITLES}
+    manager, other, best, dept = _SUMMARY_CARD_TITLES
+    for sentence in _split_sentences(point):
+        low = sentence.lower()
+        if "top performer" in low:
+            groups[best].append(sentence)
+        elif "department" in low and ("highest" in low or "lowest" in low
+                                      or "varies" in low):
+            groups[dept].append(sentence)
+        elif low.startswith("**of the other reasons") or \
+                low.startswith("of the other reasons"):
+            groups[other].append(sentence)
+        elif "manager" in low:
+            groups[manager].append(sentence)
+        elif any(word in low for word in
+                 ("benefit", "overtime", "pay", "promotion")):
+            groups[other].append(sentence)
+        else:
+            groups[other].append(sentence)
+    if any(not groups[t] for t in _SUMMARY_CARD_TITLES):
+        return []
+    return [(t, groups[t]) for t in _SUMMARY_CARD_TITLES]
+
+
 def what_to_do_first(n: dict) -> str:
     """The "What to do first" block — the app assembling its own
     findings into actions, so the reader doesn't have to piece the
@@ -417,8 +509,8 @@ def render_board_view(frames: dict) -> None:
         "The one-page summary for the top of the company: what people "
         "leaving costs, what is coming next, whether the company is "
         "losing its best people, and what to watch. Every number is "
-        f"worked out live from {frames['tenant']['name']}'s (fictional) "
-        "data."
+        f"worked out live from {frames['tenant']['name']}'s own "
+        "numbers."
     )
     st.caption(
         "**How the money figures work:** replacing a person who leaves "
@@ -468,7 +560,7 @@ def render_board_view(frames: dict) -> None:
     )
     skyline_html(prepare_buildings(skyline_data(df, risk)))
 
-    st.info(_summary_paragraph(n, frames["tenant"]["short_name"]))
+    _render_summary_cards(frames.get("findings", ""))
 
     st.subheader("What to do first")
     st.markdown(what_to_do_first(n))
@@ -494,6 +586,31 @@ def render_board_view(frames: dict) -> None:
         "scale — it is not a sourced statistic, and a real board pack "
         "would use a named benchmark study."
     )
+
+
+def _render_summary_cards(findings_text: str) -> None:
+    """The headline findings' first point as four summary cards.
+
+    The same sentences the findings text has always carried,
+    split at render time into themed cards (see
+    :func:`_summary_card_groups`) — wording and figures are
+    untouched, only the layout changes. If the paragraph cannot
+    be grouped cleanly, it is shown whole instead, so nothing is
+    ever lost to the regrouping.
+    """
+    groups = _summary_card_groups(findings_text)
+    if not groups:
+        point = _first_finding_point(findings_text)
+        if point:
+            st.markdown("**Headline findings**")
+            st.info(point)
+        return
+    st.markdown("**Headline findings**")
+    columns = st.columns(len(groups))
+    for column, (title, sentences) in zip(columns, groups):
+        with column:
+            st.markdown(f"**{title}**")
+            st.markdown(" ".join(sentences))
 
 
 def _render_what_changed(df: pd.DataFrame) -> None:
@@ -731,7 +848,7 @@ def _render_trend(n: dict) -> None:
 
 def _render_watchouts(n: dict) -> None:
     """Three automatically computed flags for the board's attention."""
-    st.subheader("Watch-outs — picked automatically from the data")
+    st.subheader("Watch-outs — drawn automatically from the data")
     if n["rising_dept"] is not None:
         st.markdown(
             f"- **Fastest-rising turnover:** {n['rising_dept']} — its "

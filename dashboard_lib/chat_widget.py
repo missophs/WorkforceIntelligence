@@ -1,0 +1,555 @@
+"""The floating chat widget — one chatbot, on every page.
+
+Replaces the old Ask the Data tab (and the per-page mini-ask
+boxes): exactly one chat, rendered from ``dashboard.py``
+OUTSIDE the tab bar so it is present on every page for every
+role.
+
+Design (AI UI Generation skill — design-system grounding, real
+content, state coverage; Web Accessibility skill — real
+buttons, aria labels, visible focus, 4.5:1 contrast, answers
+as text):
+
+* A round "Ask" button sits fixed at the bottom right of the
+  screen, offset above Streamlit's Manage app button. Clicking
+  it (or pressing it again, the panel's X, or Escape) opens /
+  closes a ~380x520px panel.
+* The widget is a self-contained ``components.html`` document.
+  Answers are computed IN the widget from a per-tenant,
+  per-role fact pack (:func:`dashboard_lib.ask.build_fact_pack`),
+  so answers are instant — no Streamlit rerun — and the
+  conversation survives tab switches as long as Streamlit
+  keeps the component's iframe (the document is byte-identical
+  across reruns for the same tenant and role, which is what
+  keeps the iframe — and its conversation — alive; a tenant or
+  role switch swaps the pack and starts a fresh conversation).
+* Answers lead with the conclusion in one plain sentence,
+  then the one or two figures that back it — never a data
+  dump (Melissa's 5,000-foot rule).
+* Role scoping is structural: a CEO/Finance pack contains no
+  person records at all, so the widget cannot name an
+  individual from it — there is nothing in the document to
+  leak.
+* Palette is the app's: blue #1F6FD6, orange #E8833A, ink on
+  white. No gradients, no glass effects.
+"""
+
+from __future__ import annotations
+
+import json
+
+import streamlit as st
+import streamlit.components.v1 as components
+
+from dashboard_lib.ask import build_fact_pack
+
+_WIDGET_CSS = """
+:root{
+  --blue:#1F6FD6; --orange:#E8833A; --ink:#10243E; --muted:#44546A;
+  --line:#C9D4E4; --paper:#FFFFFF; --soft:#EFF4FB;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;background:transparent;
+  font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+#ask-btn{position:absolute;right:0;bottom:0;width:72px;height:72px;
+  border-radius:50%;border:3px solid #FFFFFF;background:var(--blue);
+  color:#FFFFFF;font-size:19px;font-weight:700;cursor:pointer;
+  box-shadow:0 4px 16px rgba(16,36,62,.35);display:flex;
+  align-items:center;justify-content:center;gap:2px;}
+#ask-btn:hover{background:#185AAE;}
+#ask-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
+#panel{position:absolute;right:0;bottom:0;width:380px;height:520px;
+  max-width:calc(100vw - 8px);background:var(--paper);
+  border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 10px 34px rgba(16,36,62,.30);display:none;
+  flex-direction:column;overflow:hidden;}
+#panel.open{display:flex;}
+#panel header{background:var(--blue);color:#FFFFFF;padding:10px 14px;
+  display:flex;align-items:center;justify-content:space-between;}
+#panel header .title{font-size:16px;font-weight:700;}
+#panel header .sub{font-size:12px;opacity:.92;}
+#close-btn{background:#FFFFFF;color:var(--ink);border:none;
+  border-radius:8px;width:32px;height:32px;font-size:18px;font-weight:700;
+  cursor:pointer;line-height:1;}
+#close-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
+#msgs{flex:1;overflow-y:auto;padding:12px 14px;font-size:14px;
+  line-height:1.45;color:var(--ink);}
+.msg{margin:0 0 12px 0;}
+.msg.user{text-align:right;}
+.msg.user .bubble{display:inline-block;background:var(--soft);
+  border:1px solid var(--line);border-radius:12px;padding:8px 11px;
+  text-align:left;max-width:88%;}
+.msg.bot .bubble{display:inline-block;max-width:96%;}
+.msg p{margin:0 0 7px 0;}
+.msg p:last-child{margin-bottom:0;}
+#typing{display:none;padding:0 14px 8px 14px;color:var(--muted);
+  font-size:13px;}
+#typing .dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--blue);margin-right:3px;animation:blink 1s infinite;}
+#typing .dot:nth-child(2){animation-delay:.2s;}
+#typing .dot:nth-child(3){animation-delay:.4s;}
+@keyframes blink{0%,100%{opacity:.25;}50%{opacity:1;}}
+@media (prefers-reduced-motion: reduce){
+  #typing .dot{animation:none;opacity:.7;}
+}
+#chips{padding:0 12px 8px 12px;display:flex;flex-wrap:wrap;gap:6px;}
+.chip{background:#FFFFFF;border:1.5px solid var(--blue);color:var(--blue);
+  border-radius:999px;padding:5px 10px;font-size:12.5px;cursor:pointer;
+  text-align:left;}
+.chip:hover{background:var(--soft);}
+.chip:focus-visible{outline:3px solid var(--orange);outline-offset:1px;}
+#composer{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);}
+#q{flex:1;border:1.5px solid var(--line);border-radius:9px;
+  padding:9px 10px;font-size:14px;color:var(--ink);}
+#q:focus{outline:2px solid var(--blue);outline-offset:0;}
+#send{background:var(--orange);color:#FFFFFF;border:none;border-radius:9px;
+  padding:9px 16px;font-size:14px;font-weight:700;cursor:pointer;}
+#send:focus-visible{outline:3px solid var(--blue);outline-offset:2px;}
+"""
+
+_WIDGET_JS = """
+const PACK = __PACK_JSON__;
+const $ = (id) => document.getElementById(id);
+const msgs = $("msgs"), chipsBox = $("chips"), input = $("q");
+
+// --- iframe placement: the component iframe is fixed bottom-right;
+// collapsed it wraps the round button, open it wraps the panel.
+const frame = window.frameElement;
+function placeFrame(open){
+  if(!frame) return;
+  frame.style.position = "fixed";
+  frame.style.right = "18px";
+  frame.style.bottom = open ? "18px" : "92px";
+  frame.style.zIndex = "100000";
+  frame.style.border = "none";
+  frame.style.background = "transparent";
+  frame.style.width = open ? "388px" : "76px";
+  frame.style.height = open ? "528px" : "76px";
+}
+let isOpen = false;
+function setOpen(open){
+  isOpen = open;
+  $("panel").classList.toggle("open", open);
+  $("ask-btn").style.display = open ? "none" : "flex";
+  $("ask-btn").setAttribute("aria-expanded", open ? "true" : "false");
+  placeFrame(open);
+  if(open){ input.focus(); }
+}
+$("ask-btn").addEventListener("click", () => setOpen(true));
+$("close-btn").addEventListener("click", () => setOpen(false));
+document.addEventListener("keydown", (e) => {
+  if(e.key === "Escape" && isOpen) setOpen(false);
+});
+placeFrame(false);
+
+// --- formatting helpers (same shapes as the Python answerer)
+const money = (x) => "$" + Math.round(x).toLocaleString("en-US");
+const pct1 = (x) => x.toFixed(1) + "%";
+const num1 = (x) => (Math.round(x * 10) / 10).toString().replace(/\\.0$/, "");
+const pad4 = (i) => String(i).padStart(4, "0");
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;");
+function renderMd(text){
+  const lines = esc(text).split("\\n");
+  let html = "", inList = false;
+  const bold = (s) => s.replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>");
+  for(const line of lines){
+    if(line.startsWith("- ")){
+      if(!inList){ html += "<p>"; inList = true; }
+      html += bold(line) + "<br>";
+    } else if(line.trim() === ""){
+      if(inList){ html += "</p>"; inList = false; }
+    } else {
+      if(inList){ html += "</p>"; inList = false; }
+      html += "<p>" + bold(line) + "</p>";
+    }
+  }
+  if(inList) html += "</p>";
+  return html;
+}
+function addMsg(text, who){
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.innerHTML = renderMd(text);
+  div.appendChild(bubble);
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+// --- matching helpers
+const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ")
+                      .replace(/\\s+/g, " ").trim();
+function bigrams(s){ const out = {}; for(let i = 0; i < s.length - 1; i++)
+  out[s.slice(i, i + 2)] = (out[s.slice(i, i + 2)] || 0) + 1; return out; }
+function similarity(a, b){
+  if(a === b) return 1;
+  const A = bigrams(a), B = bigrams(b);
+  let inter = 0, total = 0;
+  for(const k in A){ total += A[k]; if(B[k]) inter += Math.min(A[k], B[k]); }
+  let totalB = 0; for(const k in B) totalB += B[k];
+  return total + totalB ? (2 * inter) / (total + totalB) : 0;
+}
+function resolveDepartment(q){
+  const nq = " " + norm(q) + " ";
+  let best = null;
+  for(const d of PACK.departments){
+    if(nq.includes(" " + norm(d.name) + " ") ||
+       norm(q).includes(norm(d.name))) return d;
+  }
+  for(const d of PACK.departments){
+    for(const tok of norm(d.name).split(" ")){
+      if(tok.length < 4) continue;
+      for(const qt of norm(q).split(" ")){
+        const s = similarity(qt, tok);
+        if(s >= 0.8 && (!best || s > best.s)) best = {d: d, s: s};
+      }
+    }
+  }
+  return best ? best.d : null;
+}
+function resolvePerson(nameText){
+  if(!PACK.people_index) return null;
+  const target = norm(nameText);
+  if(!target) return null;
+  for(const p of PACK.people_index)
+    if(norm(p.name) === target) return p;
+  for(const p of PACK.people_index)
+    if(norm(p.name).includes(target) || target.includes(norm(p.name)))
+      return p;
+  let scored = [];
+  for(const p of PACK.people_index){
+    let s = 0;
+    for(const t of target.split(" "))
+      for(const pt of norm(p.name).split(" "))
+        s = Math.max(s, similarity(t, pt));
+    scored.push({p: p, s: s});
+  }
+  scored.sort((a, b) => b.s - a.s);
+  if(scored.length && scored[0].s >= 0.85) return scored[0].p;
+  return {suggestions: scored.slice(0, 3).filter(x => x.s >= 0.5)
+                             .map(x => x.p.name)};
+}
+
+// --- answer families (same routing order as the Python answerer;
+// every answer leads with its conclusion)
+function deptAnswer(d){
+  const rel = d.pct > PACK.company_pct + 0.5
+    ? "losing people faster than the company as a whole"
+    : (d.pct < PACK.company_pct - 0.5
+       ? "losing people more slowly than the company as a whole"
+       : "losing people at about the company rate");
+  let out = "**" + d.name + " is " + rel + ".**\\n\\n" +
+    "It has lost " + d.left + " of its " + d.people + " people — " +
+    pct1(d.pct) + " against " + pct1(PACK.company_pct) +
+    " across the whole company. About " + Math.round(d.expected) +
+    " more are expected to leave in the next year, putting about " +
+    money(d.money) + " of replacement cost at risk.";
+  out += "\\n\\n" + d.driver_text;
+  return out;
+}
+function personAnswer(p){
+  const detail = (PACK.people || []).find(x => x.id === p.id);
+  const status = p.left ? "has already left the company" : "is still here";
+  const head = "**" + p.name + "** (#" + pad4(p.id) + ") — " +
+    p.department + (detail ? ", " + detail.job_role : "") + ". " +
+    p.tier + ": a " + pct1(p.pct) + " chance of leaving within a " +
+    "year, and this person " + status + ".";
+  if(!detail)
+    return head + "\\n\\nFor their full reasons, open them in the " +
+      "Risk Explorer.";
+  let out = head;
+  out += "\\n\\n" + (detail.push_labels.length
+    ? "What's pushing them out: " + detail.push_labels.join("; ") + "."
+    : "Nothing in the model is pushing this person toward leaving.");
+  out += "\\n\\n" + (detail.hold_labels.length
+    ? "What's holding them here: " + detail.hold_labels.join("; ") + "."
+    : "Very little is holding this person here.");
+  out += "\\n\\n" + detail.fix_line;
+  return out;
+}
+function attentionAnswer(){
+  if(PACK.attention){
+    const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
+      pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
+      " chance of leaving within a year, " + p.tier + ". " +
+      (p.left ? "Already left the company." : "Still here."));
+    return "**Start with the people at the top of the risk list.**\\n\\n" +
+      lines.join("\\n");
+  }
+  const lines = (PACK.attention_departments || []).map(d => "- **" +
+    d.name + "** — " + money(d.money) + " of replacement money at " +
+    "risk, " + d.high + " people in the High Risk group.");
+  return PACK.restriction_line + "\\n\\n**The departments carrying " +
+    "the most risk:**\\n" + lines.join("\\n");
+}
+function changedAnswer(){
+  const c = PACK.changed;
+  let out = "**Across the five years, turnover has " + c.direction +
+    " — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
+    pct1(c.last_pct) + " in " + c.last_year + ".** " +
+    c.direction_line;
+  if(c.rise_line) out += "\\n\\n" + c.rise_line;
+  if(c.fall_line) out += "\\n\\n" + c.fall_line;
+  return out;
+}
+function costAnswer(){
+  const b = PACK.board;
+  return "**People leaving has cost " + PACK.tenant.short_name +
+    " about " + money(b.total_cost) + " in replacement costs** — " +
+    b.n_leavers + " people have left, including " +
+    b.n_latest_year + " in " + b.latest_year + " alone (" +
+    money(b.latest_year_cost) + "). Looking ahead, the model " +
+    "expects about " + Math.round(b.forecast_leavers) +
+    " leavers in the next 12 months, putting about **" +
+    money(b.dollars_at_risk) + "** of replacement cost at risk.";
+}
+function fairnessAnswer(){
+  const f = PACK.fairness;
+  let out = "**Of the " + f.total + " fairness checks — three " +
+    "each for gender, age bracket and race — " + f.passed +
+    " pass and " + (f.total - f.passed) + " are flagged.**";
+  if(f.flagged.length){
+    const listing = f.flagged.map(x => x.check + " (for " +
+      x.characteristic.toLowerCase() + ")").join("; ");
+    out += "\\n\\nThe flags are on: " + listing + ". A flag marks " +
+      "where the model's numbers should not be trusted group by " +
+      "group until someone has looked closely. Gender, age and " +
+      "race are never used as reasons for a person's risk — they " +
+      "are only checked, here and on the Fairness Audit page.";
+  } else {
+    out += "\\n\\nNo check is flagged: on the audit's evidence " +
+      "the model's predictions treat every group fairly. Gender, " +
+      "age and race are never used as reasons for a person's " +
+      "risk — they are only checked, here and on the Fairness " +
+      "Audit page.";
+  }
+  return out;
+}
+function payAnswer(){
+  const p = PACK.pay;
+  return "**Fixing pay — lifting everyone paid below the middle " +
+    "of their pay band up to that middle — would cost about " +
+    money(p.cost) + " a year, covering " +
+    p.people.toLocaleString("en-US") + " people.** That is " +
+    p.pct.toFixed(1) + "% of the total pay bill.\\n\\n" + p.pointer;
+}
+function hiringAnswerFull(){
+  const stages = PACK.hiring.stages.map(([label, count]) =>
+    count.toLocaleString("en-US") + " " + label);
+  return "**" + PACK.hiring.takeaway + "**\\n\\nStage by stage: " +
+    stages.join(", ") + ".";
+}
+function stayAnswer(){
+  const s = PACK.stay;
+  const p1 = s.total_leavers
+    ? Math.round(s.first_year / s.total_leavers * 100) : 0;
+  const p2 = s.total_leavers
+    ? Math.round(s.first_two / s.total_leavers * 100) : 0;
+  return "**The typical person here has been at the company " +
+    s.median_years.toFixed(1) + " years.**\\n\\nLeaving happens " +
+    "early: of the " + s.total_leavers.toLocaleString("en-US") +
+    " people who left, " + s.first_two.toLocaleString("en-US") +
+    " (" + p2 + "%) went within their first two years, and " +
+    s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
+    "their first year alone. The first two years are where " +
+    "keeping people is won or lost.";
+}
+function reasonsAnswer(){
+  const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
+    .join(", ");
+  return "**The biggest reasons people leave here, across the " +
+    "whole workforce, are: " + listing + ".**\\n\\nThe manager " +
+    "is the single biggest reason — people leave managers.";
+}
+function benefitsAnswer(){
+  const lines = PACK.benefits.tiers.map(t => "- " + t.name + ": " +
+    money(t.cost) + " (" + Math.round(t.share * 100) +
+    "% of employees)");
+  return "**Health coverage adds about " +
+    money(PACK.benefits.blended) + " per employee per year on " +
+    "average, on top of salary.**\\n\\nBy coverage:\\n" +
+    lines.join("\\n") + "\\n\\nThose are the planning assumptions " +
+    "used in this app, set out on the ROI Calculator page.";
+}
+function whatifAnswer(lever){
+  const w = PACK.whatif[lever];
+  if(!w) return null;
+  const head = "If " + w.group_text + " (" +
+    w.people.toLocaleString("en-US") + " people) were " +
+    w.change_text + ", the model expects ";
+  const tail = " That is the model's estimate, worked out by " +
+    "re-scoring each of those people with just that one change " +
+    "— not a promise.";
+  if(w.avoided >= 0){
+    const avoided = Math.round(w.avoided).toString();
+    return "**That change would keep about " + avoided +
+      " people and save about " + money(w.dollars) + ".**\\n\\n" +
+      head + "about **" + avoided + " fewer leavers** over the " +
+      "next 12 months, worth about **" + money(w.dollars) +
+      "** in replacement costs avoided." + tail;
+  }
+  const more = Math.round(Math.abs(w.avoided)).toString();
+  return "**That change would not help — the model expects " +
+    "about " + more + " more leavers.**\\n\\n" +
+    head + "about **" + more + " more leavers** over the next " +
+    "12 months, adding about **" + money(Math.abs(w.dollars)) +
+    "** in replacement costs." + tail;
+}
+function fallbackAnswer(){
+  const top = PACK.departments[0];
+  return PACK.fallback_opening + "\\n" +
+    PACK.suggestions.map(s => "- " + s).join("\\n") +
+    "\\n\\nYou can also ask about a department — for example, " +
+    "\\"Why is " + top.name + " losing people?\\"";
+}
+const LEVERS = [
+  ["manager", /manager|boss/], ["benefits", /benefit/],
+  ["pay", /pay|salary|raise|below the middle/],
+  ["overtime", /overtime/], ["promotion", /promotion|promot/],
+];
+function answer(qRaw){
+  const q = qRaw.toLowerCase();
+  // what-if first (mirrors the Python routing: a lever plus an
+  // explicit "what if" or an action verb)
+  const hasIf = q.includes("what if") ||
+    /\\b(fix|improve|raise|stop|promote|move|change|give)\\b/.test(q);
+  if(hasIf){
+    for(const [lever, rx] of LEVERS)
+      if(rx.test(q)){ const a = whatifAnswer(lever); if(a) return a; }
+  }
+  // a named person: "tell me about / who is" patterns, or a
+  // full name appearing in the question (mirrors the Python
+  // routing — a bare "about" never routes to a person)
+  let pm = qRaw.match(/(?:tell me about)\\s+(.+)/i) ||
+           qRaw.match(/(?:who is|who's)\\s+(.+)/i);
+  if(!pm && PACK.people_index){
+    const nq = " " + norm(qRaw) + " ";
+    for(const p of PACK.people_index){
+      if(nq.includes(" " + norm(p.name) + " ")){ pm = [null, p.name]; break; }
+    }
+  }
+  if(pm){
+    const nameText = pm[1].replace(/\\?$/, "")
+      .replace(/\\s+(leaving|at risk)$/i, "");
+    if(!PACK.people_index)
+      return PACK.restriction_line + " Ask me about a department " +
+        "instead — for example, \\"Why is " +
+        PACK.departments[0].name + " losing people?\\"";
+    const found = resolvePerson(nameText);
+    if(found && found.name) return personAnswer(found);
+    if(found && found.suggestions && found.suggestions.length)
+      return "I couldn't find anyone called \\"" + nameText +
+        "\\" here. Closest matches: " + found.suggestions.join(", ") +
+        ". Check the spelling, or pick the person in the Risk Explorer.";
+    return "I couldn't find anyone called \\"" + nameText +
+      "\\" here. Check the spelling, or pick the person in the " +
+      "Risk Explorer.";
+  }
+  if(/attention|most at risk|riskiest|who is most likely|who's most likely|who should/.test(q))
+    return attentionAnswer();
+  if(/what changed|changed|trend|getting worse|getting better|over time|direction/.test(q))
+    return changedAnswer();
+  const dept = resolveDepartment(qRaw);
+  if(dept && /why|leav|losing|attrition|risk|how is|tell me/.test(q))
+    return deptAnswer(dept);
+  if(/fair|bias|discriminat|equal/.test(q)) return fairnessAnswer();
+  if(/benefit/.test(q)) return benefitsAnswer();
+  if(/pay|salary|salaries|wage|compensation|underpaid|pay gap|gap/.test(q))
+    return payAnswer();
+  if(/hir|recruit|applicant|candidate|funnel|posting|vacanc/.test(q))
+    return hiringAnswerFull();
+  if(/how long|stay|first year|early|new joiner|new starter|tenure|when do people leave/.test(q))
+    return stayAnswer();
+  if(/why do people leave|main reason|top reason|biggest reason|drivers|causes/.test(q))
+    return reasonsAnswer();
+  if(/cost|money|expensive|\\$|spend/.test(q)) return costAnswer();
+  if(dept) return deptAnswer(dept);
+  return fallbackAnswer();
+}
+
+// --- conversation wiring
+function ask(text){
+  const q = (text || "").trim();
+  if(!q) return;
+  addMsg(q, "user");
+  input.value = "";
+  const typing = $("typing");
+  typing.style.display = "block";
+  msgs.scrollTop = msgs.scrollHeight;
+  setTimeout(() => {
+    typing.style.display = "none";
+    addMsg(answer(q), "bot");
+  }, 450);
+}
+$("send").addEventListener("click", () => ask(input.value));
+input.addEventListener("keydown", (e) => {
+  if(e.key === "Enter"){ e.preventDefault(); ask(input.value); }
+});
+for(const s of PACK.suggestions){
+  const b = document.createElement("button");
+  b.className = "chip"; b.type = "button"; b.textContent = s;
+  b.addEventListener("click", () => ask(s));
+  chipsBox.appendChild(b);
+}
+addMsg("Ask me about " + PACK.tenant.name + "'s numbers — why a " +
+  "department is losing people, what leaving costs, what changed, " +
+  "or what a fix would save. I answer from the same figures on " +
+  "these pages.", "bot");
+"""
+
+
+def build_chat_document(pack: dict) -> str:
+    """The widget's full HTML document for one tenant + role.
+
+    Deterministic in the pack (sorted JSON), which is what
+    keeps the component's iframe — and the conversation inside
+    it — alive across Streamlit reruns.
+    """
+    pack_json = json.dumps(pack, sort_keys=True).replace("</", "<\\/")
+    script = _WIDGET_JS.replace("__PACK_JSON__", pack_json)
+    return (
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+        "<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, "
+        "initial-scale=1\">\n"
+        f"<style>{_WIDGET_CSS}</style>\n</head>\n<body>\n"
+        "<button id=\"ask-btn\" type=\"button\" aria-label=\"Open chat\" "
+        "aria-expanded=\"false\" aria-controls=\"panel\">Ask</button>\n"
+        "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask the Data "
+        "chat\">\n"
+        "<header><div><div class=\"title\">Ask the Data</div>"
+        "<div class=\"sub\">Answers from this company's own "
+        "numbers</div></div>"
+        "<button id=\"close-btn\" type=\"button\" "
+        "aria-label=\"Close chat\">&times;</button></header>\n"
+        "<div id=\"msgs\" aria-live=\"polite\"></div>\n"
+        "<div id=\"typing\" aria-hidden=\"true\">"
+        "<span class=\"dot\"></span><span class=\"dot\"></span>"
+        "<span class=\"dot\"></span> thinking</div>\n"
+        "<div id=\"chips\" aria-label=\"Suggested questions\"></div>\n"
+        "<div id=\"composer\">"
+        "<input id=\"q\" type=\"text\" aria-label=\"Type your question\" "
+        "placeholder=\"Type your question…\">"
+        "<button id=\"send\" type=\"button\">Ask</button></div>\n"
+        "</section>\n"
+        f"<script>{script}</script>\n"
+        "</body>\n</html>\n"
+    )
+
+
+def render_chat_widget(frames: dict, models: dict, role: str) -> None:
+    """Render the floating chat for the current tenant + role.
+
+    Called once from ``dashboard.py``, outside the tab bar.
+    The fact pack is cached per (tenant, role) in session
+    state; switching tenant or role rebuilds it and the widget
+    document changes, so the conversation starts fresh.
+    """
+    key = f"chat_pack:{frames['tenant']['id']}:{role}"
+    pack = st.session_state.get(key)
+    if pack is None:
+        pack = build_fact_pack(frames, models, role)
+        st.session_state[key] = pack
+    components.html(build_chat_document(pack), height=1, scrolling=False)
