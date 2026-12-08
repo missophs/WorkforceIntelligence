@@ -98,7 +98,6 @@ def survival_takeaway(df) -> str:
              "be down to chance"
     )
     return (
-        f"**Written by the app from the numbers on this page.** "
         f"People who work overtime leave sooner: five years in, "
         f"about {ot5:.0f}% of them are still here, against "
         f"{no5:.0f}% of people who do not work overtime — and "

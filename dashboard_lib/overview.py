@@ -11,10 +11,10 @@ Lands the user with:
 """
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -23,9 +23,17 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from .bars3d import race_html
-from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT, PALETTE
+from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT
+from .reasons import (
+    MANAGER_GROUP_KEY,
+    PROTECTED_KEYS,
+    _ONEHOT_FAMILY_LABELS,
+    _REASON_LABELS,
+    grouped_mean_abs,
+)
 from .ui import (
-    count_up_metric, echarts_timeline, tier_threshold_rows,
+    count_up_metric, echarts_document, echarts_html, echarts_timeline,
+    js_fn, tier_threshold_rows,
 )
 
 # Exit years present in the generated data (leavers carry an ExitYear;
@@ -67,7 +75,6 @@ def overview_takeaway(df: pd.DataFrame) -> str:
         if len(leavers) else 0.0
     )
     return (
-        f"**Written by the app from the numbers on this page.** "
         f"Of {total:,} people, {left:,} have left — {pct_left:.1f}% "
         f"of the workforce. Leaving is worst in **{worst_dept}**, "
         f"where {worst_pct:.1f}% of its people have left. And "
@@ -113,9 +120,6 @@ def render_overview(frames: dict, models: dict) -> None:
 
     st.divider()
     _render_leaving_early(df)
-
-    st.divider()
-    _render_leaving_by_manager(df)
 
     st.divider()
     _render_global_feature_importance(frames, models)
@@ -232,67 +236,228 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     )
 
 
-def _segment_figsize(n_groups: int) -> tuple[float, float]:
-    """Figure size for the side-by-side segment charts.
+def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
+    """Share who left, per group of one one-hot family.
 
-    These render two to a row, so the width is sized for a half column
-    (≈5.5in) rather than a full-width figure — at full width the right
-    chart overflowed its column and its right edge (and the ``n=``
-    labels) were cut off. Rendering also passes
-    ``use_container_width=True`` so the figure scales to the column
-    exactly. Height grows with the number of groups so bar labels stay
-    readable.
+    The aggregation the segment charts have always shown, unchanged:
+    reconstruct the categorical label from the one-hot columns (the
+    processed frame drops the original string columns at encoding
+    time), then per group the mean of ``Attrition`` (the share who
+    left, as a fraction) and the group size. Rows come back worst
+    first — highest share at the top of the chart, the first thing
+    the eye lands on — with the group name as a stable tiebreak.
+    Columns: ``group`` / ``mean`` / ``size``.
     """
-    return (5.5, max(3.0, 0.34 * n_groups))
+    onehot_cols = [c for c in df.columns if c.startswith(f"{prefix}_")]
+    if not onehot_cols:
+        return pd.DataFrame(columns=["group", "mean", "size"])
+    label = df[onehot_cols].idxmax(axis=1).str.replace(
+        f"{prefix}_", "", regex=False)
+    agg = (
+        pd.DataFrame({"group": label, "Attrition": df["Attrition"]})
+        .groupby("group")["Attrition"]
+        .agg(["mean", "size"])
+        .reset_index()
+    )
+    agg = agg.sort_values(
+        ["mean", "group"], ascending=[False, True])
+    return agg.reset_index(drop=True)
+
+
+def _segment_detail_text(name: str, share_pct: float, people: int) -> str:
+    """The line a bar click pins under a segment chart."""
+    return f"{name} — {share_pct:.1f}% left · {people:,} people"
+
+
+def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
+    """ECharts options for one "share who left, by …" bar chart.
+
+    Interactive horizontal bars in the app's blue, growing in on
+    load like the page's other ECharts charts. The value axis
+    starts at zero with headroom past the longest bar so the share
+    at each bar end always lands inside the plot. The axis label
+    is two fixed-width rich-text columns — the people count,
+    right-aligned so the counts line up vertically, then the group
+    name — both to the LEFT of the bars. Hovering a bar shows its
+    share and its people count; clicking one selects it (single
+    selection, shown in the orange highlight) and the click
+    handler in the rendered document pins the same figures as a
+    text line under the chart (see
+    :func:`_segment_echarts_document`), so no figure is ever
+    carried by colour alone. Each datum carries its own plain
+    ``detail`` string for that handler. Kept separate from
+    rendering so the options can be unit-checked directly.
+    """
+    names = [str(g) for g in agg["group"]]
+    shares = [round(float(m) * 100, 1) for m in agg["mean"]]
+    counts = [int(n) for n in agg["size"]]
+    max_share = max(shares) if shares else 0.0
+    data = [
+        {
+            "value": share,
+            "groupName": name,
+            "people": count,
+            "detail": _segment_detail_text(name, share, count),
+            "itemStyle": {"color": CHART_ACCENT},
+        }
+        for name, share, count in zip(names, shares, counts)
+    ]
+    return {
+        "animation": True,
+        "animationDuration": 1100,
+        "animationEasing": "cubicOut",
+        "title": {
+            "text": f"Share who left, by {title.lower()}",
+            "left": "3%",
+            "top": 0,
+            "textStyle": {
+                "color": CHART_ACCENT,
+                "fontSize": 16,
+                "fontWeight": "bold",
+            },
+        },
+        "grid": {
+            "left": "3%",
+            "right": "8%",
+            "top": 44,
+            "bottom": "4%",
+            "containLabel": True,
+        },
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { var d = p.data; return d.groupName "
+                "+ '<br/>' + d.value.toFixed(1) + '% left · ' "
+                "+ d.people.toLocaleString('en-US') + ' people'; }"
+            ),
+        },
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "max": round(max_share * 1.22, 1) if max_share else 1,
+            "name": "Share who left (%)",
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 13},
+            "splitLine": {"lineStyle": {"color": CHART_GRID}},
+        },
+        "yAxis": {
+            "type": "category",
+            "inverse": True,
+            # "Name<TAB>count" — the axis-label formatter below
+            # splits the pair into its two fixed-width columns.
+            "data": [
+                f"{name}\t{count:,}"
+                for name, count in zip(names, counts)
+            ],
+            "axisTick": {"show": False},
+            "axisLabel": {
+                "fontSize": 12,
+                "formatter": js_fn(
+                    "function (value) { var parts = "
+                    "value.split('\\t'); return '{count|' "
+                    "+ parts[1] + '} {name|' + parts[0] + '}'; }"
+                ),
+                "rich": {
+                    "count": {
+                        "width": 58,
+                        "align": "right",
+                        "fontSize": 11,
+                        "color": "#555555",
+                    },
+                    "name": {
+                        "width": 190,
+                        "align": "left",
+                        "fontSize": 12,
+                        "color": "#31333F",
+                    },
+                },
+            },
+        },
+        "series": [{
+            "type": "bar",
+            "data": data,
+            "barWidth": "62%",
+            "selectedMode": "single",
+            "select": {"itemStyle": {"color": CHART_HIGHLIGHT}},
+            "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT}},
+            "label": {
+                "show": True,
+                "position": "right",
+                "fontSize": 11,
+                "color": "#333333",
+                "formatter": "{c}%",
+            },
+        }],
+    }
+
+
+def _segment_echarts_document(options: dict, height_px: int,
+                              detail_id: str) -> str:
+    """The self-contained ECharts document for a segment chart,
+    plus its pinned detail line.
+
+    Built on :func:`dashboard_lib.ui.echarts_document` (the app's
+    helper for charts on hidden tabs); the detail ``<div>`` and
+    the click handler are added inside the same document, under
+    the chart. Clicking a bar selects it in the chart (orange) and
+    writes the bar's own ``detail`` string into the div as text;
+    until then the div carries a short instruction line.
+    """
+    doc = echarts_document(options, height_px)
+    detail = (
+        f'<div id="{detail_id}" style="font-family: '
+        f"'Source Sans Pro', sans-serif; font-size: 14px; "
+        f'color: #31333F; padding: 6px 4px 2px 4px;">'
+        f"Click a bar to pin its figures here.</div>"
+        f"<script>\n"
+        f"  chart.on('click', function (p) {{\n"
+        f"    if (p.data && p.data.detail) {{\n"
+        f"      document.getElementById(\"{detail_id}\")"
+        f".textContent = p.data.detail;\n"
+        f"      chart.dispatchAction({{type: 'select', "
+        f"seriesIndex: 0, dataIndex: p.dataIndex}});\n"
+        f"    }}\n"
+        f"  }});\n"
+        f"</script>\n"
+    )
+    return doc.replace("</body>", detail + "</body>")
 
 
 def _render_segment_breakdowns(df: pd.DataFrame) -> None:
-    """Horizontal bar charts of attrition rate by department and job role.
+    """Interactive bar charts of attrition rate by department and
+    job role — who left, by group.
 
-    Reconstructs the categorical label from the one-hot columns (our processed
-    frame drops the original string columns at encoding time). The bars are
-    sorted ascending so the highest-attrition rows sit at the top, the first
-    thing the eye lands on.
+    The figures are the segment aggregation the page has always
+    shown (:func:`segment_breakdown`); only the rendering changed,
+    from static figures to ECharts charts the reader can hover
+    and click.
     """
     st.subheader("Where is attrition concentrated?")
     st.caption(
-        "Each bar is the share of employees in that group who have left. "
-        "Start with the groups that have both a high bar and a large "
-        "*n* — *n* is simply the number of people in the group."
+        "All years in the data, 2021–2025. Each bar is the share of "
+        "employees in that group who have left; the number to the "
+        "left of each bar is how many people are in that group. "
+        "Start with the groups that have both a high bar and a "
+        "large count. Click a bar to pin its figures under the "
+        "chart."
     )
 
-    seg_cols = st.columns(2)
-    for ax_col, prefix, title in [
-        (seg_cols[0], "Department", "Department"),
-        (seg_cols[1], "JobRole", "Job role"),
+    for prefix, title, detail_id in [
+        ("Department", "Department", "wi-seg-detail-department"),
+        ("JobRole", "Job role", "wi-seg-detail-job-role"),
     ]:
-        onehot_cols = [c for c in df.columns if c.startswith(f"{prefix}_")]
-        if not onehot_cols:
+        agg = segment_breakdown(df, prefix)
+        if agg.empty:
             continue
-
-        # Reconstruct the categorical label from one-hot columns.
-        label = df[onehot_cols].idxmax(axis=1).str.replace(f"{prefix}_", "", regex=False)
-        agg = (
-            pd.DataFrame({"group": label, "Attrition": df["Attrition"]})
-            .groupby("group")["Attrition"]
-            .agg(["mean", "size"])
-            .sort_values("mean", ascending=True)
+        # Height grows with the number of groups so bar labels
+        # stay readable, as the static figures' height did.
+        height_px = int(max(280, 36 * len(agg) + 70))
+        components.html(
+            _segment_echarts_document(
+                _segment_echarts_options(agg, title),
+                height_px, detail_id),
+            height=height_px + 40,
         )
-
-        fig, ax = plt.subplots(figsize=_segment_figsize(len(agg)))
-        ax.barh(agg.index, agg["mean"] * 100, color=PALETTE[0], alpha=0.85)
-        for i, (rate, n) in enumerate(zip(agg["mean"], agg["size"])):
-            ax.text(rate * 100 + 0.3, i, f"n={n}", va="center", fontsize=8, color="#555")
-        # Headroom past the longest bar so the "n=" labels beside the
-        # bars always land inside the axes instead of past the edge.
-        ax.set_xlim(0, float(agg["mean"].max()) * 100 * 1.22)
-        ax.set(xlabel="Share who left (%)", title=f"Share who left, by {title.lower()}")
-        ax.tick_params(labelsize=9)
-        ax.title.set_size(11)
-        ax.grid(axis="x", alpha=0.3)
-        fig.tight_layout()
-        ax_col.pyplot(fig, use_container_width=True)
-        plt.close(fig)
 
 
 def cumulative_department_leavers(df: pd.DataFrame) -> pd.DataFrame:
@@ -532,8 +697,8 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         "Turnover here means the share of that department's people who "
         "left. In a real company, this table would list that company's "
         f"own departments — these are the {tenant['n_departments']} "
-        f"departments of {tenant['name']}, the fictional example "
-        "company in this demo."
+        f"departments of {tenant['name']}, the example company "
+        "shown on this page."
     )
 
 
@@ -662,66 +827,156 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
     st.dataframe(display, hide_index=True, use_container_width=True)
 
 
-def manager_leaving_table(df: pd.DataFrame, min_reports: int = 8,
-                          top_n: int = 10) -> pd.DataFrame:
-    """Leaving by manager: team size, number left, share left.
+# Group keys kept out of the global drivers chart on top of the
+# protected characteristics (which reasons.panel_reasons and the
+# Ask-the-Data reasons answer likewise never present as reasons):
+# age and stock options are not shown as overall drivers here, by
+# direction, even though the grouping produces them.
+_GLOBAL_EXCLUDED_KEYS = PROTECTED_KEYS + ("StockOptionLevel",)
 
-    One row per manager with at least ``min_reports`` people in
-    their team (smaller teams swing too wildly to judge), worst
-    share first. The manager's quality rating travels with the
-    row — it is the model's single biggest reason people leave.
+
+def _global_reason_name(key: str) -> str:
+    """The plain-English display name for one grouped reason key —
+    the same naming the Ask-the-Data reasons answer uses."""
+    if key == MANAGER_GROUP_KEY:
+        return key
+    if key in _REASON_LABELS:
+        return _REASON_LABELS[key]
+    return _ONEHOT_FAMILY_LABELS.get(key, key)
+
+
+def grouped_global_importance(frames: dict, models: dict,
+                              top_n: int = 15) -> pd.DataFrame:
+    """The top grouped reasons people leave, across the test set.
+
+    The grouped counterpart of the old raw-feature ranking: the
+    same pre-computed test-set SHAP values, grouped into
+    real-world reasons by
+    :func:`dashboard_lib.reasons.grouped_mean_abs` — the grouping
+    the Ask-the-Data reasons answer uses — so the two can never
+    tell different stories, ``_log`` duplicates fold into their
+    base reason, one-hot families count once, and the two manager
+    features form the single "Their manager" reason, which the
+    grouping ranks first. Protected characteristics never appear
+    as reasons, and the Age and Stock options groups are excluded
+    by direction even though the grouping produces them. Returns
+    ``key`` / ``name`` / ``importance`` rows, strongest first, at
+    most ``top_n`` of them; every ``name`` is the plain-English
+    label, never a raw feature name.
     """
-    agg = (
-        df.groupby("ManagerName")
-        .agg(team=("Attrition", "size"),
-             left=("Attrition", "sum"),
-             quality=("ManagerQuality", "first"))
-        .reset_index()
-    )
-    agg = agg[agg["team"] >= min_reports].copy()
-    agg["pct"] = agg["left"] / agg["team"] * 100
-    agg = agg.sort_values(
-        ["pct", "left", "ManagerName"],
-        ascending=[False, False, True],
-    ).head(top_n)
-    return agg.reset_index(drop=True)
-
-
-def _render_leaving_by_manager(df: pd.DataFrame) -> None:
-    """Leaving by manager — where weak management is costing people."""
-    st.subheader("Leaving by manager")
-    st.markdown("People leave managers. This is where it is happening.")
-    agg = manager_leaving_table(df)
-    if agg.empty:
-        st.info("No manager has a big enough team to judge fairly.")
-        return
-    table = pd.DataFrame(
+    shap_frame = pd.DataFrame(
+        models["shap_test"],
+        columns=list(frames["X_test"].columns))
+    means = grouped_mean_abs(shap_frame)
+    rows = [
         {
-            "Manager": agg["ManagerName"],
-            "Manager rating (of 4)": agg["quality"].astype(int),
-            "Team size": agg["team"].astype(int).map("{:,}".format),
-            "People who left": agg["left"].astype(int).map(
-                "{:,}".format),
-            "Share who left": agg["pct"].map("{:.1f}%".format),
+            "key": str(key),
+            "name": _global_reason_name(str(key)),
+            "importance": float(value),
         }
-    )
-    st.dataframe(table, hide_index=True, use_container_width=True)
-    st.caption(
-        "Only managers with at least 8 people in their team are "
-        "shown — smaller teams swing too wildly to judge fairly. "
-        "The manager rating is how strongly that manager supports "
-        "their team, on the same 1–4 scale the model uses: it is "
-        "the single biggest reason people leave in this data."
-    )
+        for key, value in means.items()
+        if str(key) not in _GLOBAL_EXCLUDED_KEYS
+    ]
+    return pd.DataFrame(rows).head(top_n).reset_index(drop=True)
+
+
+def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
+    """ECharts options for the grouped global drivers chart.
+
+    Animated horizontal bars in the app's blue (the static figure
+    this replaces was purple), strongest reason at the top, the
+    value axis starting at zero, each bar's value written at its
+    end, and a hover tooltip carrying the exact value. Kept
+    separate from rendering so the options can be unit-checked
+    directly.
+    """
+    names = [str(n) for n in importance["name"]]
+    values = [float(v) for v in importance["importance"]]
+    max_value = max(values) if values else 0.0
+    data = [
+        {
+            "value": value,
+            "groupName": name,
+            "itemStyle": {"color": CHART_ACCENT},
+        }
+        for name, value in zip(names, values)
+    ]
+    return {
+        "animation": True,
+        "animationDuration": 1100,
+        "animationEasing": "cubicOut",
+        "title": {
+            "text": "Top 15 reasons people leave, across the whole workforce",
+            "left": "3%",
+            "top": 0,
+            "textStyle": {
+                "color": CHART_ACCENT,
+                "fontSize": 16,
+                "fontWeight": "bold",
+            },
+        },
+        "grid": {
+            "left": "3%",
+            "right": "8%",
+            "top": 44,
+            "bottom": "4%",
+            "containLabel": True,
+        },
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { return p.data.groupName + '<br/>' "
+                "+ 'Average push toward or away from leaving: ' "
+                "+ p.value; }"
+            ),
+        },
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "max": round(max_value * 1.22, 4) if max_value else 1,
+            "name": (
+                "Average push toward or away from leaving "
+                "(bigger = stronger reason)"
+            ),
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 13},
+            "splitLine": {"lineStyle": {"color": CHART_GRID}},
+        },
+        "yAxis": {
+            "type": "category",
+            "inverse": True,
+            "data": names,
+            "axisTick": {"show": False},
+            "axisLabel": {"fontSize": 12, "color": "#31333F"},
+        },
+        "series": [{
+            "type": "bar",
+            "data": data,
+            "barWidth": "62%",
+            "label": {
+                "show": True,
+                "position": "right",
+                "fontSize": 11,
+                "color": "#333333",
+                "formatter": js_fn(
+                    "function (p) { return "
+                    "Number(p.value).toFixed(3); }"
+                ),
+            },
+        }],
+    }
 
 
 def _render_global_feature_importance(frames: dict, models: dict) -> None:
-    """Global feature importance as mean-|SHAP| across the test set.
+    """Global feature importance as grouped mean-|SHAP| across the
+    test set.
 
-    The per-employee Risk Explorer answers "why this person?"; this section
-    answers "what drives attrition *overall*?" by averaging absolute SHAP
-    values across everyone in the held-out test split. We pre-compute the
-    SHAP values at export time, so this panel is just a sort + plot.
+    The per-employee Risk Explorer answers "why this person?"; this
+    section answers "what drives attrition *overall*?" by averaging
+    absolute SHAP values across everyone in the held-out test
+    split, grouped into plain-English reasons (see
+    :func:`grouped_global_importance`). We pre-compute the SHAP
+    values at export time, so this panel is just a group + plot.
     """
     st.subheader("What drives attrition overall?")
     st.caption(
@@ -733,27 +988,11 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
         "leave* model the most, whichever way it pushed each person."
     )
 
-    shap_test = models["shap_test"]
-    feature_names = frames["X_test"].columns.tolist()
-
-    # Mean absolute SHAP per feature — standard global-importance summary.
-    mean_abs = np.abs(shap_test).mean(axis=0)
-    importance = (
-        pd.DataFrame({"feature": feature_names, "importance": mean_abs})
-        .sort_values("importance", ascending=True)
-        .tail(15)
-    )
-
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.barh(importance["feature"], importance["importance"], color=PALETTE[4], alpha=0.85)
-    ax.set(
-        xlabel="Average push toward or away from leaving (bigger = stronger reason)",
-        title="Top 15 reasons people leave, across the whole workforce",
-    )
-    ax.grid(axis="x", alpha=0.3)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    importance = grouped_global_importance(frames, models)
+    # Height grows with the number of bars, as the static figure's did.
+    height_px = int(max(320, 34 * len(importance) + 90))
+    echarts_html(
+        _global_importance_echarts_options(importance), height_px)
 
 
 def _render_classifier_metrics(frames: dict, models: dict) -> None:

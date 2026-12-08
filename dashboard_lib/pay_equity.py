@@ -55,7 +55,7 @@ def render_pay_equity(frames: dict) -> None:
 
     st.markdown(
         "This page checks **where pay sits against the pay bands** — "
-        "the ranges the company sets for each department and job level. "
+        "the pay band the company sets for each department and job level. "
         "It is the pay-position companion to the Fairness Audit: that "
         "page checks the *model*, this page checks the *pay itself*."
     )
@@ -64,8 +64,7 @@ def render_pay_equity(frames: dict) -> None:
         "person's pay to the middle of their pay band. **1.00 means "
         "exactly at the middle.** 0.90 means paid 10% below the middle; "
         "1.10 means 10% above it. A healthy workforce clusters around "
-        "1.00, with most people inside their band (between 0.80 and "
-        "1.20 of the middle here)."
+        "1.00, with most people inside their band."
     )
 
     _render_cost_to_fix(df)
@@ -79,15 +78,18 @@ def render_pay_equity(frames: dict) -> None:
         "inspired by the open-source hr-people-analytics-pipeline by "
         "gastonjrodriguez (GitHub); the implementation is original to "
         f"this codebase and runs on {frames['tenant']['name']}'s "
-        "fictional data."
+        "data."
     )
 
     # The pointer to the full audit — Melissa's exact wording,
     # verbatim, at the bottom of the page. Do not reword.
     st.markdown(
-        "The full pay audit lives in Pay Equity & Compensation Intelligence — the starting gap, what fair reasons explain, what's left over, the group-by-group flags, and the costed fix, worked end to end: https://total-rewards-intelligence.streamlit.app/"
+        "The full pay audit lives in Pay Equity & Compensation Intelligence — the starting gap, what fair reasons explain, what's left over, the group-by-group flags, and the costed fix, worked end to end: "
+        '<a href="https://total-rewards-intelligence.streamlit.app/" target="_blank" rel="noopener">https://total-rewards-intelligence.streamlit.app/</a>'
+        " (opens in a new tab — close that tab to come back here)"
         "\n\n"
-        "This page keeps only the summary, because here pay matters as one reason people leave."
+        "This page keeps only the summary, because here pay matters as one reason people leave.",
+        unsafe_allow_html=True,
     )
 
 

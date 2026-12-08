@@ -18,17 +18,36 @@ from __future__ import annotations
 
 import re
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
 from .artifacts import build_shap_explainer
 from .best_fix import render_best_fix
-from .config import CHART_ACCENT, SURVIVAL_XMAX_YEARS
+from .config import CHART_ACCENT, CHART_GRID, SURVIVAL_XMAX_YEARS
 from .exit_story import render_exit_story
 from .reasons import _reason_for, group_shap_reasons, panel_reasons
 from .recommendations import build_recommendations
-from .ui import decode_onehot, tier_badge, tier_thresholds_markdown
+from .ui import (
+    decode_onehot,
+    echarts_html,
+    js_fn,
+    tier_badge,
+    tier_thresholds_markdown,
+)
+
+# How long this page's ECharts figures take to draw themselves.
+# The survival line drawing itself shows the sequence of the
+# forecast — the chance of still being here falling year by
+# year — and the reasons bars grow to their lengths, strongest
+# reason last to settle. Both re-animate when the selected
+# person changes (animation on data update), so a new person's
+# chart is visibly *theirs*, not a silent swap.
+SURVIVAL_ANIM_MS = 1400
+REASONS_ANIM_MS = 1100
+
+# The "how long they actually stayed" marker on the survival
+# chart: the same strong red the static chart used.
+STAYED_MARKER_COLOR = "#D62728"
 
 # Re-exported for the test suites (the grouping itself lives in
 # dashboard_lib.reasons, shared with the Exit Story).
@@ -46,7 +65,7 @@ def _employee_option_label(row: int, name: str, tier: str, prob: float,
 
     e.g. "Margaret Watts (#1565) — High Risk (97.3%) — Already left
     the company". The name comes from the data itself (the build
-    gives every fictional employee a unique made-up name). The
+    gives every employee a unique made-up name). The
     "(#NNNN)" segment carries the row index — the picker parses it
     back out with a regex.
     """
@@ -107,11 +126,19 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     shap_series = _compute_shap(models, X_full, emp_id,
                                 frames["tenant"]["id"])
 
-    left, right = st.columns(2)
-    with left:
-        _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row)
-    with right:
-        _render_shap_panel(shap_series, emp_row)
+    # Full-width stacked sections, never side by side: in the old
+    # two-column layout the survival chart and the reasons panels
+    # sat next to each other and their headings ("How likely is
+    # this person to still be here, year by year?" / "The reasons
+    # behind this person's risk") collided and were truncated.
+    # Order: (1) the person's survival chart, (2) the reasons —
+    # "What's pushing them out" then "What's holding them here" —
+    # then the recommendations, the Exit Story and the Best-Fix
+    # Finder, in the relative order they have always had.
+    _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row)
+
+    st.divider()
+    _render_shap_panel(shap_series, emp_row)
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
@@ -359,6 +386,167 @@ def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int,
     return pd.Series(shap_values, index=X_full.columns)
 
 
+def _survival_echarts_options(sf, stayed_years: float) -> dict:
+    """ECharts options for one person's Cox survival forecast.
+
+    ``sf`` is the lifelines survival-function frame for this one
+    employee (index = years, single column = chance of still
+    being here) — the exact values the old static chart plotted,
+    from the same ``predict_survival_function`` call; only the
+    rendering changed. The line is a step line ("post" steps, as
+    before), capped at ``SURVIVAL_XMAX_YEARS`` (20) on the x-axis
+    for the same reason as everywhere else in the app: past 20
+    years the line is flat for almost everyone and squashes the
+    readable part into the left edge. If the model's own times
+    step over the cap, one point at exactly 20 years carries the
+    last value at or before it, so the drawn line ends on the
+    same value the static chart showed at the cap.
+
+    The line draws itself on load and again when the person
+    changes (``animationDuration`` + ``animationDurationUpdate``):
+    the draw *is* the sequence of the forecast, the chance of
+    still being here falling year by year. Colours are strong and
+    never the only signal: the app-blue line is labelled by its
+    axis and title, the red dashed vertical marker carries its
+    own text label ("How long they actually stayed = Ny"), the
+    grey dashed line is the 50% reference, and the key values are
+    also written out as text under the chart (see
+    :func:`_render_survival_curve`). Kept separate from rendering
+    so the options can be unit-checked directly.
+    """
+    stayed = float(stayed_years)
+    points: list[list[float]] = []
+    for x, y in zip(sf.index, sf.iloc[:, 0]):
+        x, y = float(x), float(y)
+        if x <= SURVIVAL_XMAX_YEARS:
+            points.append([x, y])
+        else:
+            if points and points[-1][0] < SURVIVAL_XMAX_YEARS:
+                points.append(
+                    [float(SURVIVAL_XMAX_YEARS), points[-1][1]])
+            break
+    return {
+        "animation": True,
+        "animationDuration": SURVIVAL_ANIM_MS,
+        "animationEasing": "cubicOut",
+        "animationDurationUpdate": SURVIVAL_ANIM_MS,
+        "animationEasingUpdate": "cubicOut",
+        "title": {
+            "text": ("Fair Cox model (predicts when people leave) "
+                     "— forecast for this person"),
+            "left": "3%",
+            "top": 0,
+            "textStyle": {
+                "color": "#333333",
+                "fontSize": 14,
+                "fontWeight": "bold",
+            },
+        },
+        "grid": {
+            "left": "3%",
+            "right": "4%",
+            "top": 56,
+            "bottom": 56,
+            "containLabel": True,
+        },
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { return 'Year ' + p.value[0] + "
+                "'<br/>Chance of still being here: ' + "
+                "Math.round(p.value[1] * 100) + '%'; }"
+            ),
+        },
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "max": SURVIVAL_XMAX_YEARS,
+            "name": "Years",
+            "nameLocation": "middle",
+            "nameGap": 30,
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 14},
+            "splitLine": {"show": False},
+        },
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 1,
+            "name": "Chance of still being here",
+            "axisLabel": {
+                "fontSize": 12,
+                "formatter": js_fn(
+                    "function (v) { return Math.round(v * 100) "
+                    "+ '%'; }"
+                ),
+            },
+            "nameTextStyle": {"fontSize": 14},
+            "splitLine": {"lineStyle": {"color": CHART_GRID}},
+        },
+        "series": [{
+            "type": "line",
+            "step": "end",
+            "symbol": "none",
+            "name": "Chance of still being here",
+            "data": points,
+            "lineStyle": {"width": 3, "color": CHART_ACCENT},
+            "itemStyle": {"color": CHART_ACCENT},
+            "markLine": {
+                "silent": True,
+                "symbol": "none",
+                "data": [
+                    {
+                        "xAxis": stayed,
+                        "lineStyle": {
+                            "color": STAYED_MARKER_COLOR,
+                            "type": "dashed",
+                            "width": 2.5,
+                        },
+                        "label": {
+                            "show": True,
+                            "color": STAYED_MARKER_COLOR,
+                            "fontSize": 12,
+                            "fontWeight": "bold",
+                            "formatter": (
+                                "How long they actually stayed "
+                                f"= {stayed:.0f}y"
+                            ),
+                        },
+                    },
+                    {
+                        "yAxis": 0.5,
+                        "lineStyle": {
+                            "color": "gray",
+                            "type": "dashed",
+                            "width": 1,
+                        },
+                        "label": {"show": False},
+                    },
+                ],
+            },
+        }],
+    }
+
+
+# Shorter alias, following the "<thing>_echarts_options" naming
+# used across the app for these builders.
+_person_survival_echarts_options = _survival_echarts_options
+
+
+def _survival_chance_at(sf, years: float) -> float:
+    """The forecast chance of still being here at ``years``: the
+    step curve's value at the last model time at or before it."""
+    xs = [float(x) for x in sf.index]
+    ys = [float(v) for v in sf.iloc[:, 0]]
+    value = ys[0]
+    for x, y in zip(xs, ys):
+        if x <= years:
+            value = y
+        else:
+            break
+    return value
+
+
 def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     """Cox-predicted individual survival curve, with their observed tenure overlaid."""
     st.subheader("How likely is this person to still be here, year by year?")
@@ -373,35 +561,26 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     emp_cox = cox_fair.iloc[[emp_id]].drop(columns=["SurvivalTime", "EventObserved"])
     sf = cph_fair.predict_survival_function(emp_cox)
 
-    fig, ax = plt.subplots(figsize=(6, 4))
-    # Full-strength colours and thick lines throughout: at the old
-    # weights the curve read as a faint wash and the marker for how
-    # long the person actually stayed was nearly invisible.
-    ax.step(sf.index, sf.iloc[:, 0], where="post",
-            color=CHART_ACCENT, lw=2.5)
-    ax.axhline(0.5, color="gray", ls="--", lw=0.8, alpha=0.6)
-    ax.axvline(
-        emp_row["SurvivalTime"],
-        color="#D62728",
-        ls="--",
-        lw=2.5,
-        label=f"How long they actually stayed = {emp_row['SurvivalTime']:.0f}y",
+    # Animated ECharts through the app's self-sizing document
+    # helper (ui.echarts_html — the established pattern from the
+    # Survival Curves tab): this tab's content can mount while
+    # hidden, and the helper's explicit pixel height is what
+    # guarantees the chart measures a real container and draws.
+    echarts_html(
+        _survival_echarts_options(sf, emp_row["SurvivalTime"]), 420)
+    # The same forecast in words, so the chart's key values are
+    # on the page as text, not only as a drawn line: the chances
+    # at 1, 5 and 10 years, read off the same step curve the
+    # chart draws, and how long the person actually stayed.
+    st.markdown(
+        f"In words: the model gives this person about a "
+        f"**{_survival_chance_at(sf, 1) * 100:.0f}%** chance of "
+        f"still being here after 1 year, "
+        f"**{_survival_chance_at(sf, 5) * 100:.0f}%** after 5 years "
+        f"and **{_survival_chance_at(sf, 10) * 100:.0f}%** after "
+        f"10 years. They actually stayed "
+        f"**{float(emp_row['SurvivalTime']):.0f} years**."
     )
-    ax.set(
-        xlabel="Years",
-        ylabel="Chance of still being here",
-        ylim=(0, 1.02),
-        # Same 20-year cap as the Survival Curves tab: the model's
-        # line technically runs as far as the longest tenure in the
-        # data, but past 20 years it is flat for almost everyone and
-        # the interesting part gets squashed into the left edge.
-        xlim=(0, SURVIVAL_XMAX_YEARS),
-        title="Fair Cox model (predicts when people leave) — forecast for this person",
-    )
-    ax.legend(fontsize=8)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
@@ -414,45 +593,147 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
 # family into one entry — and labelled in plain English with the
 # person's own value. The panels then apply Melissa's display
 # rules: protected characteristics are never reasons, "Job
-# level" appears only as a push toward leaving, and the holding
-# panel shows only her stay factors (their manager, appreciation,
-# culture, pay, benefits, learning and development, team,
-# work-life balance) — never a backfilled non-stay factor.
+# level" appears only as a push toward leaving, the Age group
+# and the Stock options group are excluded from the pushing-out
+# panel entirely (they are not reasons people leave — see
+# reasons.PUSH_EXCLUDED_KEYS), and the holding panel shows only
+# her stay factors (their manager, appreciation, culture, pay,
+# benefits, learning and development, team, work-life balance)
+# — never a backfilled non-stay factor. Both panels are animated
+# ECharts horizontal bar charts (see
+# _reasons_panel_echarts_options).
 # ---------------------------------------------------------------------------
 
-def _panel_figure(contrib: pd.DataFrame, color: str):
-    """One reasons panel as a matplotlib figure.
+def _reasons_panel_echarts_options(contrib: pd.DataFrame,
+                                     color: str) -> dict:
+    """ECharts options for one reasons panel (push or holding).
 
-    The axis carries the plain factor names only — the combined
-    "Time at this company — 0 years" labels used to run off the
-    chart's left edge and get cut. The person's own value now sits
-    at the end of each bar, with the axis widened both ways so
-    there is always room for it. ``contrib`` must already be in
-    display order (weakest first — barh draws the first row at the
-    bottom, so the strongest reason lands on top).
+    ``contrib`` is one panel frame from
+    :func:`dashboard_lib.reasons.panel_reasons` — the same grouped
+    SHAP values the old static chart plotted, in panel order
+    (strongest first); the category axis is inverted so the
+    strongest reason still lands on top. Only the rendering
+    changed. The bars grow to their lengths on load and again
+    when the person changes (``animationDuration`` +
+    ``animationDurationUpdate``).
+
+    Direct labels, no chart junk: the plain reason name is the
+    axis label, and the person's own value for that reason sits
+    at the end of every bar as its label ("1 of 4" on the
+    "Their manager" bar) — never colour alone. The hover tooltip
+    spells the bar out in full: the reason name with the person's
+    own value ("Their manager — 1 of 4") plus the exact SHAP
+    value. ``color`` carries the panel's existing colour
+    semantics — the red family for pushes toward leaving, the
+    blue family for holds — and the axis is widened both ways
+    (the old chart's ±1.5× rule) so the end labels always have
+    room and the two panels share a comparable scale. Kept
+    separate from rendering so the options can be unit-checked
+    directly.
     """
-    fig, ax = plt.subplots(
-        figsize=(6, max(2.4, 0.62 * len(contrib) + 0.9)))
-    ax.barh(contrib["name"], contrib["shap"], color=color)
-    ax.axvline(0, color="black", lw=0.7)
+    names = [str(n) for n in contrib["name"]]
+    data = [
+        {
+            "value": float(r.shap),
+            "personValue": str(r.value),
+        }
+        for r in contrib.itertuples()
+    ]
     lim = float(contrib["shap"].abs().max()) if len(contrib) else 1.0
-    pad = lim * 0.04
-    ax.set_xlim(-lim * 1.5, lim * 1.5)
-    for y, (value_text, v) in enumerate(
-            zip(contrib["value"], contrib["shap"])):
-        if not value_text:
-            continue
-        if v >= 0:
-            ax.text(v + pad, y, value_text, va="center", ha="left",
-                    fontsize=9, color="#333333")
-        else:
-            ax.text(v - pad, y, value_text, va="center", ha="right",
-                    fontsize=9, color="#333333")
-    ax.set(
-        xlabel="How strongly each reason pushes (the explainer, SHAP)",
-    )
-    fig.tight_layout()
-    return fig
+    # Every bar in a panel pulls the same way (push > 0, hold < 0),
+    # so the person's-value labels all sit at the same end: past
+    # the bar end, away from zero.
+    label_position = "left" if data and data[0]["value"] < 0 else "right"
+    return {
+        "animation": True,
+        "animationDuration": REASONS_ANIM_MS,
+        "animationEasing": "cubicOut",
+        "animationDurationUpdate": REASONS_ANIM_MS,
+        "animationEasingUpdate": "cubicOut",
+        "grid": {
+            "left": "3%",
+            "right": "4%",
+            "top": 24,
+            "bottom": 56,
+            "containLabel": True,
+        },
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { var pv = p.data.personValue; "
+                "var head = pv ? p.name + ' — ' + pv : p.name; "
+                "var v = Number(p.value); return head + '<br/>' + "
+                "'Push from the explainer (SHAP): ' + "
+                "(v >= 0 ? '+' : '') + v.toFixed(2); }"
+            ),
+        },
+        "xAxis": {
+            "type": "value",
+            "min": -lim * 1.5,
+            "max": lim * 1.5,
+            "name": "How strongly each reason pushes (the explainer, SHAP)",
+            "nameLocation": "middle",
+            "nameGap": 30,
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 14},
+            "splitLine": {"lineStyle": {"color": CHART_GRID}},
+        },
+        "yAxis": {
+            "type": "category",
+            "inverse": True,
+            "data": names,
+            "axisLabel": {"fontSize": 12, "color": "#333333"},
+            "axisTick": {"show": False},
+        },
+        "series": [{
+            "type": "bar",
+            "data": data,
+            "barWidth": "58%",
+            "itemStyle": {"color": color},
+            "label": {
+                "show": True,
+                "position": label_position,
+                "fontSize": 12,
+                "color": "#333333",
+                "formatter": js_fn(
+                    "function (p) { return p.data.personValue "
+                    "|| ''; }"
+                ),
+            },
+            "markLine": {
+                "silent": True,
+                "symbol": "none",
+                "label": {"show": False},
+                "lineStyle": {"color": "#333333", "width": 1},
+                "data": [{"xAxis": 0}],
+            },
+        }],
+    }
+
+
+# Shorter alias, following the "<thing>_echarts_options" naming
+# used across the app for these builders.
+_panel_echarts_options = _reasons_panel_echarts_options
+
+
+def _reasons_panel_height(n_bars: int) -> int:
+    """Pixel height for a reasons panel: room for every bar, its
+    end label and the axis name (the old static figure allowed
+    ~0.62in per bar plus its axis)."""
+    return int(max(230, 62 * int(n_bars) + 110))
+
+
+def _panel_in_words(contrib: pd.DataFrame) -> str:
+    """One panel's bars as a plain sentence — the same names, the
+    person's own values and the exact SHAP pushes the chart
+    draws, as text on the page (the chart is never the only
+    place its values live)."""
+    bits = []
+    for r in contrib.itertuples():
+        head = (f"{r.name} — {r.value}" if str(r.value)
+                else str(r.name))
+        bits.append(f"{head} ({float(r.shap):+.2f})")
+    return "In words: " + "; ".join(bits) + "."
 
 
 def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
@@ -473,22 +754,20 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
 
     st.markdown("**What's pushing them out**")
     if len(push):
-        # Weakest first in the frame → strongest bar on top.
-        fig = _panel_figure(push.sort_values("shap"), "#F44336")
-        st.pyplot(fig)
-        plt.close(fig)
+        # Panel order is strongest first; the inverted category
+        # axis keeps the strongest bar on top.
+        echarts_html(_reasons_panel_echarts_options(push, "#F44336"),
+                     _reasons_panel_height(len(push)))
+        st.markdown(_panel_in_words(push))
     else:
         st.markdown("Nothing in the model is pushing this person "
                     "toward leaving.")
 
     st.markdown("**What's holding them here**")
     if len(hold):
-        # Hold values are negative; weakest (closest to zero) first
-        # in the frame → strongest hold on top.
-        fig = _panel_figure(hold.sort_values("shap", ascending=False),
-                            "#2196F3")
-        st.pyplot(fig)
-        plt.close(fig)
+        echarts_html(_reasons_panel_echarts_options(hold, "#2196F3"),
+                     _reasons_panel_height(len(hold)))
+        st.markdown(_panel_in_words(hold))
     else:
         st.markdown("Very little is holding this person here.")
 
