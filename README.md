@@ -8,13 +8,13 @@ identifies flight-risk factors.
 
 What the dashboard demonstrates:
 
-- **Board View** — the one-page summary for the top of the company:
+- **Overview** — the one-page summary for the top of the company:
   what people leaving cost (replacement cost at 1.0 × annual salary),
   the expected leavers and money at risk over the next 12 months,
   whether the company is losing its top performers, an approximate
   five-year turnover trend, three automatically picked watch-outs,
   and a summary paragraph the app writes itself from those numbers
-- **Attrition prediction** — flight-risk tiers for the workforce (Overview)
+- **Attrition prediction** — flight-risk tiers for the workforce (Why People Leave)
 - **Explainable risk** — per-employee Cox survival forecast with SHAP
   explanations of *why* someone is at risk (Risk Explorer), plus a
   **Best-Fix Finder** that re-scores the selected employee under four
@@ -29,7 +29,7 @@ What the dashboard demonstrates:
   and the share of people paid below / within / above their band, by
   department and by gender (Pay & Equity) — and what it would cost to
   lift everyone below the middle of their band up to the middle. The
-  Overview also reports how many leavers left early, in their first
+  Why People Leave also reports how many leavers left early, in their first
   year or two
 - **Hiring funnel** — candidates by source through the hiring stages,
   with yield, time-to-fill, and time-to-hire (Hiring Funnel)
@@ -41,7 +41,7 @@ was generated so that top performers who are under-rewarded (pay below
 the middle of their band, or a weak benefits package) are distinctly
 more likely to leave — "stars get poached" — while rewarded top
 performers and low performers are a little more likely to stay. The
-Board View's regretted-loss figures come from this.
+Overview's regretted-loss figures come from this.
 
 > Demonstration / replication note: This app — hosted on Streamlit
 > Community Cloud from this GitHub repository — replicates the
@@ -68,7 +68,7 @@ Board View's regretted-loss figures come from this.
 > and runs on the active company's own data and models.
 
 > The **Pay & Equity** page, the **Hiring Funnel** page, and the
-> Overview's **leaving-early** figures use standard HR measures —
+> Why People Leave's **leaving-early** figures use standard HR measures —
 > compa-ratio and band position, early turnover, funnel yield,
 > time-to-fill, and time-to-hire — whose use here was inspired by the
 > open-source hr-people-analytics-pipeline by gastonjrodriguez
@@ -97,8 +97,8 @@ role:
 
 | Role | Pages shown |
 | --- | --- |
-| CEO | Board View, Pay & Equity, ROI Calculator |
-| Finance | Board View, Pay & Equity, ROI Calculator |
+| CEO | Overview, Pay & Equity, ROI Calculator |
+| Finance | Overview, Pay & Equity, ROI Calculator |
 | HR | All eight pages |
 
 **Demo mode (how the public link runs today).** No login is
@@ -188,8 +188,8 @@ The Streamlit app (`dashboard.py`) reads pickled models and preprocessed data fr
 
    The app opens at <http://localhost:8501> with eight tabs:
 
-   - **Board View** — the one-page board summary: replacement cost of leavers, next-12-months forecast and money at risk, regretted (top-performer) loss, approximate 2021–2025 turnover trend, automatic watch-outs, and an app-written summary paragraph.
-   - **Overview** — headline attrition stats, department/role breakdowns, leaving-early figures, and LASSO Logistic Regression test metrics.
+   - **Overview** — the one-page summary for the top of the company: replacement cost of leavers, next-12-months forecast and money at risk, regretted (top-performer) loss, approximate 2021–2025 turnover trend, automatic watch-outs, and an app-written summary paragraph.
+   - **Why People Leave** — headline attrition stats, department/role breakdowns, leaving-early figures, and LASSO Logistic Regression test metrics.
    - **Risk Explorer** — per-employee Cox survival forecast + SHAP explanation, Exit Story, and the Best-Fix Finder.
    - **Survival Curves** — Kaplan-Meier comparisons with log-rank significance.
    - **Fairness Audit** — parity, calibration, and C-index gaps across protected groups.
