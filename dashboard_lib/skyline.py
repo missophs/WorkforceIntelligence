@@ -1,6 +1,6 @@
-"""Board View 3D skyline — "Where the money is at risk" (v14).
+"""Overview 3D skyline — "Where the money is at risk" (v14).
 
-A small three.js scene that sits on the Board View directly under
+A small three.js scene that sits on the Overview page directly under
 the four headline numbers: one building per department, building
 height = that department's forecast replacement dollars at risk
 (the same figures :func:`dashboard_lib.board.board_numbers` puts in

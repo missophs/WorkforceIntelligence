@@ -52,7 +52,7 @@ DROP_X = [
     "YearsInCurrentRole",
     # Pay-band reporting columns (Pay & Equity tab) — never features.
     "BandMidpoint", "CompaRatio", "BandPosition",
-    # Exit year (Board View trend) — reporting only, never a feature.
+    # Exit year (Overview trend) — reporting only, never a feature.
     "ExitYear",
 ]
 

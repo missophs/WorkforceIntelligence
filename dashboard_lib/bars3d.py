@@ -1,7 +1,7 @@
 """3D forms of the two big bar charts (v15).
 
 Melissa's scope, chosen explicitly: 3D only for the big bar
-charts — the Overview department bar race and the Board View
+charts — the Why People Leave department bar race and the Overview
 yearly trend. Everything else (the skyline, the Survival curves,
 the reasons panels, every other chart) keeps its existing form.
 
@@ -97,8 +97,8 @@ _TREND_READOUT_PX = 66
 _TREND_LEGEND_PX = 50
 
 # Fallback lines: each names where the same numbers live, which
-# differs per page — the Overview table sits BELOW its chart, the
-# Board trend table sits ABOVE its chart.
+# differs per page — the Why People Leave table sits BELOW its
+# race chart, the Overview trend table sits ABOVE its chart.
 RACE_FALLBACK_LINE = (
     "The 3D chart could not load on this device — the same numbers "
     "are in the table below."
@@ -647,7 +647,7 @@ def race_html(cum: pd.DataFrame) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Board View trend — 3D columns
+# Overview trend — 3D columns
 # ---------------------------------------------------------------------------
 
 def _trend_readout_text(row: dict) -> str:

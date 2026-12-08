@@ -96,7 +96,7 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
         "the left to narrow down the list of employees."
     )
 
-    # Tier thresholds are repeated here (and not just on the Overview tab)
+    # Tier thresholds are repeated here (and not just on the Why People Leave tab)
     # because managers tend to land directly on the Risk Explorer when they
     # have a specific employee in mind, and need to know what "High Risk"
     # actually means without flipping tabs.

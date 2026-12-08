@@ -14,7 +14,7 @@ readable in isolation:
     ui                — shared helpers (badges, one-hot decoding, KM plotting,
                         sidebar with glossary)
     recommendations   — rule-based retention action engine
-    board             — "Board View" tab
+    board             — "Overview" tab (the board summary)
     overview          — "Overview" tab
     risk_explorer     — "Risk Explorer" tab
     exit_story        — per-employee Exit Story (in Risk Explorer)
