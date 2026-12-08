@@ -34,6 +34,24 @@ that now guard them:
     the container has a real size — re-measured on every tick
     and on every ResizeObserver signal, never trusted to a
     one-off observer state.
+  * A payload key mismatch is silent and total (the round-2
+    live failure): the race payload emits ``max_value`` but the
+    scene read ``DATA.maxValue`` — ``undefined`` — so every
+    bar height came out NaN, every bar's matrix went NaN, and
+    the GPU discarded every bar while the payload-independent
+    floor slab and the pure-DOM readout cycled on, looking
+    almost healthy. The trend survived only because it derives
+    its maximum in JS from a key that does match. So: every
+    payload-derived number passes a finite check before it
+    reaches a scale, a position or the camera math (a bad
+    value falls back to a safe default and never poisons the
+    scene); the camera is fitted from the bars' actual
+    bounding box, asserted finite in code; and after the
+    first sized frame the bars' box is tested against the
+    camera frustum — if no bar can be on screen, the fallback
+    line comes back instead of an empty stage. The figures
+    suite pins the key contract itself: every ``DATA.<key>``
+    the scene reads must exist in the payload it is fed.
 
 Data paths — reused, not recomputed:
 
@@ -256,6 +274,17 @@ var REDUCED = !!(window.matchMedia &&
 var BLUE = new THREE.Color('{CHART_ACCENT}');
 var ORANGE = new THREE.Color('{CHART_HIGHLIGHT}');
 
+// Finite guard (see the module docstring): a payload-derived
+// number that is missing or non-finite must fall back to a
+// safe default, never poison a scale, a position or the
+// camera math with NaN. MAXV is the payload's own maximum —
+// the key is max_value, exactly as race_payload emits it.
+function finiteOr(v, fallback) {{
+  var num = Number(v);
+  return isFinite(num) ? num : fallback;
+}}
+var MAXV = finiteOr(DATA.max_value, 0);
+
 try {{ init(); }} catch (e) {{ /* the fallback line stays visible */ }}
 
 function init() {{
@@ -287,7 +316,9 @@ function init() {{
   scene.add(ground);
 
   function heightFor(v) {{
-    return Math.max(0.05, MAXH * v / DATA.maxValue);
+    if (!(MAXV > 0)) return 0.05;
+    var h = MAXH * finiteOr(v, 0) / MAXV;
+    return isFinite(h) ? Math.max(0.05, h) : 0.05;
   }}
   function slotX(slot) {{ return (slot - (n - 1) / 2) * SPACING; }}
 
@@ -304,6 +335,11 @@ function init() {{
     bars[name] = {{mesh: mesh, mat: mat, x: 0, h: 0.001}};
   }});
 
+  // The bars' bounding box at their final-frame extents,
+  // computed once below (after the first placement): the
+  // camera is fitted FROM it, and the frustum check tests
+  // against it — never from payload numbers alone.
+  var barBox = null;
   var camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
   function fitCamera() {{
     var w = BOX.clientWidth, h = BOX.clientHeight;
@@ -311,9 +347,19 @@ function init() {{
     camera.aspect = w / h;
     var halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     var need = (TOTAL_W / 2 + 1.2) / (halfTan * camera.aspect);
+    var tx = 0, ty = 2.1, tz = 0;
+    if (barBox) {{
+      var size = barBox.getSize(new THREE.Vector3());
+      var centre = barBox.getCenter(new THREE.Vector3());
+      need = Math.max(need,
+        (size.x / 2 + 1.2) / (halfTan * camera.aspect),
+        (size.y / 2 + 1.8) / halfTan);
+      tx = centre.x; ty = centre.y; tz = centre.z;
+    }}
     var dist = Math.max(need, 13);
-    camera.position.set(dist * 0.16, dist * 0.42, dist * 0.89);
-    camera.lookAt(0, 2.1, 0);
+    camera.position.set(tx + dist * 0.16, ty + dist * 0.42,
+                        tz + dist * 0.89);
+    camera.lookAt(tx, ty, tz);
     camera.updateProjectionMatrix();
     return true;
   }}
@@ -383,12 +429,14 @@ function init() {{
   // signals (a window resize alone does not reach every tab
   // switch), never trusted to one-off observer state.
   var lastW = 0, lastH = 0;
+  var frustumChecked = false;
   function ensureSize() {{
     var w = BOX.clientWidth, h = BOX.clientHeight;
     if (!w || !h) return false;
     if (w !== lastW || h !== lastH) {{
       renderer.setSize(w, h);
       fitCamera();
+      frustumChecked = false;  // re-test the new fit in tick
       lastW = w; lastH = h;
     }}
     return true;
@@ -404,11 +452,22 @@ function init() {{
       r.top < (window.innerHeight || 0);
   }}
 
+  // Post-fit frustum test: can any bar actually be on screen?
+  function checkBarsVisible() {{
+    if (!barBox) return true;
+    camera.updateMatrixWorld();
+    var frustum = new THREE.Frustum();
+    frustum.setFromProjectionMatrix(new THREE.Matrix4()
+      .multiplyMatrices(camera.projectionMatrix,
+                        camera.matrixWorldInverse));
+    return frustum.intersectsBox(barBox);
+  }}
+
   function syncMeshes(lerpRate) {{
     names.forEach(function (name) {{
       var b = bars[name];
-      b.mesh.position.x = b.x;
-      b.mesh.scale.y = Math.max(b.h, 0.001);
+      b.mesh.position.x = finiteOr(b.x, 0);
+      b.mesh.scale.y = Math.max(finiteOr(b.h, 0.05), 0.001);
       if (lerpRate >= 1) {{
         b.mat.color.copy(name === frames[fi].leader ? ORANGE : BLUE);
       }} else {{
@@ -418,20 +477,36 @@ function init() {{
     }});
   }}
 
+  // Place the final year and measure the bars as they will
+  // actually stand — the bounding box the camera fit and the
+  // frustum check both work from. (Cumulative counts peak in
+  // the final year, so its box is the scene's full extent.)
+  place(last);
+  setFrameText(last);
+  syncMeshes(1);
+  scene.updateMatrixWorld(true);
+  barBox = new THREE.Box3();
+  names.forEach(function (name) {{
+    barBox.expandByObject(bars[name].mesh);
+  }});
+  console.assert(names.length > 0, 'race: no bars were created');
+  console.assert(!barBox.isEmpty() &&
+    isFinite(barBox.min.x) && isFinite(barBox.max.x) &&
+    isFinite(barBox.min.y) && isFinite(barBox.max.y),
+    'race: the bars bounding box is not finite');
+
   // Calm mode (prefers-reduced-motion): the bars stand at the
   // final year and the years then step by instant swaps on a
   // slower beat (see tick) — calmed, never frozen. Full mode
   // opens with the rise below instead.
   var stepAt = 2.4;
   if (REDUCED) {{
-    place(last);
-    setFrameText(last);
+    // Already standing at the final year (placed above).
   }} else {{
     // Opening move: bars start at the final year's slots, flat,
     // and rise into the final year's values with a small
     // stagger — the chart first appears complete, as the
     // timeline charts did.
-    place(last);
     names.forEach(function (name) {{ bars[name].h = 0.001; }});
     var delays = {{}};
     frames[last].order.forEach(function (name, slot) {{
@@ -442,7 +517,6 @@ function init() {{
   }}
 
   var clock = new THREE.Clock();
-  var firstFrame = true;
   function tick() {{
     requestAnimationFrame(tick);
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
@@ -476,9 +550,13 @@ function init() {{
       syncMeshes(1 - Math.exp(-dt * 5));
     }}
     renderer.render(scene, camera);
-    if (firstFrame) {{
-      firstFrame = false;
-      FALLBACK.style.display = 'none';  // the scene is really up
+    if (!frustumChecked) {{
+      frustumChecked = true;
+      // The fallback hides only if a bar can actually be on
+      // screen; if the bars' box misses the frustum entirely,
+      // the fallback line comes back — a visible failure
+      // beats an invisible one.
+      FALLBACK.style.display = checkBarsVisible() ? 'none' : 'flex';
     }}
   }}
   tick();
@@ -630,7 +708,8 @@ function init() {{
   var TOTAL_W = n * SPACING;
   var MAXH = {_TREND_MAX_HEIGHT};
   var maxPct = Math.max.apply(null, DATA.map(function (r) {{
-    return r.pct;
+    var p = Number(r.pct);
+    return isFinite(p) ? p : 0;
   }}));
 
   var ground = new THREE.Mesh(
@@ -641,7 +720,10 @@ function init() {{
   scene.add(ground);
 
   function heightFor(pct) {{
-    return Math.max(0.18, MAXH * pct / maxPct);
+    var p = Number(pct);
+    if (!isFinite(p) || !(maxPct > 0)) return 0.18;
+    var h = MAXH * p / maxPct;
+    return isFinite(h) ? Math.max(0.18, h) : 0.18;
   }}
   function slotX(i) {{ return (i - (n - 1) / 2) * SPACING; }}
 {_year_sprite_js()}
