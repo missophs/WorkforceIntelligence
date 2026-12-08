@@ -202,65 +202,30 @@ def _sidebar_granted_controls(access) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Intro + "Start here" guide (on the Overview page)
+# "Start here" guide (at the bottom of the Overview page)
 # ---------------------------------------------------------------------------
 
-_TAB_BLURBS = {
-    "board": (
-        "the one-page summary for the top of the company: what "
-        "leaving costs, what is coming next, and whether the company "
-        "is losing its best people"
-    ),
-    "overview": (
-        "why people leave: which departments and groups lose the "
-        "most people, and what drives leaving overall"
-    ),
-    "risk": "one employee at a time and the reasons behind their risk",
-    "survival": "when people leave",
-    "fairness": "the check that the model is fair",
-    "pay_equity": "where pay sits against the pay bands",
-    "hiring": (
-        "how hiring works: who applies, who is hired, and how "
-        "long it takes"
-    ),
-    "roi": "what it costs to act, and what it saves",
-}
-
-_COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
-                6: "six", 7: "seven", 8: "eight", 9: "nine"}
-
-# The chat line used by both the intro and the "Start here" guide.
+# The chat line used by the "Start here" guide. (The old intro
+# box — a description plus one bullet per page — is gone: the
+# Overview page now opens with the hero strip and Melissa's
+# intro paragraph, rendered by dashboard_lib.board, and this
+# guide at the bottom carries the page tour.)
 _ASK_LINE = (
-    "**Any questions?** — the button at the bottom right of every "
+    "**Ask Chat** — the button at the bottom right of every "
     "page: ask questions about this company's numbers in "
     "plain words, and it answers from the same figures on "
     "these pages."
 )
 
-
-def _render_intro(meta: dict, visible: list[str]) -> None:
-    """Intro box — rendered on the Overview page.
-
-    A plain description of what the dashboard does, then one bullet
-    per tab this visitor's role can see, saying what each tab is
-    for. (Melissa, Dec 8, 2026: no presenter line, no replication
-    paragraph, and the tab list as bullets, not a running sentence.)
-    """
-    bullets = "\n".join(
-        f"- **{TAB_LABELS[key]}** — {_TAB_BLURBS[key]}"
-        for key in visible
-    )
-    bullets += f"\n- {_ASK_LINE}"
-    st.info(
-        "This live dashboard shows, in practical terms, what modern "
-        "people analytics can do: predict who is likely to leave, "
-        "explain that risk for an individual employee in plain "
-        "reasons (the explainer is called SHAP), show *when* someone "
-        "is likely to leave, and check the model treats every group "
-        "fairly — before any action is taken.\n\n"
-        f"Explore the {_COUNT_WORDS[len(visible)]} pages at the top "
-        f"of this page:\n\n{bullets}"
-    )
+# The guide's first bullet: it points at the input block at the
+# top of the Overview page, before the page tour bullets.
+_INPUT_LINE = (
+    "**Use it with your own people** — drop a file with one "
+    "row per person into the block at the top of this page "
+    "(or download the example file and drop it back in), and "
+    "the Overview works its numbers out from your file. The "
+    "company filled in here is an example."
+)
 
 
 def _start_here_steps(meta: dict) -> dict[str, str]:
@@ -341,7 +306,8 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     a numbered list), plus the Ask line.
     """
     steps = _start_here_steps(meta)
-    lines = [f"• {steps[key]}" for key in visible]
+    lines = [f"• {_INPUT_LINE}"]
+    lines += [f"• {steps[key]}" for key in visible]
     lines.append(f"• {_ASK_LINE}")
     body = "\n\n".join(lines)
     st.info(
@@ -390,6 +356,27 @@ div[data-testid="stPills"] button:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
   outline: 3px solid #E8833A;
   outline-offset: 2px;
+}
+/* Calm loading treatment (Animate + Motion Advanced skills):
+   Streamlit's own running indicator is the one loader the app
+   cannot replace, so it is restyled into the app palette — a
+   quiet pill, no frantic spin (slowed; off entirely for
+   reduced motion). Everything else the app loads is instant
+   from cache, so no other loader exists. */
+div[data-testid="stStatusWidget"] {
+  background: #EEF3FA;
+  border: 1px solid #C9D4E4;
+  border-radius: 999px;
+  color: #10243E;
+  padding: 2px 10px;
+}
+div[data-testid="stStatusWidget"] svg {
+  animation-duration: 1.8s;
+}
+@media (prefers-reduced-motion: reduce) {
+  div[data-testid="stStatusWidget"] svg {
+    animation: none;
+  }
 }
 </style>
 """
@@ -628,8 +615,7 @@ def main() -> None:
     _scroll_to_top_on_page_change(page)
 
     if page == "board":
-        _render_intro(meta, visible)
-        render_board_view(frames)
+        render_board_view(frames, role)
         _render_start_here(meta, visible)
     elif page == "overview":
         render_overview(frames, models)
