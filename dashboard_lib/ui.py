@@ -503,16 +503,13 @@ def render_sidebar(tenant: dict, access_note: str | None = None) -> None:
         )
         st.markdown(
             f"**Data:** {int(tenant.get('employees', 0)):,} employees of "
-            f"{tenant['name']}, a fictional "
-            "example company invented for this demo — every employee is "
-            "made up, generated to behave like a real workforce across "
-            f"{int(tenant.get('n_departments', 0))} departments. No real "
-            "individuals are involved."
+            f"{tenant['name']}, across "
+            f"{int(tenant.get('n_departments', 0))} departments."
         )
         with st.expander("Glossary — plain English"):
             st.markdown(_GLOSSARY)
         st.caption(
-            "A live demo built with Streamlit. Every number comes from "
+            "Built with Streamlit. Every number comes from "
             "models trained in advance on the dataset above — the app "
             "loads those saved results, it does not learn as you click."
         )

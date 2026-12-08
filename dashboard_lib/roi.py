@@ -1,6 +1,6 @@
 """ROI Calculator tab.
 
-Estimates the net financial impact of a targeted retention programme.
+Estimates the net financial impact of a targeted retention program.
 
 Two cost inputs that are easy to confuse:
   • **Intervention cost per employee** ($) — what HR *spends* on each person
@@ -20,7 +20,7 @@ Model
 
   baseline_cost     = Σ p_i · s_i · r                        # cost if we do nothing
   post_cost         = Σ p_i · (1 − e) · s_i · r              # cost after intervention
-  intervention_cost = n_cohort · c                           # programme budget
+  intervention_cost = n_cohort · c                           # program budget
   gross_savings     = baseline_cost − post_cost              # turnover averted
                     = e · baseline_cost
   net_savings       = gross_savings − intervention_cost      # after spend
@@ -29,7 +29,7 @@ Model
 
 Defaults
 --------
-  Effectiveness 30% — conservative based on published retention-programme
+  Effectiveness 30% — conservative based on published retention-program
   meta-analyses (actual numbers vary widely by intervention type).
   Turnover cost 1.0× annual salary — middle of the 50–200% range commonly
   cited in HR research.
@@ -38,6 +38,8 @@ The numbers are sensitive to the assumption sliders: the purpose of this tab
 is *scenario planning*, not a predictive forecast.
 """
 from __future__ import annotations
+
+import html as _html
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -49,7 +51,7 @@ from .config import HIGH_RISK_THRESHOLD, MODERATE_RISK_THRESHOLD
 # ---------------------------------------------------------------------------
 # Benefits by coverage tier (what health coverage adds on top of salary)
 #
-# Demonstration assumptions, set in line with the going rates for
+# Planning assumptions used in this app, set in line with the going rates for
 # employer health coverage: what the company pays per employee per
 # year for each kind of cover, and the typical share of employees
 # on each. The blended average is worked out from the four tiers
@@ -98,10 +100,9 @@ def roi_takeaway(risk: pd.DataFrame, df: pd.DataFrame) -> str:
     roi_pct = (net / spend * 100) if spend else 0.0
     avoided = base_leavers * 0.30
     return (
-        f"**Written by the app from the numbers on this page.** "
         f"At the starting settings — acting on the "
         f"{len(cohort_full):,} people in the High and Moderate "
-        f"risk groups — the programme is expected to stop about "
+        f"risk groups — the program is expected to stop about "
         f"{avoided:.0f} of the {base_leavers:.0f} expected "
         f"leavers, and to save about **${net:,.0f}** after what "
         f"it costs, a return of **{roi_pct:+.0f}%** on the spend. "
@@ -116,9 +117,9 @@ def render_roi_calculator(frames: dict) -> None:
     df = frames["df"]
 
     st.markdown(
-        "Work out whether a programme to keep at-risk employees is worth "
+        "Work out whether a program to keep at-risk employees is worth "
         "the money. Pick which risk groups to act on, set your best "
-        "guesses for how well the programme works and what it costs, and "
+        "guesses for how well the program works and what it costs, and "
         "the calculator compares the cost of doing nothing with the cost "
         "of acting. The risk groups are the fair Cox model's bands (the "
         "model that predicts *when* someone will leave, built without "
@@ -139,7 +140,7 @@ def render_roi_calculator(frames: dict) -> None:
 
     st.caption(
         "Where these starting figures come from: the group is "
-        "everyone in the risk groups picked above, the programme "
+        "everyone in the risk groups picked above, the program "
         "starts out cutting each person's chance of leaving by 30% "
         "at a cost of $2,000 per person, and losing someone is "
         "costed at one year of their pay — the middle of the "
@@ -242,8 +243,8 @@ def render_roi_calculator(frames: dict) -> None:
     st.caption(
         f"**What this scenario assumes:** "
         f"a group of {len(cohort_full)} employees \u00b7 "
-        f"the programme cuts each person's chance of leaving by {effectiveness * 100:.0f}% \u00b7 "
-        f"programme cost \\${cost_per_emp:,.0f} per employee \u00b7 "
+        f"the program cuts each person's chance of leaving by {effectiveness * 100:.0f}% \u00b7 "
+        f"program cost \\${cost_per_emp:,.0f} per employee \u00b7 "
         f"losing an employee costs {replacement_mult:.1f}\u00d7 their annual salary. "
         "Published HR research puts the cost of losing an employee between "
         "0.5\u00d7 and 2.0\u00d7 annual salary, depending on how senior the role is. "
@@ -268,14 +269,14 @@ def _render_formula_reference() -> None:
             "In plain words first: for each person, take their chance of "
             "leaving, multiply it by their salary and by what losing "
             "someone costs, and add it up for the whole group. Then do the "
-            "same sum with the chance of leaving reduced by the programme, "
+            "same sum with the chance of leaving reduced by the program, "
             "and compare. The formulas below say exactly that, using "
             "letters: for each employee $i$ in the group you picked, $p_i$ "
             "is their predicted chance of leaving within a year, $s_i$ is "
             "their annual salary, $r$ is the **turnover-cost multiplier** "
             "(how many times a year's salary it costs when someone "
-            "leaves), $e$ is **how much the programme cuts the chance of "
-            "leaving**, $c$ is the **programme cost per employee** (a flat "
+            "leaves), $e$ is **how much the program cuts the chance of "
+            "leaving**, $c$ is the **program cost per employee** (a flat "
             "dollar amount for each person you act on), and $n$ is the "
             "number of people in the group:"
         )
@@ -293,15 +294,15 @@ def _render_formula_reference() -> None:
 
         st.latex(r"\text{post\_cost} = \sum_{i=1}^{n} p_i \cdot (1 - e) \cdot s_i \cdot r")
         st.markdown(
-            "**Cost after the programme** — the expected loss from people "
-            "leaving **after** the programme runs. The same sum as the "
+            "**Cost after the program** — the expected loss from people "
+            "leaving **after** the program runs. The same sum as the "
             "starting cost, but every employee's chance of leaving is "
-            "reduced by the programme's effectiveness, $e$."
+            "reduced by the program's effectiveness, $e$."
         )
 
         st.latex(r"\text{intervention\_cost} = n \cdot c")
         st.markdown(
-            "**Programme cost** — the total spend on the programme. The "
+            "**Program cost** — the total spend on the program. The "
             "same for everyone in the group: number of employees you act "
             "on \u00d7 cost per employee."
         )
@@ -312,15 +313,15 @@ def _render_formula_reference() -> None:
         )
         st.markdown(
             "**Total savings before costs (\u201cgross savings\u201d)** "
-            "— the leaving costs the programme **prevents**, before paying "
-            "for the programme itself. It is the same as \"effectiveness "
+            "— the leaving costs the program **prevents**, before paying "
+            "for the program itself. It is the same as \"effectiveness "
             "\u00d7 starting cost\" — the share of the expected losses "
             "that never happen."
         )
 
         st.latex(r"\text{net\_savings} = \text{gross\_savings} - \text{intervention\_cost}")
         st.markdown(
-            "**Net savings** — what is left after paying for the programme. "
+            "**Net savings** — what is left after paying for the program. "
             "A positive number means acting created more value than it "
             "cost; a negative number means it did not."
         )
@@ -332,9 +333,9 @@ def _render_formula_reference() -> None:
         st.markdown(
             "**ROI %** (return on investment) — what you get back for each "
             "dollar spent, as a percentage. An ROI of *+200%* means every "
-            "\\$1 of programme spend prevented \\$2 of leaving costs, on "
+            "\\$1 of program spend prevented \\$2 of leaving costs, on "
             "top of paying for itself. *0%* is the break-even line — "
-            "below it, the programme loses money."
+            "below it, the program loses money."
         )
 
         st.latex(
@@ -343,8 +344,8 @@ def _render_formula_reference() -> None:
         )
         st.markdown(
             "**Break-even cost per employee** — the most you could spend "
-            "per person ($c$) before the programme stops paying for "
-            "itself. Above it, the programme loses money; below it, every "
+            "per person ($c$) before the program stops paying for "
+            "itself. Above it, the program loses money; below it, every "
             "dollar you are under that line adds straight to the savings."
         )
 
@@ -352,7 +353,7 @@ def _render_formula_reference() -> None:
             "The turnover-cost multiplier $r$ sets each leaver's loss at a "
             "typical multiple of annual salary (0.5×–2.0×), to cover "
             "recruiting, onboarding, and the time it takes a new hire to "
-            "get fully up to speed. How well the programme works ($e$) is "
+            "get fully up to speed. How well the program works ($e$) is "
             "the biggest judgement call — the *What if we are wrong?* "
             "chart below tries every value from 0% to 80% so you can see "
             "how much the answer depends on it."
@@ -363,9 +364,9 @@ def _render_benefits_panel(cohort_size: int) -> None:
     """What health coverage adds on top of salary, by coverage tier.
 
     Context for the money on this page: the calculator works in
-    salaries and programme costs, but a person's real cost to the
+    salaries and program costs, but a person's real cost to the
     company also carries their health coverage. The four tiers and
-    the typical mix are demonstration assumptions (see the note in
+    the typical mix are planning assumptions (see the note in
     the code at BENEFITS_TIERS); the blended average and the group
     total are worked out from them, and the group total follows
     the group picked above. Nothing here feeds the calculator's
@@ -375,7 +376,7 @@ def _render_benefits_panel(cohort_size: int) -> None:
     st.caption(
         "Salary is not the whole cost of a person. This is what "
         "health coverage adds on top, per employee per year — "
-        "demonstration assumptions, set in line with the going "
+        "planning assumptions used in this app, set in line with the going "
         "rates for employer health coverage."
     )
     table = pd.DataFrame(
@@ -425,7 +426,7 @@ def _render_inputs(
             options=["High Risk", "Moderate Risk", "Low Risk"],
             default=["High Risk", "Moderate Risk"],
             help=(
-                "Which employees the programme acts on. The groups are the "
+                "Which employees the program acts on. The groups are the "
                 "fair Cox model's bands for the chance of leaving within "
                 "1 year (the Cox model predicts when people leave, and "
                 "this one was built without gender, age or race): "
@@ -437,14 +438,14 @@ def _render_inputs(
             ),
         )
         effectiveness = st.slider(
-            "How well the programme works",
+            "How well the program works",
             min_value=0.0,
             max_value=0.8,
             value=0.30,
             step=0.05,
             format="%.0f%%",
-            help="How much the programme cuts each employee's chance of "
-            "leaving. 30% is a cautious starting guess — programmes aimed "
+            help="How much the program cuts each employee's chance of "
+            "leaving. 30% is a cautious starting guess — programs aimed "
             "at a small, specific group can reach 50%, broad ones are "
             "often under 20%.",
         )
@@ -459,13 +460,13 @@ def _render_inputs(
         # Earlier copy used "Cost per employee" and "Replacement cost", which
         # users sometimes interpreted as the same thing in different units.
         cost_per_emp = st.number_input(
-            "Programme cost per employee ($)",
+            "What the program costs for each person in the group (per year)",
             min_value=0,
             max_value=25_000,
             value=2_000,
             step=250,
             help="What HR *spends* per person in the group on the "
-            "programme to keep them — coaching, training, shares, or pay "
+            "program to keep them — coaching, training, shares, or pay "
             "adjustments. The same flat dollar amount for every person "
             "you act on, not just the ones who would have left.",
         )
@@ -490,6 +491,49 @@ def _render_inputs(
 # Output sections
 # ---------------------------------------------------------------------------
 
+def _kpi_card(
+    label: str,
+    value: str,
+    sub: str | None = None,
+    sub_color: str | None = None,
+) -> None:
+    """One Projected impact card, in the Board count-up cards' style.
+
+    ``st.metric`` truncated the long labels and values in this
+    six-across row, so the cards are custom HTML in the same visual
+    language as :func:`dashboard_lib.ui.count_up_metric` (same
+    label / value / sub-line structure and typeface): the label and
+    value are shown in full — the value is ``nowrap`` with a
+    clamped font size sized to fit the whole string, and nothing
+    is hidden behind overflow clipping.
+    """
+    sub_html = ""
+    if sub:
+        style = f" style='color:{sub_color}'" if sub_color else ""
+        sub_html = (
+            f"<div class='roi-kpi-sub'{style}>{_html.escape(sub)}</div>"
+        )
+    st.html(
+        f"""<style>
+  .roi-kpi {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
+              padding: 2px 0; }}
+  .roi-kpi-label {{ font-size: 0.875rem; color: #3C4048;
+                    line-height: 1.35; min-height: 4.05em;
+                    margin-bottom: 0.25rem; }}
+  .roi-kpi-value {{ display: block; width: 100%; white-space: nowrap;
+                    font-size: clamp(16px, 1.35vw, 24px); font-weight: 600;
+                    letter-spacing: -0.01em; line-height: 1.15; }}
+  .roi-kpi-sub {{ font-size: 0.875rem; color: #3C4048;
+                  margin-top: 0.15rem; line-height: 1.35; }}
+</style>
+<div class="roi-kpi">
+  <div class="roi-kpi-label">{_html.escape(label)}</div>
+  <div class="roi-kpi-value">{_html.escape(value)}</div>
+  {sub_html}
+</div>"""
+    )
+
+
 def _render_kpi_row(
     *,
     cohort_size: int,
@@ -501,53 +545,66 @@ def _render_kpi_row(
     cost_per_emp: float,
 ) -> None:
     """The main outputs: cohort size, avoided departures, net savings, ROI %,
-    and the break-even cost-per-employee at the current assumptions."""
+    and the break-even cost-per-employee at the current assumptions.
+
+    Rendered as custom KPI cards (see :func:`_kpi_card`), not
+    ``st.metric``: the metric row truncated the labels and values.
+    Every label, value and delta below is the full text of what the
+    metric tiles showed, unshortened.
+    """
     st.subheader("Projected impact")
 
     avoided = expected_leavers_base - expected_leavers_post
 
-    # Six tiles fits comfortably on a wide layout and keeps the headline
-    # ROI metric in the centre, with break-even as the right-most tile so
+    # Delta = (current spend − break-even). Positive means the user is
+    # over-spending; negative means there's headroom. The sub-line
+    # states it in full words and figures, coloured green when the
+    # spend sits below break-even and red when above — the colour
+    # only reinforces the words, it never carries the meaning alone
+    # (the break-even callout below the cards says the same thing in
+    # a full sentence).
+    delta_dollar = cost_per_emp - break_even_cpp
+    delta_sign = "+" if delta_dollar >= 0 else "−"
+    delta_text = (
+        f"{delta_sign}${abs(delta_dollar):,.0f} vs break-even"
+    )
+    delta_color = "#B71C1C" if delta_dollar > 0 else "#1B5E20"
+
+    # Six cards fits comfortably on a wide layout and keeps the headline
+    # ROI card in the centre, with break-even as the right-most card so
     # it reads like the answer to "how much could I have spent?".
     c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("People in the group", f"{cohort_size:,}")
-    c2.metric(
-        "Expected leavers — do nothing",
-        f"{expected_leavers_base:.1f}",
-        help="All the individual chances of leaving within 1 year, added up across the group.",
-    )
-    c3.metric(
-        "Expected leavers — with the programme",
-        f"{expected_leavers_post:.1f}",
-        f"−{avoided:.1f} avoided",
-    )
-    c4.metric(
-        "Net savings",
-        f"${net_savings:,.0f}",
-        help="Leaving costs prevented, minus what the programme costs.",
-    )
-    c5.metric(
-        "ROI",
-        f"{roi_pct:+.0f}%",
-        help="Net savings divided by what the programme costs.",
-    )
-    # Delta = (current spend − break-even). Positive means the user is over-
-    # spending; negative means there's headroom. ``delta_color="inverse"``
-    # so that "above break-even" reads red and "below" reads green —
-    # opposite of the default, since for cost more = worse.
-    delta_dollar = cost_per_emp - break_even_cpp
-    c6.metric(
-        "Break-even cost / employee",
-        f"${break_even_cpp:,.0f}",
-        delta=f"{delta_dollar:+,.0f} vs. your spend",
-        delta_color="inverse",
-        help=(
-            "The most you can spend per employee and still come out "
-            "ahead, at the current group size, programme effectiveness, "
-            "and cost of losing someone. Spend below this line and the "
-            "programme pays for itself; above it, it loses money."
-        ),
-    )
+    with c1:
+        _kpi_card("People in the group", f"{cohort_size:,}")
+    with c2:
+        _kpi_card(
+            "Expected to leave without the program",
+            f"{expected_leavers_base:.1f}",
+        )
+    with c3:
+        _kpi_card(
+            "Expected to leave with the program",
+            f"{expected_leavers_post:.1f}",
+            sub=f"{avoided:.1f} fewer leavers",
+            sub_color="#1B5E20",
+        )
+    with c4:
+        _kpi_card(
+            "Money saved after program costs",
+            f"${net_savings:,.0f}",
+        )
+    with c5:
+        _kpi_card(
+            "Return on every $1 spent",
+            f"{roi_pct:+.0f}%",
+        )
+    with c6:
+        _kpi_card(
+            "Break-even program cost per person",
+            f"${break_even_cpp:,.0f}",
+            sub=delta_text,
+            sub_color=delta_color,
+        )
 
 
 def _render_break_even_callout(
@@ -559,11 +616,11 @@ def _render_break_even_callout(
     """Coloured plain-English summary of where the user sits vs. break-even.
 
     The KPI tile above shows the *number*; this banner explains the *story*
-    in one sentence and gives concrete next steps when the programme is
+    in one sentence and gives concrete next steps when the program is
     underwater. Three states:
 
-      • effectiveness == 0 — no programme can ever break even (degenerate).
-      • cost_per_emp ≤ break_even_cpp — green, programme makes money.
+      • effectiveness == 0 — no program can ever break even (degenerate).
+      • cost_per_emp ≤ break_even_cpp — green, program makes money.
       • cost_per_emp >  break_even_cpp — yellow warning, with a remedy list.
     """
     # Streamlit renders ``st.success`` / ``st.warning`` content as markdown,
@@ -576,9 +633,9 @@ def _render_break_even_callout(
         # money — call this out explicitly rather than showing a $0 break-even
         # which reads ambiguously.
         st.warning(
-            "If the programme makes **no difference at all (0% "
+            "If the program makes **no difference at all (0% "
             "effectiveness)**, it can never pay for itself, however little "
-            "you spend. Move the *How well the programme works* slider "
+            "you spend. Move the *How well the program works* slider "
             "above 0% to see useful break-even numbers."
         )
         return
@@ -589,7 +646,7 @@ def _render_break_even_callout(
             f"At these assumptions, break-even cost per employee is "
             f"approximately **\\${break_even_cpp:,.0f}**. Your spend of "
             f"**\\${cost_per_emp:,.0f}** sits **\\${headroom:,.0f} below** "
-            f"that line, so the programme is in positive-ROI territory."
+            f"that line, so the program is in positive-ROI territory."
         )
         return
 
@@ -597,8 +654,8 @@ def _render_break_even_callout(
     st.warning(
         f"At these assumptions, break-even cost per employee is approximately "
         f"**\\${break_even_cpp:,.0f}**. Your spend of **\\${cost_per_emp:,.0f}** "
-        f"is **\\${overspend:,.0f} above** that line, so the programme loses "
-        f"money. To fix that, spend less per employee, make the programme "
+        f"is **\\${overspend:,.0f} above** that line, so the program loses "
+        f"money. To fix that, spend less per employee, make the program "
         f"work better, or limit it to higher-risk employees only."
     )
 
@@ -610,7 +667,7 @@ def _render_cost_chart(
     intervention_cost: float,
     net_savings: float,
 ) -> None:
-    """Side-by-side: cost of doing nothing vs cost after the programme."""
+    """Side-by-side: cost of doing nothing vs cost after the program."""
     st.subheader("Where the money goes")
 
     # Two stacked bars — "Do nothing" is pure turnover cost;
@@ -643,7 +700,7 @@ def _render_cost_chart(
         bottom=post_cost,
         color="#2196F3",
         alpha=0.85,
-        label="Programme cost",
+        label="Program cost",
         edgecolor="white",
     )
 
@@ -655,7 +712,7 @@ def _render_cost_chart(
     ax.set_ylabel("Cost per year (USD)")
     ax.set_title(
         f"Net savings: ${net_savings:,.0f}"
-        + ("  (the programme pays for itself)" if net_savings > 0 else "  (the programme loses money)")
+        + ("  (the program pays for itself)" if net_savings > 0 else "  (the program loses money)")
     )
     ax.legend(loc="upper right")
     ax.grid(axis="y", alpha=0.3)
@@ -672,11 +729,11 @@ def _render_sensitivity(
     """How does ROI move if the effectiveness assumption is wrong?"""
     st.subheader("What if we are wrong about how well it works?")
     st.caption(
-        "How well the programme works is the biggest judgement call here "
+        "How well the program works is the biggest judgement call here "
         "(this check is called a sensitivity analysis). This chart tries "
         "every value from 0% to 80% while keeping the cost per employee "
         "and the cost of losing someone fixed, so you can see the point "
-        "where the programme starts to pay for itself."
+        "where the program starts to pay for itself."
     )
 
     # Sweep effectiveness in 5% steps and compute the resulting ROI %.
@@ -698,9 +755,9 @@ def _render_sensitivity(
     fig, ax = plt.subplots(figsize=(8, 3.5))
     ax.plot([l * 100 for l in levels], rois, marker="o", color="#2196F3", lw=2)
     ax.axhline(0, color="gray", ls="--", lw=1, label="Break-even")
-    ax.set_xlabel("How well the programme works (%)")
+    ax.set_xlabel("How well the program works (%)")
     ax.set_ylabel("Return on investment, ROI (%)")
-    ax.set_title("How well does the programme need to work, at this spend?")
+    ax.set_title("How well does the program need to work, at this spend?")
     ax.grid(alpha=0.3)
     ax.legend()
     fig.tight_layout()
@@ -720,7 +777,7 @@ def _render_sensitivity(
     else:
         st.markdown(
             "**How well it needs to work to break even:** not reached "
-            "within 0–80% at this spend. Consider limiting the programme "
+            "within 0–80% at this spend. Consider limiting the program "
             "to a smaller, higher-risk group or reducing the cost per "
             "employee."
         )

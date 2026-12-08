@@ -93,7 +93,6 @@ RACE_HEIGHT_PX = 560
 TREND_HEIGHT_PX = 480
 
 _RACE_READOUT_PX = 76
-_RACE_LEGEND_PX = 116
 _TREND_READOUT_PX = 66
 _TREND_LEGEND_PX = 50
 
@@ -183,27 +182,15 @@ def _payload_json(payload) -> str:
 def _race_readout_html(frame: dict) -> str:
     """The big year + leader line, pre-filled with a year's values
     (the final year at build time — what a no-JavaScript or
-    reduced-motion visitor keeps)."""
+    reduced-motion visitor keeps). The hidden "Resume" control is
+    part of the readout: the scene script shows it only while the
+    race is paused by a bar click, and clicking it resumes."""
     return (
         f'<div id="year">{frame["year"]}</div>'
         f'<div id="leader">{_html.escape(frame["leader"])}: '
         f'{frame["leader_value"]} left</div>'
+        f'<span id="resume" role="button" tabindex="0">Resume</span>'
     )
-
-
-def _race_legend_html(frame: dict) -> str:
-    """Every department in the frame's running order, with counts —
-    pre-filled for the final year; the scene script rebuilds it on
-    every year step. This is the chart's label layer: with 20 bars
-    and names as long as "Health, Safety & Environment", in-scene
-    text would overlap; the legend (the skyline's chosen approach)
-    stays readable, and the leader is also named in the readout."""
-    items = "".join(
-        f'<span class="item">{i}. {_html.escape(name)} · '
-        f'{frame["values"][name]} left</span>'
-        for i, name in enumerate(frame["order"], 1)
-    )
-    return f'<div id="legend">{items}</div>'
 
 
 def race_document(cum: pd.DataFrame,
@@ -215,19 +202,27 @@ def race_document(cum: pd.DataFrame,
     fallback line) without rendering anything.
 
     Scene: one box per department standing in a row on a ground
-    plane, camera fixed at a slight angle (NO rotation — the bars
-    must stay readable). Heights animate between years and the
-    bars re-sort left-to-right into each year's running order with
-    eased position swaps; the year's biggest bar is orange, the
-    rest the app blue. Years advance and loop on their own — no
-    buttons, no slider. The scene opens on the final year (every
-    department's totals, as the ECharts timeline did) and cycles
-    from there. Draw calls: one per department + the ground = 21
-    at Meridian, 11 at Harborview.
+    plane sized snugly to the bar row, camera fixed at a slight
+    angle (NO rotation — the bars must stay readable). Heights
+    animate between years and the bars re-sort left-to-right
+    into each year's running order with eased position swaps;
+    heights are scaled to the CURRENT year's maximum, so that
+    year's tallest bar always reaches the full height and early
+    years do not flatten into tiles. The year's biggest bar is
+    orange, the rest the app blue. Years advance and loop on
+    their own. There is no ranking strip under the scene: the
+    readout above carries the year and the leader, and clicking
+    a bar pauses the race and shows that bar's own line there
+    ("<Department> — <N> left by end of <year>"), with a Resume
+    control to restart the loop; hovering a bar lifts its colour.
+    The scene opens on the final year (every department's
+    totals, as the ECharts timeline did) and cycles from there.
+    Draw calls: one per department + the ground = 21 at
+    Meridian, 11 at Harborview.
     """
     payload = race_payload(cum)
     height_px = int(height_px)
-    scene_px = height_px - _RACE_READOUT_PX - _RACE_LEGEND_PX
+    scene_px = height_px - _RACE_READOUT_PX
     final = payload["frames"][-1]
     return f"""<!DOCTYPE html>
 <html>
@@ -236,19 +231,21 @@ def race_document(cum: pd.DataFrame,
 <style>
   html, body {{ margin: 0; padding: 0; }}
   body {{ font-family: "Source Sans Pro", sans-serif; color: #31333F; }}
-  #readout {{ height: {_RACE_READOUT_PX}px; padding: 2px 2px 0 2px; }}
+  #readout {{ position: relative; height: {_RACE_READOUT_PX}px;
+             padding: 2px 2px 0 2px; }}
   #year {{ font-size: 30px; font-weight: 700; color: {CHART_ACCENT};
           line-height: 1.15; }}
   #leader {{ font-size: 1rem; font-weight: 600; margin-top: 2px; }}
+  #resume {{ display: none; position: absolute; top: 8px; right: 4px;
+            font-size: 0.9rem; font-weight: 600;
+            color: {CHART_ACCENT}; text-decoration: underline;
+            cursor: pointer; }}
   #scene {{ position: relative; width: 100%; height: {scene_px}px; }}
   #scene canvas {{ display: block; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
               align-items: center; justify-content: center;
               text-align: center; padding: 0 24px;
               font-size: 0.95rem; }}
-  #legend {{ padding: 6px 2px 0 2px; font-size: 0.82rem;
-            line-height: 1.9; }}
-  #legend .item {{ white-space: nowrap; margin-right: 14px; }}
 </style>
 <script type="importmap">
 {{"imports": {{"three": "{THREE_CDN}"}}}}
@@ -259,7 +256,6 @@ def race_document(cum: pd.DataFrame,
 <div id="scene">
   <div id="fallback">{RACE_FALLBACK_LINE}</div>
 </div>
-{_race_legend_html(final)}
 <script type="module">
 import * as THREE from 'three';
 
@@ -268,7 +264,7 @@ var BOX = document.getElementById('scene');
 var FALLBACK = document.getElementById('fallback');
 var YEAR_EL = document.getElementById('year');
 var LEADER_EL = document.getElementById('leader');
-var LEGEND_EL = document.getElementById('legend');
+var RESUME_EL = document.getElementById('resume');
 var REDUCED = !!(window.matchMedia &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 var BLUE = new THREE.Color('{CHART_ACCENT}');
@@ -277,13 +273,12 @@ var ORANGE = new THREE.Color('{CHART_HIGHLIGHT}');
 // Finite guard (see the module docstring): a payload-derived
 // number that is missing or non-finite must fall back to a
 // safe default, never poison a scale, a position or the
-// camera math with NaN. MAXV is the payload's own maximum —
-// the key is max_value, exactly as race_payload emits it.
+// camera math with NaN.
 function finiteOr(v, fallback) {{
   var num = Number(v);
   return isFinite(num) ? num : fallback;
 }}
-var MAXV = finiteOr(DATA.max_value, 0);
+
 
 try {{ init(); }} catch (e) {{ /* the fallback line stays visible */ }}
 
@@ -308,16 +303,31 @@ function init() {{
   var TOTAL_W = n * SPACING;
   var MAXH = {_RACE_MAX_HEIGHT};
 
+  // The floor slab fits the bar row snugly — just wider than
+  // the row of bars and just deeper than a bar, not a huge slab.
   var ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(TOTAL_W + 6, 9),
+    new THREE.PlaneGeometry(TOTAL_W + 1.4, 3.6),
     new THREE.MeshLambertMaterial({{color: 0xEAF0F8}}));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   scene.add(ground);
 
-  function heightFor(v) {{
-    if (!(MAXV > 0)) return 0.05;
-    var h = MAXH * finiteOr(v, 0) / MAXV;
+  // Heights are normalised to the CURRENT year's maximum: that
+  // year's tallest bar reaches MAXH, so early years (whose
+  // cumulative counts are small against the all-years maximum)
+  // no longer flatten into tiles.
+  function frameMax(fi) {{
+    var m = 0;
+    frames[fi].order.forEach(function (name) {{
+      var v = finiteOr(frames[fi].values[name], 0);
+      if (v > m) m = v;
+    }});
+    return m;
+  }}
+  function heightFor(v, fi) {{
+    var m = frameMax(fi);
+    if (!(m > 0)) return 0.05;
+    var h = MAXH * finiteOr(v, 0) / m;
     return isFinite(h) ? Math.max(0.05, h) : 0.05;
   }}
   function slotX(slot) {{ return (slot - (n - 1) / 2) * SPACING; }}
@@ -328,10 +338,13 @@ function init() {{
   var geo = new THREE.BoxGeometry(1.35, 1, 1.35);
   geo.translate(0, 0.5, 0);
   var bars = {{}};
+  var meshes = [];
   names.forEach(function (name) {{
     var mat = new THREE.MeshLambertMaterial({{color: BLUE.clone()}});
     var mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.name = name;
     scene.add(mesh);
+    meshes.push(mesh);
     bars[name] = {{mesh: mesh, mat: mat, x: 0, h: 0.001}};
   }});
 
@@ -368,21 +381,13 @@ function init() {{
     var f = frames[fi];
     YEAR_EL.textContent = String(f.year);
     LEADER_EL.textContent = f.leader + ': ' + f.leader_value + ' left';
-    LEGEND_EL.innerHTML = '';
-    f.order.forEach(function (name, i) {{
-      var s = document.createElement('span');
-      s.className = 'item';
-      s.textContent = (i + 1) + '. ' + name + ' · ' +
-        f.values[name] + ' left';
-      LEGEND_EL.appendChild(s);
-    }});
   }}
 
   function targets(fi) {{
     var tx = {{}}, th = {{}};
     frames[fi].order.forEach(function (name, slot) {{
       tx[name] = slotX(slot);
-      th[name] = heightFor(frames[fi].values[name]);
+      th[name] = heightFor(frames[fi].values[name], fi);
     }});
     return {{x: tx, h: th}};
   }}
@@ -463,6 +468,11 @@ function init() {{
     return frustum.intersectsBox(barBox);
   }}
 
+  // Interaction: hovering a bar lifts its colour (emissive);
+  // clicking a bar pauses the race on that bar (see below).
+  var hovered = null;
+  var paused = false;
+
   function syncMeshes(lerpRate) {{
     names.forEach(function (name) {{
       var b = bars[name];
@@ -474,8 +484,62 @@ function init() {{
         b.mat.color.lerp(name === frames[fi].leader ? ORANGE : BLUE,
                          lerpRate);
       }}
+      // Hover lift: the hovered bar glows in its own colour.
+      b.mat.emissive.copy(b.mat.color);
+      b.mat.emissive.multiplyScalar(name === hovered ? 0.45 : 0.0);
     }});
   }}
+
+  // Raycast a pointer event against the bars; returns the
+  // department name under the pointer, or null.
+  var raycaster = new THREE.Raycaster();
+  function pickBar(ev) {{
+    var rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    var nd = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(nd, camera);
+    var hits = raycaster.intersectObjects(meshes);
+    return hits.length ? hits[0].object.userData.name : null;
+  }}
+
+  renderer.domElement.addEventListener('pointermove', function (ev) {{
+    hovered = pickBar(ev);
+    renderer.domElement.style.cursor = hovered ? 'pointer' : '';
+  }});
+  renderer.domElement.addEventListener('pointerleave', function () {{
+    hovered = null;
+    renderer.domElement.style.cursor = '';
+  }});
+
+  // Clicking a bar pauses the race (in reduced-motion mode too:
+  // pausing is a state, not a motion) and the readout shows the
+  // clicked bar's own line for the displayed year. The Resume
+  // control restarts the loop from the same year.
+  renderer.domElement.addEventListener('click', function (ev) {{
+    var name = pickBar(ev);
+    if (!name) return;
+    paused = true;
+    hovered = name;
+    var f = frames[fi];
+    LEADER_EL.textContent = name + ' — ' + f.values[name] +
+      ' left by end of ' + f.year;
+    RESUME_EL.style.display = 'block';
+  }});
+  function resume() {{
+    if (!paused) return;
+    paused = false;
+    RESUME_EL.style.display = 'none';
+    setFrameText(fi);
+  }}
+  RESUME_EL.addEventListener('click', resume);
+  RESUME_EL.addEventListener('keydown', function (ev) {{
+    if (ev.key === 'Enter' || ev.key === ' ') {{
+      ev.preventDefault();
+      resume();
+    }}
+  }});
 
   // Place the final year and measure the bars as they will
   // actually stand — the bounding box the camera fit and the
@@ -521,6 +585,15 @@ function init() {{
     requestAnimationFrame(tick);
     var dt = Math.min(clock.getDelta(), 0.05);  // clamp tab-switch spikes
     if (!ensureSize() || !onScreen()) return;
+    if (paused) {{
+      // Paused by a bar click: scene time freezes (so an
+      // in-flight animation and the year stepper both hold),
+      // but the scene still renders — the hover lift must stay
+      // live under the pointer.
+      syncMeshes(1);
+      renderer.render(scene, camera);
+      return;
+    }}
     elapsed += dt;
     if (REDUCED) {{
       if (elapsed >= stepAt) {{
@@ -599,23 +672,42 @@ def _year_sprite_js() -> str:
     """JavaScript building one year label as a canvas sprite.
 
     A small canvas per column (five total) with the year drawn in
-    the page's text colour, on a transparent plane standing in
-    front of the column's base — short numeric labels, so sprites
-    stay crisp where the race's long department names would not.
+    large near-black text on a light rounded backing (a halo
+    plate, so the label reads at a glance against any column or
+    floor shade — never grey-on-grey, and never colour-alone),
+    on a plane standing fully in front of the column's base with
+    depth-testing off, so no column can ever hide it — short
+    numeric labels, so sprites stay crisp where the race's long
+    department names would not.
     """
     return """
   function yearLabel(text) {
     var cv = document.createElement('canvas');
-    cv.width = 256; cv.height = 96;
+    cv.width = 512; cv.height = 160;
     var ctx = cv.getContext('2d');
-    ctx.font = '700 54px "Source Sans Pro", sans-serif';
+    // Light rounded backing plate behind the text.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.strokeStyle = '#10243E';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(10, 10, 492, 140, 30);
+    } else {
+      ctx.rect(10, 10, 492, 140);
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '700 88px "Source Sans Pro", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#31333F';
-    ctx.fillText(text, 128, 64);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1A1A1A';
+    ctx.fillText(text, 256, 84);
     var tex = new THREE.CanvasTexture(cv);
     var spr = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.0, 0.75),
-      new THREE.MeshBasicMaterial({map: tex, transparent: true}));
+      new THREE.PlaneGeometry(2.6, 0.82),
+      new THREE.MeshBasicMaterial({map: tex, transparent: true,
+                                   depthTest: false}));
+    spr.renderOrder = 10;
     return spr;
   }
 """
@@ -737,7 +829,9 @@ function init() {{
     mesh.position.x = slotX(i);
     scene.add(mesh);
     var label = yearLabel(String(row.year));
-    label.position.set(slotX(i), 0.42, 1.85);
+    // Fully in front of the column (its front face is at z=1.0),
+    // offset toward the camera — never behind or beside it.
+    label.position.set(slotX(i), 0.45, 2.45);
     scene.add(label);
     cols.push({{mesh: mesh, mat: mat, h: 0.001,
                 target: heightFor(row.pct)}});

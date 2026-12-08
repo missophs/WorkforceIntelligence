@@ -20,8 +20,15 @@ Why it is built the way it is (the 3D Web Experiences discipline):
     reliable path.
   * **Tiny footprint.** No model files at all — the buildings are
     plain boxes generated from the numbers, one shared geometry,
-    one material each: ~one draw call per department plus the
-    ground disc and grid, far inside any frame budget. three.js
+    one material each, plus a shared-geometry dark edge outline
+    per building so neighbouring shades stay separated: two draw
+    calls per department plus the ground disc and grid (42 in
+    total at the largest tenant), far inside any frame budget.
+    Colours come from a wide-spread sequential palette (light
+    steel blue to deep navy, sampled across the tenant's own rate
+    range), so adjacent buildings differ visibly; the legend
+    names and figures carry the meaning as well as the colour.
+    three.js
     itself is the only download, from a pinned CDN build
     (0.160.0, ES module via importmap — the UMD builds were
     removed from three.js after r160, and the module build's
@@ -82,21 +89,70 @@ FALLBACK_LINE = (
 MAX_HEIGHT_UNITS = 9.0
 MIN_HEIGHT_UNITS = 0.5
 
-# The blue family for the leaving-rate colour scale: pale at a low
-# rate, deep at the highest. Both ends keep blue > green > red, so
-# every step stays unmistakably in the #1F6FD6 family.
-_BLUE_LOW = (0x8F, 0xB4, 0xE8)
-_BLUE_HIGH = (0x0D, 0x34, 0x6E)
+# The blue family for the leaving-rate colour scale: a wide-spread
+# sequential palette running from light steel blue to deep navy, so
+# neighbouring buildings read as clearly different shades instead of
+# blending into one block of mid-blue. Every stop keeps
+# blue > green > red, so each stays unmistakably in the app's blue
+# family (and clear of the single orange highlight).
+SKYLINE_STOPS = (
+    (0xD9, 0xE8, 0xFA),  # light steel blue
+    (0xA9, 0xC6, 0xEE),
+    (0x79, 0xA6, 0xE0),
+    (0x4E, 0x86, 0xCC),
+    (0x2F, 0x68, 0xB4),
+    (0x1F, 0x4E, 0x8C),
+    (0x14, 0x37, 0x63),
+    (0x0A, 0x25, 0x47),  # deep navy
+)
+
+# Edge outline colour for every building: a near-black navy that
+# separates each box from its neighbours at any palette step.
+EDGE_COLOR = "#10243E"
 
 
-def _rate_color(rate: float, max_rate: float) -> str:
-    """One department's blue, deepened by its share of the worst rate."""
-    t = 0.0 if max_rate <= 0 else min(max(rate / max_rate, 0.0), 1.0)
-    rgb = tuple(
-        round(lo + (hi - lo) * t)
-        for lo, hi in zip(_BLUE_LOW, _BLUE_HIGH)
+def _lerp_stop(pos: float) -> tuple[int, int, int]:
+    """The palette colour at ``pos`` in [0, 1] across SKYLINE_STOPS."""
+    pos = min(max(pos, 0.0), 1.0) * (len(SKYLINE_STOPS) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(SKYLINE_STOPS) - 1)
+    frac = pos - lo
+    return tuple(
+        round(a + (b - a) * frac)
+        for a, b in zip(SKYLINE_STOPS[lo], SKYLINE_STOPS[hi])
     )
-    return "#%02X%02X%02X" % rgb
+
+
+def skyline_palette(n: int) -> list[str]:
+    """``n`` evenly spread building colours, lightest to deepest.
+
+    The stops the rate scale samples from — with ``n`` at or above
+    the stop count the returned colours are all clearly distinct
+    shades, never neighbouring steps of one narrow gradient.
+    """
+    if n <= 0:
+        return []
+    if n == 1:
+        return ["#%02X%02X%02X" % _lerp_stop(0.5)]
+    return ["#%02X%02X%02X" % _lerp_stop(i / (n - 1))
+            for i in range(n)]
+
+
+def _rate_color(rate: float, max_rate: float,
+                min_rate: float = 0.0) -> str:
+    """One department's blue, deepened by its leaving rate.
+
+    The rate is spread across the tenant's own observed range
+    (``min_rate`` → lightest steel blue, ``max_rate`` → deep navy)
+    and sampled through the full multi-stop palette, so the shades
+    in one scene use the whole light-to-dark range and adjacent
+    buildings differ visibly.
+    """
+    if max_rate <= min_rate:
+        t = 0.0
+    else:
+        t = min(max((rate - min_rate) / (max_rate - min_rate), 0.0), 1.0)
+    return "#%02X%02X%02X" % _lerp_stop(t)
 
 
 def prepare_buildings(data: list[dict]) -> list[dict]:
@@ -114,6 +170,7 @@ def prepare_buildings(data: list[dict]) -> list[dict]:
         return []
     max_dollars = max(b["dollars"] for b in data)
     max_rate = max(b["rate"] for b in data)
+    min_rate = min(b["rate"] for b in data)
     # max() keeps the first maximal row, so a tie still names a
     # single worst department (the taller one, in input order).
     worst_idx = max(range(len(data)), key=lambda i: data[i]["rate"])
@@ -128,7 +185,7 @@ def prepare_buildings(data: list[dict]) -> list[dict]:
                 if max_dollars > 0 else MIN_HEIGHT_UNITS,
             ),
             "color": (CHART_HIGHLIGHT if worst
-                      else _rate_color(b["rate"], max_rate)),
+                      else _rate_color(b["rate"], max_rate, min_rate)),
             "worst": worst,
         })
     return out
@@ -180,11 +237,12 @@ def skyline_document(buildings: list[dict],
               text-align: center; padding: 0 24px;
               font-size: 0.95rem; }}
   .legend {{ padding: 8px 2px 0 2px; font-size: 0.82rem;
-            line-height: 1.9; }}
+            line-height: 1.9; color: #10243E; }}
   .legend-title {{ font-weight: 600; }}
   .legend .item {{ white-space: nowrap; margin-right: 14px; }}
   .legend .chip {{ display: inline-block; width: 10px; height: 10px;
-                  border-radius: 2px; margin-right: 5px; }}
+                  border-radius: 2px; margin-right: 5px;
+                  border: 1px solid #10243E; }}
 </style>
 <script type="importmap">
 {{"imports": {{"three": "{THREE_CDN}"}}}}
@@ -218,6 +276,11 @@ function init() {{
   var sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(10, 16, 8);
   scene.add(sun);
+  // Rim light from behind-left: catches the buildings' back edges
+  // so each box separates from its neighbours and the ground.
+  var rim = new THREE.DirectionalLight(0xDCE9FA, 0.7);
+  rim.position.set(-12, 8, -10);
+  scene.add(rim);
 
   var n = DATA.length;
   var cols = Math.ceil(Math.sqrt(n));
@@ -242,9 +305,16 @@ function init() {{
 
   // One shared unit box, base at y=0 so scaling y grows the
   // building out of the ground; one material per building (its
-  // colour). Draw calls: one per building, plus ground and grid.
+  // colour), plus one shared edge outline per building (a thin
+  // dark-navy EdgesGeometry line cage, added as a child so it
+  // inherits the building's rise) so neighbouring shades never
+  // blend into one block. Draw calls: two per building (box +
+  // edges; at most 20 buildings, so at most 40), plus ground
+  // and grid — 42 in total at the largest tenant.
   var geo = new THREE.BoxGeometry(1.5, 1, 1.5);
   geo.translate(0, 0.5, 0);
+  var edgeGeo = new THREE.EdgesGeometry(geo);
+  var edgeMat = new THREE.LineBasicMaterial({{color: 0x10243E}});
   var buildings = [];
   for (var i = 0; i < n; i++) {{
     var row = Math.floor(i / cols);
@@ -252,6 +322,7 @@ function init() {{
     var col = i - row * cols;
     var mesh = new THREE.Mesh(
       geo, new THREE.MeshLambertMaterial({{color: new THREE.Color(DATA[i].c)}}));
+    mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));
     mesh.position.set(
       (col - (inRow - 1) / 2) * SPACING, 0,
       (row - (rows - 1) / 2) * SPACING);

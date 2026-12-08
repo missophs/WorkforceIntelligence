@@ -22,6 +22,16 @@ v13 curation (Melissa's rules):
   * "Job level" may appear ONLY as a push toward leaving — if it
     points toward staying for a person, it is left out entirely
     (see :func:`panel_reasons`).
+  * "Age" and "Stock options" are never PUSH reasons (Melissa:
+    they are not reasons people leave). Age is a protected
+    characteristic and already never appears in either panel;
+    stock options are excluded from the pushing-out panel at
+    panel-building level (see :data:`PUSH_EXCLUDED_KEYS` and
+    :func:`panel_reasons`). The grouped data itself is
+    unchanged — and because the Exit Story's pressures list and
+    the Ask-the-Data employee answer are built by the same
+    :func:`panel_reasons`, the exclusion applies there too,
+    consistently.
   * The holding panel ("What's holding them here") may only ever
     show Melissa's stay factors — their manager, appreciation,
     culture, pay, benefits, learning and development, team,
@@ -52,6 +62,18 @@ from .ui import decode_onehot
 # Group keys whose grouped SHAP is never shown as a reason.
 # Age and Gender are single features; Race is a one-hot family.
 PROTECTED_KEYS = ("Age", "Gender", "Race")
+
+# Group keys excluded from the PUSHING-OUT panel only (Melissa:
+# they are not reasons people leave). "Age" is listed explicitly
+# even though it is already in PROTECTED_KEYS, so the push rule
+# reads complete on its own; "StockOptionLevel" ("Stock options")
+# is the effective new exclusion. Neither key is in
+# HOLDING_ALLOWED_KEYS, so the holding panel is untouched by
+# this — it stays restricted to the stay factors exactly as
+# before. Applied inside panel_reasons (the panel-building
+# level), never in group_shap_reasons, so the grouped data and
+# every consumer's return shape stay exactly as they were.
+PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel")
 
 # The two manager features form ONE reason.
 MANAGER_GROUP_KEY = "Their manager"
@@ -296,10 +318,22 @@ def panel_reasons(grouped: pd.DataFrame,
     ``top_n`` bars, or none. That restriction also keeps "Job
     level" out of the holding panel (Melissa's rule: job level is
     a reason people leave, not a reason they stay).
+
+    The pushing-out panel additionally excludes
+    :data:`PUSH_EXCLUDED_KEYS` — the Age group and the Stock
+    options group (Melissa: they are not reasons people leave).
+    Age was already unreachable here via :data:`PROTECTED_KEYS`;
+    stock options are the group this rule removes. The exclusion
+    lives here, at the panel-building level, so every view built
+    from these panels — the Risk Explorer panels, the Exit
+    Story's pressures list (via ``split_pressures_anchors``) and
+    the Ask-the-Data employee answer — follows the same rule,
+    while :func:`group_shap_reasons` still returns every group.
     """
     visible = grouped[~grouped["key"].isin(PROTECTED_KEYS)]
-    push = visible[visible["shap"] > 0].sort_values(
-        "shap", ascending=False).head(top_n)
+    push = visible[(visible["shap"] > 0)
+                   & ~visible["key"].isin(PUSH_EXCLUDED_KEYS)]
+    push = push.sort_values("shap", ascending=False).head(top_n)
     hold = visible[(visible["shap"] < 0)
                    & visible["key"].isin(HOLDING_ALLOWED_KEYS)]
     hold = hold.sort_values("shap", ascending=True).head(top_n)
