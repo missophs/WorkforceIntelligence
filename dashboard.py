@@ -44,7 +44,10 @@ folder. No business logic lives here.
 """
 from __future__ import annotations
 
+import json
+
 import streamlit as st
+import streamlit.components.v1 as components
 
 from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
 from dashboard_lib.chat_widget import render_chat_widget
@@ -393,34 +396,79 @@ div[data-testid="stButton"] button:focus-visible {
 
 # Scroll to the top of the new page whenever the page changes.
 # A Streamlit rerun otherwise keeps the old scroll position, so
-# Continue could land the reader halfway down the next page.
-# Emitted through st.html — the script runs in the app's main
-# document (the same mechanism the count-up numbers use), NOT a
-# sandboxed components.html iframe, which could not reach the
-# page's scroll position at all. The emission is recorded in
-# session state (``_SCROLL_COUNT_KEY``) so the tests can prove
-# the script goes out exactly on page-change renders and on no
-# others — AppTest cannot observe scroll itself.
+# Continue could land the reader at the bottom of the next page.
+# Emitted as a tiny components.html (height 0), rendered only on
+# page-change renders: its script reaches the parent window —
+# the same route the chat widget uses to style its own frame via
+# frameElement, which works in this deployment — and scrolls
+# both the parent window and Streamlit's main scroll container
+# to the top. The scroll runs immediately and again after short
+# delays, to beat any scroll restoration Streamlit applies
+# after the render.
+#
+# The document MUST differ on every emission — it carries the
+# page key and the emission count — because the frontend does
+# not reload a component iframe whose document is unchanged:
+# an identical script ran only on the app's first load and
+# never again on page changes. That, not sandboxing, is why
+# the previous st.html emission never moved the deployed page
+# (verified live, Dec 8, 2026: the pills selector landed at
+# the top, the footer buttons did not; root cause pinned in
+# the local Chromium rig, scroll_rig/, where a probe sampled
+# the main container's scrollTop through a real Continue click
+# and never saw it reach 0, while the same scroll calls made
+# from inside the component iframe worked at once).
+#
+# The emission is recorded in session state
+# (``_SCROLL_COUNT_KEY``) so the tests can prove the component
+# goes out exactly on page-change renders and on no others —
+# AppTest cannot observe scroll itself; the Chromium rig can,
+# and does (scroll_rig/, measured scroll positions of 0 after
+# real Continue and Back clicks, both directions).
 _SCROLL_PAGE_KEY = "_scroll_top_page"
 _SCROLL_COUNT_KEY = "_scroll_top_count"
 _SCROLL_TOP_HTML = """
 <script>
 (function () {
-  try {
-    window.scrollTo(0, 0);
-    var main = document.querySelector("section.main");
-    if (main) { main.scrollTop = 0; }
-    if (document.scrollingElement) {
-      document.scrollingElement.scrollTop = 0;
-    }
-  } catch (e) { /* the page simply keeps its scroll position */ }
+  var PAGE = __PAGE_JSON__;
+  var EMISSION = __EMISSION__;
+  function toTop() {
+    try {
+      var parent = window.parent;
+      if (!parent) { return; }
+      try { parent.scrollTo(0, 0); } catch (e) {}
+      try {
+        var doc = parent.document;
+        var selectors = [
+          '[data-testid="stMain"]',
+          "section.main",
+          '[data-testid="stAppViewContainer"]',
+          '[data-testid="stMainBlockContainer"]'
+        ];
+        for (var i = 0; i < selectors.length; i++) {
+          var els = doc.querySelectorAll(selectors[i]);
+          for (var j = 0; j < els.length; j++) {
+            try { els[j].scrollTop = 0; } catch (e) {}
+          }
+        }
+        if (doc.scrollingElement) {
+          doc.scrollingElement.scrollTop = 0;
+        }
+        if (doc.documentElement) { doc.documentElement.scrollTop = 0; }
+        if (doc.body) { doc.body.scrollTop = 0; }
+      } catch (e) {}
+    } catch (e) { /* the page simply keeps its scroll position */ }
+  }
+  toTop();
+  setTimeout(toTop, 120);
+  setTimeout(toTop, 450);
 })();
 </script>
 """
 
 
 def _scroll_to_top_on_page_change(page: str) -> None:
-    """Emit the scroll-to-top script if ``page`` just changed.
+    """Emit the scroll-to-top component if ``page`` just changed.
 
     Called once per render, before the page's content: the first
     render of a page (including the app's first load) scrolls to
@@ -431,10 +479,14 @@ def _scroll_to_top_on_page_change(page: str) -> None:
     if st.session_state.get(_SCROLL_PAGE_KEY) == page:
         return
     st.session_state[_SCROLL_PAGE_KEY] = page
-    st.session_state[_SCROLL_COUNT_KEY] = (
-        int(st.session_state.get(_SCROLL_COUNT_KEY, 0)) + 1
+    count = int(st.session_state.get(_SCROLL_COUNT_KEY, 0)) + 1
+    st.session_state[_SCROLL_COUNT_KEY] = count
+    components.html(
+        _SCROLL_TOP_HTML
+        .replace("__PAGE_JSON__", json.dumps(page))
+        .replace("__EMISSION__", str(count)),
+        height=0,
     )
-    st.html(_SCROLL_TOP_HTML, unsafe_allow_javascript=True)
 
 
 def _go_to_page(key: str) -> None:
