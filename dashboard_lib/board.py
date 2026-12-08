@@ -30,6 +30,7 @@ import streamlit as st
 from streamlit_echarts import st_echarts
 
 from .config import CHART_ACCENT, CHART_GRID
+from .skyline import prepare_buildings, skyline_html
 from .ui import count_up_metric, echarts_timeline, js_fn
 
 REPLACEMENT_MULTIPLIER = 1.0
@@ -209,6 +210,35 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     }
 
 
+def skyline_data(df: pd.DataFrame, risk: pd.DataFrame) -> list[dict]:
+    """Per-department inputs for the 3D skyline on this page.
+
+    One row per department, tallest first: the forecast replacement
+    dollars at risk — the identical inputs and arithmetic
+    :func:`board_numbers` groups into its top-departments table
+    (each person's chance of leaving × their annual pay × the
+    replacement multiplier), summed over ALL departments instead of
+    the top three — plus each department's leaving rate (the share
+    of its people who left), which drives the buildings' colours.
+    """
+    dept = _department_labels(df)
+    annual = df["MonthlyIncome"].to_numpy(dtype=float) * 12
+    prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
+    frame = pd.DataFrame({
+        "Department": dept,
+        "at_risk": prob * annual * REPLACEMENT_MULTIPLIER,
+        "left": (df["Attrition"] == 1).astype(float),
+    })
+    agg = (frame.groupby("Department")
+           .agg(dollars=("at_risk", "sum"), rate=("left", "mean"))
+           .sort_values("dollars", ascending=False))
+    return [
+        {"name": str(name), "dollars": float(row["dollars"]),
+         "rate": float(row["rate"])}
+        for name, row in agg.iterrows()
+    ]
+
+
 def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     """The app-written board summary — template text, computed numbers."""
     trend = n["trend"]
@@ -352,6 +382,17 @@ def render_board_view(frames: dict) -> None:
             n["dollars_at_risk"], "money",
             "next 12 months",
         )
+
+    # The 3D skyline (v14): the same forecast dollars, one building
+    # per department — see dashboard_lib.skyline for how and why it
+    # is built the way it is.
+    st.subheader("Where the money is at risk")
+    st.markdown(
+        "Each building is a department. Taller means more money at "
+        "risk if people leave. Orange marks the department losing "
+        "the biggest share of its people."
+    )
+    skyline_html(prepare_buildings(skyline_data(df, risk)))
 
     st.info(_summary_paragraph(n, frames["tenant"]["short_name"]))
 
