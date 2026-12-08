@@ -1,0 +1,285 @@
+"""Grouped reasons — turning the LASSO model's raw SHAP values into
+real-world reasons a manager can read.
+
+The feature matrix (X_full) is written for the model, not for
+people: it keeps both a measure and its log transform
+(``YearsAtCompany`` *and* ``YearsAtCompany_log``), and it spreads
+each category across many one-hot columns (``JobRole_Research
+Engineer`` …). Plotting the raw values therefore shows the same
+fact twice under two code names and never says what the person's
+actual value was. SHAP values are additive, so summing the slices
+of one real-world reason into a single bar is legitimate: the
+grouped bars still add up to the person's score.
+
+v13 curation (Melissa's rules):
+
+  * The manager is ONE reason — "Their manager" — summing the
+    manager-quality score and the years with the current manager.
+  * The stay scores get their plain names: AppreciationScore is
+    "Feeling appreciated", CultureScore is "Workplace culture",
+    TeamScore is "Their team", and training is "Learning &
+    development".
+  * "Job level" may appear ONLY as a push toward leaving — if it
+    points toward staying for a person, it is left out entirely
+    (see :func:`panel_reasons`).
+  * Protected characteristics (age, gender, race) are never
+    presented as reasons. They are audited on the Fairness Audit
+    tab instead, and marital status and the old composite
+    features are no longer in the model at all.
+
+This module is shared by the Risk Explorer (the two-panel reasons
+chart + the recommendations list) and the Exit Story (pressures vs
+anchors), so the three views can never tell different stories
+about the same person.
+"""
+from __future__ import annotations
+
+import re
+
+import pandas as pd
+
+from .ui import decode_onehot
+
+# Group keys whose grouped SHAP is never shown as a reason.
+# Age and Gender are single features; Race is a one-hot family.
+PROTECTED_KEYS = ("Age", "Gender", "Race")
+
+# The two manager features form ONE reason.
+MANAGER_GROUP_KEY = "Their manager"
+MANAGER_FEATURES = ("ManagerQuality", "YearsWithCurrManager")
+
+# Plain-English name for every non-one-hot feature that can reach
+# the panels, in Melissa's wording.
+_REASON_LABELS = {
+    "ManagerQuality": "Their manager",
+    "YearsWithCurrManager": "Their manager",
+    "AppreciationScore": "Feeling appreciated",
+    "CultureScore": "Workplace culture",
+    "TeamScore": "Their team",
+    "BenefitsSatisfaction": "Benefits rating",
+    "WorkLifeBalance": "Work-life balance",
+    "TrainingTimesLastYear": "Learning & development",
+    "MonthlyIncome": "Monthly pay",
+    "OverTime": "Works overtime",
+    "YearsSinceLastPromotion": "Wait for a promotion",
+    "PercentSalaryHike": "Last pay rise",
+    "YearsAtCompany": "Time at this company",
+    "TotalWorkingYears": "Total years worked",
+    "PerformanceRating": "Performance rating",
+    "JobLevel": "Job level",
+    "StockOptionLevel": "Stock options",
+    "DistanceFromHome": "Distance from home",
+    "NumCompaniesWorked": "Companies worked at before",
+    "Education": "Education level",
+}
+
+# One-hot families in X_full: column prefix → the plain name of the
+# thing the family encodes. A family's columns are summed into one
+# reason, labelled with the category this person actually has.
+_ONEHOT_FAMILY_LABELS = {
+    "Department": "Department",
+    "JobRole": "Job role",
+    "BusinessTravel": "Business travel",
+    "Race": "Race",
+}
+
+
+def _years_text(value) -> str:
+    n = int(round(float(value)))
+    return f"{n} year" if n == 1 else f"{n} years"
+
+
+def _rating4_text(value) -> str:
+    return f"{int(round(float(value)))} of 4"
+
+
+def _money_text(value) -> str:
+    return f"${float(value):,.0f}"
+
+
+def _yes_no_text(value) -> str:
+    return "Yes" if float(value) else "No"
+
+
+# How each feature's own value is written, so a bar reads as a fact
+# about this person ("Monthly pay — $2,646"). For the manager
+# group the value is the manager's quality rating.
+_VALUE_TEXT = {
+    "ManagerQuality": _rating4_text,
+    "AppreciationScore": _rating4_text,
+    "CultureScore": _rating4_text,
+    "TeamScore": _rating4_text,
+    "BenefitsSatisfaction": _rating4_text,
+    "PerformanceRating": _rating4_text,
+    "WorkLifeBalance": _rating4_text,
+    "YearsAtCompany": _years_text,
+    "TotalWorkingYears": _years_text,
+    "YearsSinceLastPromotion": _years_text,
+    "MonthlyIncome": _money_text,
+    "OverTime": _yes_no_text,
+    "PercentSalaryHike": lambda v: f"{float(v):.0f}%",
+    "StockOptionLevel": lambda v: f"{int(round(float(v)))} of 3",
+    "TrainingTimesLastYear": (
+        lambda v: f"{int(round(float(v)))} sessions"),
+    "DistanceFromHome": lambda v: f"{int(round(float(v)))}",
+    "NumCompaniesWorked": lambda v: f"{int(round(float(v)))}",
+    "Education": lambda v: f"{int(round(float(v)))} of 5",
+    "JobLevel": lambda v: f"{int(round(float(v)))}",
+}
+
+
+def _generic_value_text(value) -> str:
+    if isinstance(value, str):
+        return value
+    f = float(value)
+    return f"{int(f)}" if f == int(f) else f"{f:.2f}".rstrip("0").rstrip(".")
+
+
+def _humanise(name: str) -> str:
+    """Last-resort plain label for a feature missing from the map:
+    split the CamelCase column name into words. Never returns the
+    raw column name itself."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("_", " ")
+    text = " ".join(words.split())
+    return text[:1].upper() + text[1:]
+
+
+def _value_for(key: str, emp_row: pd.Series) -> str:
+    """The person's own fact for one group, as display text."""
+    if key == MANAGER_GROUP_KEY:
+        fmt = _VALUE_TEXT["ManagerQuality"]
+        try:
+            return str(fmt(emp_row["ManagerQuality"]))
+        except (TypeError, ValueError, KeyError):
+            return ""
+    if key in _ONEHOT_FAMILY_LABELS:
+        category = decode_onehot(emp_row, key)
+        if key == "BusinessTravel":
+            category = category.replace("_", " ")
+        return category
+    if key not in emp_row.index:
+        return ""
+    fmt = _VALUE_TEXT.get(key, _generic_value_text)
+    try:
+        return str(fmt(emp_row[key]))
+    except (TypeError, ValueError):
+        return ""
+
+
+def _name_for(key: str, emp_row: pd.Series) -> str:
+    if key == MANAGER_GROUP_KEY:
+        return MANAGER_GROUP_KEY
+    if key in _ONEHOT_FAMILY_LABELS:
+        return _ONEHOT_FAMILY_LABELS[key]
+    return _REASON_LABELS.get(key) or _humanise(key)
+
+
+def _group_key(feature: str) -> str:
+    """Which real-world reason one raw X_full column belongs to."""
+    if feature.endswith("_log"):
+        return _group_key(feature[: -len("_log")])
+    if feature in MANAGER_FEATURES:
+        return MANAGER_GROUP_KEY
+    for prefix in _ONEHOT_FAMILY_LABELS:
+        if feature.startswith(prefix + "_"):
+            return prefix
+    return feature
+
+
+def _reason_parts(feature: str, emp_row: pd.Series) -> tuple[str, str, str]:
+    """Map one raw X_full column to ``(group key, factor name,
+    value text)`` — the group it belongs to, the plain factor name
+    for the chart axis, and the person's own value for the bar end.
+    """
+    key = _group_key(feature)
+    return key, _name_for(key, emp_row), _value_for(key, emp_row)
+
+
+def _reason_for(feature: str, emp_row: pd.Series) -> tuple[str, str]:
+    """Map one raw X_full column to its real-world reason.
+
+    Returns ``(group key, display label)`` where the label is the
+    combined "name — value" form (the recommendations list uses
+    it). A ``_log`` column joins its base feature's group; a
+    one-hot column joins its family's group, labelled with the
+    category this person actually has; the two manager features
+    join the single "Their manager" group.
+    """
+    key, name, value_text = _reason_parts(feature, emp_row)
+    label = f"{name}: {value_text}" if key in _ONEHOT_FAMILY_LABELS \
+        else (f"{name} — {value_text}" if value_text else name)
+    return key, label
+
+
+def group_shap_reasons(shap_series: pd.Series,
+                       emp_row: pd.Series) -> pd.DataFrame:
+    """Group one employee's raw SHAP values into real-world reasons.
+
+    Sums every ``_log`` duplicate into its base feature, every
+    one-hot family into a single entry, and the two manager
+    features into the one "Their manager" reason (SHAP is
+    additive, so the grouped values still sum to the person's
+    total). Returns ALL groups as a frame with ``key`` / ``label``
+    / ``name`` / ``value`` / ``shap`` columns, strongest absolute
+    impact first. ``label`` is the combined "name — value" form;
+    ``name`` and ``value`` are the two halves on their own, for
+    the chart.
+    """
+    totals: dict[str, float] = {}
+    labels: dict[str, str] = {}
+    names: dict[str, str] = {}
+    values: dict[str, str] = {}
+    for feature, value in shap_series.items():
+        key, label = _reason_for(str(feature), emp_row)
+        _, name, value_text = _reason_parts(str(feature), emp_row)
+        totals[key] = totals.get(key, 0.0) + float(value)
+        labels[key] = label
+        names[key] = name
+        values[key] = value_text
+    grouped = pd.DataFrame(
+        {"key": list(totals.keys()),
+         "label": [labels[k] for k in totals],
+         "name": [names[k] for k in totals],
+         "value": [values[k] for k in totals],
+         "shap": list(totals.values())}
+    )
+    grouped["abs"] = grouped["shap"].abs()
+    grouped = grouped.sort_values("abs", ascending=False)
+    return grouped.drop(columns="abs").reset_index(drop=True)
+
+
+def panel_reasons(grouped: pd.DataFrame,
+                  top_n: int = 6) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split grouped reasons into the two Risk Explorer panels.
+
+    Returns ``(pushing_out, holding_here)``: positive-pull reasons
+    strongest first, negative-pull reasons strongest (most
+    negative) first, at most ``top_n`` each. Protected
+    characteristics never appear in either panel, and "Job level"
+    appears only in the pushing-out panel — if it points toward
+    staying for this person it is omitted entirely (Melissa's
+    rule: job level is a reason people leave, not a reason they
+    stay).
+    """
+    visible = grouped[~grouped["key"].isin(PROTECTED_KEYS)]
+    push = visible[visible["shap"] > 0].sort_values(
+        "shap", ascending=False).head(top_n)
+    hold = visible[visible["shap"] < 0].sort_values(
+        "shap", ascending=True)
+    hold = hold[hold["key"] != "JobLevel"].head(top_n)
+    return (push.reset_index(drop=True), hold.reset_index(drop=True))
+
+
+def grouped_mean_abs(shap_frame: pd.DataFrame) -> pd.Series:
+    """Mean |grouped SHAP| per reason across many employees.
+
+    ``shap_frame`` holds one raw SHAP row per employee (columns =
+    X_full columns). Only the group *keys* matter here, and those
+    depend on the column names alone. Returns the reasons sorted
+    strongest first. Used by the build to prove "Their manager"
+    is the model's biggest overall reason, and by the tests to
+    re-prove it from the shipped artifacts.
+    """
+    keys = [_group_key(str(c)) for c in shap_frame.columns]
+    grouped = shap_frame.T.groupby(keys).sum().T
+    return grouped.abs().mean().sort_values(ascending=False)

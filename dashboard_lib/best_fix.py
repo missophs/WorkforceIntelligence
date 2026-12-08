@@ -1,13 +1,15 @@
 """Best-Fix Finder — for the employee selected in the Risk Explorer.
 
 Asks the question a manager actually asks: *"if I could change one
-thing for this person, what would help most?"* For each of four single
+thing for this person, what would help most?"* For each of five single
 levers —
 
   * raise pay to the middle of their pay band,
   * improve the benefits package by one level,
   * stop the regular overtime,
-  * promote them now (time since last promotion back to zero) —
+  * promote them now (time since last promotion back to zero),
+  * move them to a stronger manager (manager quality to the top
+    rating) —
 
 the finder rebuilds the employee's raw record with just that one
 change, re-runs the build pipeline's own feature engineering
@@ -73,6 +75,11 @@ def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
             "promotion",
             "Promote them now (time since last promotion back to zero)",
         ))
+    if int(emp_row["ManagerQuality"]) < 4:
+        levers.append((
+            "manager",
+            "Move to a stronger manager",
+        ))
     return levers
 
 
@@ -104,6 +111,8 @@ def _apply_lever(raw: pd.DataFrame, lever: str,
         changed.loc[row, "OverTime"] = "No"
     elif lever == "promotion":
         changed.loc[row, "YearsSinceLastPromotion"] = 0.0
+    elif lever == "manager":
+        changed.loc[row, "ManagerQuality"] = 4.0
     return changed
 
 
@@ -153,7 +162,7 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
     """Render the Best-Fix Finder section for the selected employee."""
     st.subheader("Best-Fix Finder — if you could change one thing")
     st.caption(
-        "For this employee only, the app tries four single changes, one "
+        "For this employee only, the app tries five single changes, one "
         "at a time, and re-scores them with the LASSO model (the model "
         "that predicts *who* will leave) after each one. Nothing else "
         "about the person changes. The fix at the top is the one the "
@@ -174,11 +183,11 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
 
     if not result["rows"]:
         st.info(
-            "None of the four standard single fixes applies to this "
+            "None of the five standard single fixes applies to this "
             "employee: their pay is already at or above the middle of "
             "their band, their benefits are already at the top level, "
-            "they do not work regular overtime, and they have only just "
-            "been promoted."
+            "they do not work regular overtime, they have only just "
+            "been promoted, and their manager is already top-rated."
         )
         return
 

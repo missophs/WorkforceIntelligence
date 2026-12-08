@@ -1,22 +1,34 @@
 """Feature engineering — the single source of truth for turning a raw
-Meridian employee record into the processed frame the models consume.
+employee record into the processed frame the models consume.
 
 This module is imported by BOTH:
 
-  * ``build_bigco.py`` (the offline build that generates the fictional
-    workforce and trains every model), which runs :func:`engineer_features`
-    over all 2,500 raw records at once, and
-  * the dashboard's Best-Fix Finder (``best_fix.py``), which rebuilds one
-    employee's raw record from the processed frame, changes a single
-    field (a "lever" such as pay or benefits), and runs the exact same
-    function over that one row before re-scoring it with the trained
-    LASSO model.
+  * ``build_v13.py`` (the offline build that generates the fictional
+    workforce and trains every model), which runs
+    :func:`engineer_features` over all raw records at once, and
+  * the dashboard's Best-Fix Finder (``best_fix.py``), which rebuilds
+    one employee's raw record from the processed frame, changes a
+    single field (a "lever" such as pay or benefits), and runs the
+    exact same function over that one row before re-scoring it with
+    the trained LASSO model.
 
-Keeping the engineering in one place is what makes the finder's numbers
-trustworthy: a lever is never scored with hand-approximated features.
-Every transformation here is row-local (no dataset-level statistics),
-so running it on one row gives the same result as running it on the
-full workforce and picking that row out.
+Keeping the engineering in one place is what makes the finder's
+numbers trustworthy: a lever is never scored with hand-approximated
+features. Every transformation here is row-local (no dataset-level
+statistics), so running it on one row gives the same result as
+running it on the full workforce and picking that row out.
+
+v13 feature policy — the model only uses things a person can
+understand: no marital status, no ratio/composite features, no
+satisfaction averages, no daily/hourly/monthly rate duplicates, no
+education-field or job/satisfaction one-hots of the old kind. The
+old satisfaction questions are carried instead by three plain
+scores a manager recognises — AppreciationScore (feeling
+appreciated), CultureScore (workplace culture) and TeamScore
+(their team) — plus the manager facts (ManagerQuality, and years
+with the current manager). Race is a classifier feature only: it
+is never an input to the fair Cox model (see the build), and it is
+never shown as a "reason" in the Risk Explorer.
 """
 from __future__ import annotations
 
@@ -25,11 +37,19 @@ import pandas as pd
 import polars as pl
 
 # Columns that describe the outcome, are display labels, or are
-# reporting-only (pay bands, exit year). They live in the processed
-# frame for the dashboard's tables but are never model features.
+# reporting-only (pay bands, exit year, names). They live in the
+# processed frame for the dashboard's tables but are never model
+# features.
 DROP_X = [
     "EventObserved", "SurvivalTime", "IsCensored", "Attrition",
     "JobLevelGroup", "SatisfactionLevel", "AgeBracket", "GenderLabel",
+    "RaceLabel",
+    # Names are display only — a person's name is never a reason.
+    "Name", "ManagerName",
+    # Time in the current role is kept in the record (the promotion
+    # wait is derived from it at generation time) but is not itself
+    # a model feature in v13.
+    "YearsInCurrentRole",
     # Pay-band reporting columns (Pay & Equity tab) — never features.
     "BandMidpoint", "CompaRatio", "BandPosition",
     # Exit year (Board View trend) — reporting only, never a feature.
@@ -40,28 +60,29 @@ DROP_X = [
 # the processed frame (so a processed row can be turned back into a raw
 # record by copying them across).
 NUMERIC_RAW = [
-    "Age", "DailyRate", "DistanceFromHome", "Education",
-    "BenefitsSatisfaction", "EnvironmentSatisfaction", "HourlyRate",
-    "JobInvolvement", "JobLevel", "JobSatisfaction", "MonthlyIncome",
-    "MonthlyRate", "NumCompaniesWorked", "PercentSalaryHike",
-    "PerformanceRating", "RelationshipSatisfaction", "StockOptionLevel",
+    "Age", "DistanceFromHome", "Education",
+    "BenefitsSatisfaction", "JobLevel", "MonthlyIncome",
+    "NumCompaniesWorked", "PercentSalaryHike",
+    "PerformanceRating", "StockOptionLevel",
     "TotalWorkingYears", "TrainingTimesLastYear", "WorkLifeBalance",
     "YearsAtCompany", "YearsInCurrentRole", "YearsSinceLastPromotion",
-    "YearsWithCurrManager", "BandMidpoint", "CompaRatio", "ExitYear",
+    "YearsWithCurrManager",
+    # v13: the manager and the three stay scores.
+    "ManagerQuality", "AppreciationScore", "CultureScore", "TeamScore",
+    "BandMidpoint", "CompaRatio", "ExitYear",
 ]
 
 # Raw columns stored as one-hot groups in the processed frame.
-ONEHOT_RAW = ["BusinessTravel", "Department", "EducationField",
-              "JobRole", "MaritalStatus"]
+ONEHOT_RAW = ["BusinessTravel", "Department", "JobRole", "Race"]
 
 
 def engineer_features(raw: pd.DataFrame) -> pl.DataFrame:
     """Run the full processing pipeline over raw employee records.
 
-    Mirrors Parts 1–2 of the original notebook pipeline: binary
-    encoding, one-hot encoding, log transforms, tenure ratios,
-    satisfaction composites, the CareerStage ordinal, the survival
-    columns, and the display-label columns the dashboard tables use.
+    Binary encoding, one-hot encoding, the log transforms, the
+    survival columns, and the display-label columns the dashboard
+    tables use. No ratios, no composites, no career-stage ordinal
+    (v13 policy — see the module docstring).
     """
     df = pl.from_pandas(raw)
 
@@ -72,9 +93,13 @@ def engineer_features(raw: pd.DataFrame) -> pl.DataFrame:
         df = df.with_columns(
             pl.col(col).replace(mapping).cast(pl.Int64).alias(col))
 
+    # RaceLabel is the plain group name the Fairness Audit and the
+    # risk scores carry — capture it before the one-hot step
+    # consumes the Race column itself.
+    df = df.with_columns(pl.col("Race").alias("RaceLabel"))
+
     df = df.to_dummies(columns=["BusinessTravel", "Department",
-                                "EducationField", "JobRole",
-                                "MaritalStatus"])
+                                "JobRole", "Race"])
 
     # Log transforms — the same five columns the notebook's skew rule
     # produced.
@@ -83,36 +108,20 @@ def engineer_features(raw: pd.DataFrame) -> pl.DataFrame:
         df = df.with_columns(
             pl.col(col).cast(pl.Float64).log1p().alias(f"{col}_log"))
 
-    df = df.with_columns([
-        (pl.col("YearsAtCompany") / (pl.col("TotalWorkingYears") + 1)).alias("TenureCompanyRatio"),
-        (pl.col("YearsInCurrentRole") / (pl.col("YearsAtCompany") + 1)).alias("TenureRoleRatio"),
-        (pl.col("YearsWithCurrManager") / (pl.col("YearsAtCompany") + 1)).alias("TenureManagerRatio"),
-        (pl.col("TotalWorkingYears") / (pl.col("NumCompaniesWorked") + 1)).alias("AvgTenurePerCompany"),
-        (pl.col("YearsSinceLastPromotion") / (pl.col("YearsAtCompany") + 1)).alias("PromotionLagRatio"),
-    ])
-
-    # CareerStage: cut TWY at [2,5,10,20] -> entry/early/mid/senior/
-    # veteran -> 0..4
-    twy_np = df["TotalWorkingYears"].to_numpy()
-    stage = np.select([twy_np <= 2, twy_np <= 5, twy_np <= 10,
-                       twy_np <= 20],
-                      [0, 1, 2, 3], default=4)
-    df = df.with_columns(pl.Series("CareerStage", stage.astype(np.int64)))
-
-    sat_cols = ["JobSatisfaction", "EnvironmentSatisfaction",
-                "RelationshipSatisfaction", "WorkLifeBalance",
-                "JobInvolvement"]
-    sat_np = df.select(sat_cols).to_numpy().astype(float)
-    df = df.with_columns([
-        pl.Series("SatisfactionMean", sat_np.mean(axis=1)),
-        pl.Series("SatisfactionMin", sat_np.min(axis=1)),
-        pl.Series("SatisfactionStd", sat_np.std(axis=1)),
-        pl.Series("LowSatisfactionFlag",
-                  (sat_np.mean(axis=1) < 2.5).astype(np.int8)),
-        pl.Series("WLBJobComposite",
-                  (df["WorkLifeBalance"].to_numpy()
-                   + df["JobSatisfaction"].to_numpy()) / 2),
-    ])
+    # SatisfactionLevel (the Survival tab's "satisfaction" split and
+    # one log-rank row) is now read off the three stay scores: a
+    # person whose appreciation, culture and team scores average
+    # under 2.5 counts as broadly unsatisfied. It is a display /
+    # grouping column only — never a model feature (see DROP_X).
+    stay_np = df.select(
+        ["AppreciationScore", "CultureScore", "TeamScore"]
+    ).to_numpy().astype(float)
+    df = df.with_columns(
+        pl.Series(
+            "SatisfactionLevel",
+            (stay_np.mean(axis=1) < 2.5).astype(np.int64),
+        )
+    )
 
     df = df.with_columns([
         pl.col("Attrition").alias("EventObserved"),
@@ -123,8 +132,6 @@ def engineer_features(raw: pd.DataFrame) -> pl.DataFrame:
           .when(pl.col("JobLevel") == 3).then(pl.lit("Job Level 3"))
           .when(pl.col("JobLevel") == 4).then(pl.lit("Job Level 4"))
           .otherwise(pl.lit("Job Level 5")).alias("JobLevelGroup"),
-        pl.when(pl.col("SatisfactionMean") <= 2.5).then(pl.lit(1))
-          .otherwise(pl.lit(0)).alias("SatisfactionLevel"),
         pl.when(pl.col("Age") < 35).then(pl.lit("Young (<35)"))
           .when(pl.col("Age") < 50).then(pl.lit("Mid (35-49)"))
           .otherwise(pl.lit("Senior (50+)")).alias("AgeBracket"),
@@ -145,17 +152,20 @@ def _decode_onehot(row: pd.Series, prefix: str) -> str | None:
 def reconstruct_raw_row(emp_row: pd.Series) -> pd.DataFrame:
     """Rebuild one employee's raw record from their processed row.
 
-    The processed frame keeps every raw numeric field, the band columns,
-    and the categorical values (as one-hot groups / label columns), so
-    the raw record the build pipeline originally consumed can be
-    reassembled exactly. Returns a one-row DataFrame with the raw
-    schema :func:`engineer_features` expects.
+    The processed frame keeps every raw numeric field, the band
+    columns, and the categorical values (as one-hot groups / label
+    columns), so the raw record the build pipeline originally
+    consumed can be reassembled exactly. Returns a one-row
+    DataFrame with the raw schema :func:`engineer_features` expects.
     """
     raw: dict[str, object] = {}
     raw["Attrition"] = "Yes" if int(emp_row["EventObserved"]) == 1 else "No"
     raw["Gender"] = str(emp_row["GenderLabel"])
+    raw["Race"] = str(emp_row["RaceLabel"])
     raw["OverTime"] = "Yes" if int(emp_row["OverTime"]) == 1 else "No"
     for col in ONEHOT_RAW:
+        if col == "Race":
+            continue  # already set from the label column above
         raw[col] = _decode_onehot(emp_row, col)
     for col in NUMERIC_RAW:
         value = emp_row[col]
@@ -168,9 +178,10 @@ def raw_row_to_X(raw: pd.DataFrame, x_columns: list[str]) -> pd.DataFrame:
     """Engineer a raw record (one or more rows) into a model-ready X
     frame aligned to the training schema ``x_columns``.
 
-    One-hot columns for categories absent from ``raw`` (inevitable when
-    engineering a single row) are filled with 0 — which is exactly the
-    value those columns have for this employee in the full frame.
+    One-hot columns for categories absent from ``raw`` (inevitable
+    when engineering a single row) are filled with 0 — which is
+    exactly the value those columns have for this employee in the
+    full frame.
     """
     proc = engineer_features(raw).to_pandas()
     X = proc.reindex(columns=list(x_columns), fill_value=0)

@@ -46,6 +46,70 @@ import streamlit as st
 from .config import HIGH_RISK_THRESHOLD, MODERATE_RISK_THRESHOLD
 
 
+# ---------------------------------------------------------------------------
+# Benefits by coverage tier (what health coverage adds on top of salary)
+#
+# Demonstration assumptions, set in line with the going rates for
+# employer health coverage: what the company pays per employee per
+# year for each kind of cover, and the typical share of employees
+# on each. The blended average is worked out from the four tiers
+# and the mix — it is not a fifth assumption.
+# ---------------------------------------------------------------------------
+
+BENEFITS_TIERS = [
+    # (coverage, company cost per employee per year, share of employees)
+    ("Employee only", 7_800, 0.42),
+    ("Employee + spouse", 15_600, 0.18),
+    ("Employee + children", 14_200, 0.12),
+    ("Family", 19_500, 0.28),
+]
+
+
+def benefits_blended_cost() -> float:
+    """The average health-coverage cost per employee per year,
+    blending the four tiers by the typical mix."""
+    return sum(cost * share for _, cost, share in BENEFITS_TIERS)
+
+
+def benefits_cohort_cost(cohort_size: int) -> float:
+    """Health-coverage cost for a whole group, at the blended rate."""
+    return benefits_blended_cost() * int(cohort_size)
+
+
+def roi_takeaway(risk: pd.DataFrame, df: pd.DataFrame) -> str:
+    """The app-written takeaway at the top of the ROI Calculator tab.
+
+    Template text, computed numbers — the page's own maths at its
+    starting settings (High + Moderate risk groups, 30%
+    effectiveness, $2,000 per person, losing someone costed at 1.0×
+    salary), worked out exactly as the calculator below works them
+    out, so the paragraph and the page can never disagree.
+    """
+    cohort = risk.loc[
+        risk["RiskTier"].isin(["High Risk", "Moderate Risk"])].copy()
+    cohort_full = cohort.join(df[["MonthlyIncome"]], how="left")
+    cohort_full["AnnualSalary"] = cohort_full["MonthlyIncome"] * 12
+    prob = cohort_full["AttritionProb1Yr"]
+    base_leavers = float(prob.sum())
+    baseline = float((prob * cohort_full["AnnualSalary"] * 1.0).sum())
+    gross = 0.30 * baseline
+    spend = len(cohort_full) * 2_000
+    net = gross - spend
+    roi_pct = (net / spend * 100) if spend else 0.0
+    avoided = base_leavers * 0.30
+    return (
+        f"**Written by the app from the numbers on this page.** "
+        f"At the starting settings — acting on the "
+        f"{len(cohort_full):,} people in the High and Moderate "
+        f"risk groups — the programme is expected to stop about "
+        f"{avoided:.0f} of the {base_leavers:.0f} expected "
+        f"leavers, and to save about **${net:,.0f}** after what "
+        f"it costs, a return of **{roi_pct:+.0f}%** on the spend. "
+        f"Change the settings below and every number moves with "
+        f"them."
+    )
+
+
 def render_roi_calculator(frames: dict) -> None:
     """Render the ROI Calculator tab."""
     risk = frames["risk"]
@@ -58,9 +122,11 @@ def render_roi_calculator(frames: dict) -> None:
         "the calculator compares the cost of doing nothing with the cost "
         "of acting. The risk groups are the fair Cox model's bands (the "
         "model that predicts *when* someone will leave, built without "
-        "using gender or age) — see the Overview tab for the cut-offs. "
+        "using gender, age or race) — see the Overview tab for the "
+        "cut-offs. "
         "All figures are yearly amounts in US dollars."
     )
+    st.info(roi_takeaway(risk, df))
 
     # ---- Formula reference ---------------------------------------------
     # Surfaces the maths the rest of the tab is computing. Tucked in an
@@ -70,6 +136,18 @@ def render_roi_calculator(frames: dict) -> None:
 
     # ---- Inputs ---------------------------------------------------------
     cohort, effectiveness, cost_per_emp, replacement_mult = _render_inputs(risk)
+
+    st.caption(
+        "Where these starting figures come from: the group is "
+        "everyone in the risk groups picked above, the programme "
+        "starts out cutting each person's chance of leaving by 30% "
+        "at a cost of $2,000 per person, and losing someone is "
+        "costed at one year of their pay — the middle of the "
+        "half-a-year to two-years range that published HR research "
+        "gives — and every result on this page is worked out from "
+        "those starting points and each person's own pay and chance "
+        "of leaving."
+    )
 
     if cohort.empty:
         st.warning(
@@ -154,6 +232,11 @@ def render_roi_calculator(frames: dict) -> None:
 
     # ---- Sensitivity ---------------------------------------------------
     _render_sensitivity(cohort_full, cost_per_emp, replacement_mult)
+
+    st.divider()
+
+    # ---- Benefits -------------------------------------------------------
+    _render_benefits_panel(len(cohort_full))
 
     # ---- Assumptions footer --------------------------------------------
     st.caption(
@@ -276,6 +359,46 @@ def _render_formula_reference() -> None:
         )
 
 
+def _render_benefits_panel(cohort_size: int) -> None:
+    """What health coverage adds on top of salary, by coverage tier.
+
+    Context for the money on this page: the calculator works in
+    salaries and programme costs, but a person's real cost to the
+    company also carries their health coverage. The four tiers and
+    the typical mix are demonstration assumptions (see the note in
+    the code at BENEFITS_TIERS); the blended average and the group
+    total are worked out from them, and the group total follows
+    the group picked above. Nothing here feeds the calculator's
+    own sums.
+    """
+    st.subheader("What benefits add")
+    st.caption(
+        "Salary is not the whole cost of a person. This is what "
+        "health coverage adds on top, per employee per year — "
+        "demonstration assumptions, set in line with the going "
+        "rates for employer health coverage."
+    )
+    table = pd.DataFrame(
+        {
+            "Coverage": [name for name, _, _ in BENEFITS_TIERS],
+            "Share of employees": [
+                f"{share * 100:.0f}%" for _, _, share in BENEFITS_TIERS
+            ],
+            "Cost per employee, per year": [
+                f"${cost:,.0f}" for _, cost, _ in BENEFITS_TIERS
+            ],
+        }
+    )
+    st.dataframe(table, hide_index=True, use_container_width=True)
+    total = benefits_cohort_cost(cohort_size)
+    st.markdown(
+        "With that typical mix, the average comes to about "
+        "**$13,250** per employee per year. For the "
+        f"{cohort_size:,} people in the group above, health "
+        f"coverage alone comes to about **${total:,.0f}** a year."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
@@ -305,7 +428,7 @@ def _render_inputs(
                 "Which employees the programme acts on. The groups are the "
                 "fair Cox model's bands for the chance of leaving within "
                 "1 year (the Cox model predicts when people leave, and "
-                "this one was built without gender or age): "
+                "this one was built without gender, age or race): "
                 f"High Risk > {_high}%, "
                 f"Moderate Risk > {_mod}% up to {_high}%, "
                 f"Low Risk ≤ {_mod}%. "

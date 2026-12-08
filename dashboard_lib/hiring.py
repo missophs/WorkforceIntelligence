@@ -23,6 +23,52 @@ from .config import PALETTE
 STAGES = ["Applied", "Screened", "Interviewed", "Offer", "Hired"]
 
 
+def hiring_takeaway(hiring: pd.DataFrame) -> str:
+    """The app-written takeaway at the top of the Hiring Funnel tab.
+
+    Template text, computed numbers — the same figures the funnel
+    and source tables below show: how many applied, how many were
+    hired, and which source sent the people most likely to be hired
+    (contrasted with job boards, the weakest source here).
+    """
+    counts = _stage_counts(hiring)
+    total = int(counts["Applied"])
+    hires = int(counts["Hired"])
+    yield_pct = hires / total * 100 if total else 0.0
+    by_source = (
+        hiring.groupby("Source")
+        .agg(
+            applicants=("Source", "size"),
+            hires=("StageReached",
+                   lambda s: int((s == "Hired").sum())),
+        )
+    )
+    by_source["yield"] = by_source["hires"] / by_source["applicants"] * 100
+    best = str(by_source["yield"].idxmax())
+    best_yield = float(by_source["yield"].max())
+    if "Job Board" in by_source.index and best != "Job Board":
+        contrast = (
+            f", while only "
+            f"{float(by_source.loc['Job Board', 'yield']):.1f}% of "
+            f"job-board applicants were hired"
+        )
+    else:
+        worst = str(by_source["yield"].idxmin())
+        contrast = (
+            f", while only "
+            f"{float(by_source['yield'].min()):.1f}% of {worst} "
+            f"applicants were hired"
+        )
+    return (
+        f"**Written by the app from the numbers on this page.** "
+        f"Of {total:,} applicants, {hires:,} were hired — a yield "
+        f"of {yield_pct:.1f}%. Where candidates come from matters: "
+        f"**{best}** sent the people most likely to be hired "
+        f"({best_yield:.1f}% of its applicants were hired)"
+        f"{contrast}."
+    )
+
+
 def render_hiring_funnel(frames: dict) -> None:
     """Render the Hiring Funnel tab into the current Streamlit container."""
     hiring = frames["hiring"]
@@ -37,13 +83,10 @@ def render_hiring_funnel(frames: dict) -> None:
         "and which sources send the people who actually get hired."
     )
     st.info(
-        "**Made-up hiring data:** these candidates and job postings "
-        f"were generated as an example, in the same spirit as "
-        f"{frames['tenant']['name']}'s fictional employees. In a real "
-        "company this page would "
-        "be fed by the recruiting system (the applicant tracking "
-        "system, or ATS)."
+        "These hiring numbers were created for this app. In a real "
+        "company they would come from the hiring system."
     )
+    st.info(hiring_takeaway(hiring))
 
     _render_funnel_totals(hiring)
 
