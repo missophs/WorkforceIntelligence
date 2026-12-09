@@ -643,20 +643,23 @@ def main() -> None:
 
     meta = load_tenant_meta(tenant_id)
 
+    # Cached per-tenant loaders — heavy work runs at most once per
+    # tenant per session. Frames load before the sidebar renders:
+    # the Year picker's years line states the active dataset's
+    # own years, so it needs the loaded company's frame when no
+    # file is in.
+    frames = load_frames(tenant_id)
+    models = load_models(tenant_id)
+
     # The sidebar's one control: the Year picker for the
     # Overview. Its options come from the file the reader has
     # dropped in, so the upload is read (and parsed, once)
     # here and handed to the Overview when it renders.
     parsed_upload, upload_name = current_upload()
-    render_year_picker(parsed_upload)
+    render_year_picker(parsed_upload, frames)
     file_mode = bool(parsed_upload and parsed_upload["ok"])
 
     visible = tabs_for_role(role)
-
-    # Cached per-tenant loaders — heavy work runs at most once per
-    # tenant per session.
-    frames = load_frames(tenant_id)
-    models = load_models(tenant_id)
 
     # The ACTIVE DATASET (Dec 9, the upload-drives-everything
     # build): by default the general dataset loaded above.
