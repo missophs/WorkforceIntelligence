@@ -122,8 +122,9 @@ HOLDING_ALLOWED_NAMES = (
 # follow-up): the stay side is no longer scored per person —
 # the app does not rate how people feel — so the panel and
 # the chat present the stay reasons as PUBLISHED RESEARCH:
-# one verified public statistic per stay factor, each with
-# its source and year, presented as research about people
+# one verified public statistic per stay factor (two for
+# their manager), each with its source and year, presented
+# as research about people
 # generally, never as the company's own numbers and never
 # as a person's scores. This is the ONE place the block
 # lives. (The "75% left because of their boss" figure is
@@ -135,6 +136,10 @@ STAY_RESEARCH = (
      "some point to get away from their manager, and that "
      "managers account for at least 70% of the difference in "
      "how engaged teams are. (Gallup, 2015)"),
+    ("Their manager",
+     "45% of employees say a good relationship with their "
+     "boss is the main reason they stayed in their role. "
+     "(BambooHR, 2025)"),
     ("Feeling appreciated",
      "People who received good recognition at work were 45% "
      "less likely to have left two years later. "
@@ -170,9 +175,10 @@ STAY_RESEARCH_CLOSING = (
 )
 
 # The eight factors as plain sentence phrases (the chat's
-# short form of the block).
-STAY_FACTORS = tuple(
-    label[0].lower() + label[1:] for label, _line in STAY_RESEARCH)
+# short form of the block). The manager factor carries two
+# research lines, so the labels are de-duplicated here.
+STAY_FACTORS = tuple(dict.fromkeys(
+    label[0].lower() + label[1:] for label, _line in STAY_RESEARCH))
 
 # Plain-English name for every non-one-hot feature that can reach
 # the panels, in Melissa's wording.

@@ -1083,8 +1083,7 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
         "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
-            "text": (f"Top {len(importance)} reasons people leave, "
-                     "across the whole workforce"),
+            "text": "What the people who left had in common",
             "left": "3%",
             "top": 0,
             "textStyle": {
