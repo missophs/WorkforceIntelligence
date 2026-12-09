@@ -199,11 +199,14 @@ _INPUT_LINE = (
 
 
 def _start_here_steps(meta: dict) -> dict[str, str]:
-    """The per-tab guide steps, worded for the active tenant."""
-    depts = meta.get("departments", [])
-    dept_examples = ""
-    if depts:
-        dept_examples = f", from {depts[0]} to {depts[-1]}"
+    """The per-tab guide steps.
+
+    The guide renders on the clean Overview — before the
+    reader has uploaded anything — so its wording must carry
+    no built-in company's specifics (no headcounts, no
+    department names, no money) and no presenter phrasing.
+    ``meta`` is accepted for signature stability and unused.
+    """
     return {
         "board": (
             "**Overview** — the one-page summary for the top of the "
@@ -222,9 +225,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
         "risk": (
             "**Risk Explorer** — look at one employee at a time. First use "
             "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
-            "or Low), *Department* (you can pick one or more — this "
-            f"company has {int(meta['n_departments'])} departments"
-            f"{dept_examples}), *Gender (women / men)*, "
+            "or Low), *Department* (you can pick one or more "
+            "departments), *Gender (women / men)*, "
             "*Age group*, "
             "*Overtime*, *Years at company*, and "
             "the sort order. Then pick a person from the **Select an "
@@ -532,9 +534,9 @@ def _render_page_footer(visible: list[str], current: str) -> None:
 def main() -> None:
     """Resolve viewer + company + role, then render one page.
 
-    The page selector comes straight after the title and caption,
-    at the very top of the page, so visitors can see where to
-    click without scrolling. Exactly one page renders at a time;
+    The title and caption sit at the very top of the page, with
+    the page selector straight under them, so visitors can see
+    where to click without scrolling. Exactly one page renders at a time;
     the intro and "Start here" boxes live on the Overview page
     (the page shown first). The sidebar holds one control —
     the Year picker — and the floating chat widget renders
@@ -572,36 +574,6 @@ def main() -> None:
     file_mode = bool(parsed_upload and parsed_upload["ok"])
 
     visible = tabs_for_role(role)
-    current_page = st.session_state.get(_PAGE_KEY)
-    if current_page not in visible:
-        current_page = visible[0]
-
-    st.title("Workforce Intelligence")
-    if current_page == "board" and not file_mode:
-        # The clean Overview carries no numbers the reader
-        # hasn't uploaded — including in this caption.
-        st.caption(
-            "Who is likely to leave, why, and when — and what it "
-            "is worth doing about it."
-        )
-    elif current_page == "board":
-        # File mode: the caption counts the file on screen,
-        # not the data loaded underneath.
-        _nums = parsed_upload["numbers"]
-        st.caption(
-            "Who is likely to leave, why, and when — and what it is worth "
-            f"doing about it. Showing "
-            f"{int(_nums['people']):,} people in "
-            f"{len(_nums['departments'])} departments, "
-            "from the file you dropped in."
-        )
-    else:
-        st.caption(
-            "Who is likely to leave, why, and when — and what it is worth "
-            f"doing about it. Showing "
-            f"{int(meta['employees']):,} employees in "
-            f"{int(meta['n_departments'])} departments."
-        )
 
     # Cached per-tenant loaders — heavy work runs at most once per
     # tenant per session.
@@ -609,8 +581,47 @@ def main() -> None:
     models = load_models(tenant_id)
 
     st.markdown(_NAV_CSS, unsafe_allow_html=True)
+
+    # The page selector renders FIRST and returns the page this
+    # run actually shows; the title and caption are written
+    # afterwards, into a header container opened before the
+    # selector, so they still sit above it on the page. (The
+    # caption used to be chosen from the page key the PREVIOUS
+    # run had stored, before the selector updated it — so the
+    # caption described the page just left, not the one on
+    # screen: Why People Leave opened with the plain Overview
+    # caption, and the Overview inherited the "Showing…"
+    # suffix on the way back.)
+    header = st.container()
     page = _render_page_nav(visible)
     _scroll_to_top_on_page_change(page)
+    with header:
+        st.title("Workforce Intelligence")
+        if page == "board" and not file_mode:
+            # The clean Overview carries no numbers the reader
+            # hasn't uploaded — including in this caption.
+            st.caption(
+                "Who is likely to leave, why, and when — and what it "
+                "is worth doing about it."
+            )
+        elif page == "board":
+            # File mode: the caption counts the file on screen,
+            # not the data loaded underneath.
+            _nums = parsed_upload["numbers"]
+            st.caption(
+                "Who is likely to leave, why, and when — and what it is worth "
+                f"doing about it. Showing "
+                f"{int(_nums['people']):,} people in "
+                f"{len(_nums['departments'])} departments, "
+                "from the file you dropped in."
+            )
+        else:
+            st.caption(
+                "Who is likely to leave, why, and when — and what it is worth "
+                f"doing about it. Showing "
+                f"{int(meta['employees']):,} employees in "
+                f"{int(meta['n_departments'])} departments."
+            )
 
     if page == "board":
         render_board_view(frames, role,
