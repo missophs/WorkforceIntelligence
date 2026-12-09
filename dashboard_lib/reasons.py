@@ -270,8 +270,25 @@ def _humanise(name: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+# The feeling scores (Melissa's ruling, Dec 9, after the
+# live check caught "Workplace culture — 3 of 4" quoted as a
+# person's fact): the app does not rate how people feel, so
+# a person's own appreciation / culture / team rating is
+# never printed as their fact — not on the reasons bars,
+# not in the recommendations' reason strings, not in the
+# chat's person answers. The reason is still NAMED (the
+# model weighs the column when the data carries it) and its
+# push is still shown; only the score itself is never
+# quoted. Manager rating, pay, overtime, tenure and
+# benefits ratings are facts of record and are still shown.
+FEELING_SCORE_KEYS = ("AppreciationScore", "CultureScore",
+                      "TeamScore")
+
+
 def _value_for(key: str, emp_row: pd.Series) -> str:
     """The person's own fact for one group, as display text."""
+    if key in FEELING_SCORE_KEYS:
+        return ""
     if key == MANAGER_GROUP_KEY:
         fmt = _VALUE_TEXT["ManagerQuality"]
         try:

@@ -46,10 +46,9 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("AppreciationScore", 4) <= 1,
         "AppreciationScore",
         "Fix the recognition gap",
-        "They rate feeling appreciated at the lowest level. Specific, "
-        "timely recognition — and checking their work is visible to "
-        "the people who decide pay and promotions — is the fastest "
-        "lever there is.",
+        "Specific, timely recognition is the fastest lever there "
+        "is — and check that their work is visible to the people "
+        "who decide pay and promotions.",
     ),
     (
         lambda r: (min(r.get("AppreciationScore", 4),
@@ -58,10 +57,9 @@ RECOMMENDATION_RULES: list[tuple] = [
                    and r.get("AppreciationScore", 4) > 1),
         "CultureScore",
         "Schedule engagement conversation",
-        "At least one of the things that keep people — feeling "
-        "appreciated, the workplace culture, their team — is rated "
-        "low. Put career, recognition, and whether the team is a "
-        "good fit on the agenda.",
+        "Put the things that keep people on the agenda: career, "
+        "recognition, feeling appreciated, the workplace culture, "
+        "and whether the team is a good fit.",
     ),
     (
         lambda r: r.get("YearsSinceLastPromotion", 0) >= 3,
@@ -83,8 +81,8 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("TeamScore", 4) <= 2,
         "TeamScore",
         "Look at the team fit",
-        "They rate their team low. Consider whether the team's mix, "
-        "workload sharing, or a move to a different team would help.",
+        "Consider whether the team's mix, workload sharing, or a "
+        "move to a different team would help.",
     ),
     (
         lambda r: r.get("WorkLifeBalance", 4) <= 2,

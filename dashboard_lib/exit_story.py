@@ -35,13 +35,13 @@ import streamlit as st
 from .reasons import group_shap_reasons, panel_reasons
 from .ui import decode_onehot
 
-# The three stay scores and the plain thing each one measures, for
-# the story's clauses ("they rate their team 1 of 4").
-_STAY_SCORES = [
-    ("AppreciationScore", "feeling appreciated"),
-    ("CultureScore", "the workplace culture"),
-    ("TeamScore", "their team"),
-]
+# The three stay scores (AppreciationScore / CultureScore /
+# TeamScore) used to have clauses here ("they rate their team
+# 1 of 4"). They are gone (Melissa's ruling, Dec 9): the app
+# does not rate how people feel, so a person's feeling scores
+# are never quoted as facts about them — in the story, as
+# everywhere else on the person page. The model may still
+# weigh the columns; the story simply never cites them.
 
 
 def _group_values(shap_series: pd.Series,
@@ -216,18 +216,6 @@ def _pressure_clauses(
             strength("BusinessTravel"),
             "their job involves frequent business travel",
         ))
-    # The weakest of the three stay scores, when it is very low:
-    # feeling unappreciated, a poor culture, or a team that does
-    # not work are each a push in their own right.
-    _stay = [(int(emp_row[col]), key, wording)
-             for col, wording in _STAY_SCORES
-             for key in [col]]
-    _worst_val, _worst_key, _worst_wording = min(_stay)
-    if _worst_val <= 1:
-        candidates.append((
-            strength(_worst_key),
-            f"they rate {_worst_wording} {_worst_val} of 4",
-        ))
     if int(emp_row["YearsAtCompany"]) < 2:
         candidates.append((
             strength("YearsAtCompany"),
@@ -277,19 +265,14 @@ def _anchor_clauses(
             f"{int(emp_row['ManagerQuality'])} of 4 — a good manager "
             f"is one of the strongest reasons people stay",
         ))
-    good_scores = [
-        (strength(col), f"they rate {wording} "
-         f"{int(emp_row[col])} of 4")
-        for col, wording in _STAY_SCORES
-        if int(emp_row[col]) >= 3
-    ]
-    candidates.extend(good_scores)
-
     # Only stay factors may be anchors (Melissa's rule — the same
     # list as the holding panel): stock options and time served
     # used to appear here, and neither is a thing that keeps
-    # people, so both clauses are gone. What remains is the
-    # manager, the stay scores, work-life balance, benefits, and
+    # people, so both clauses are gone. The feeling-score
+    # clauses are gone too (Dec 9: the app does not rate how
+    # people feel, so their appreciation / culture / team
+    # ratings are never quoted as facts about them). What
+    # remains is the manager, work-life balance, benefits, and
     # the rewarded-top-performer clause (pay + benefits) below.
     if int(emp_row["YearsWithCurrManager"]) >= 3:
         candidates.append((

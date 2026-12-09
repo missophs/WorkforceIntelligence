@@ -58,6 +58,19 @@ from .reasons import grouped_mean_abs
 MIN_PEOPLE_FOR_MODEL = 50
 MIN_LEAVERS_FOR_MODEL = 10
 
+
+class UploadModelError(RuntimeError):
+    """An uploaded file passed the size gate but its model
+    could not be built. That is a build failure, never a
+    "too small" file: :func:`upload_dataset` lets it
+    propagate, so it surfaces as a failure instead of
+    silently dressing up as the counts-only path. (The
+    Dec 9 live check found exactly that masquerade: a
+    scikit-learn API removal made every classifier fit
+    fail on Streamlit Cloud, the build's None returns were
+    converted to counts, and a 300-person file was told it
+    was too small.)"""
+
 # The one plain line the counts-only pages carry where the
 # model's outputs would go (Melissa's wording, Dec 9 task).
 COUNTS_ONLY_LINE = (
@@ -512,10 +525,55 @@ def _tenant_meta(df: pd.DataFrame, digest: str) -> dict:
     }
 
 
+def _l1_logistic_candidates():
+    """The class-weighted LASSO logistic model, in every
+    constructor spelling scikit-learn has accepted: the
+    penalty spellings up to 1.9, and the bare ``l1_ratio``
+    spelling from 1.10 on — 1.10 removed the ``penalty``
+    argument outright, which is the drift that broke the
+    live upload build on Streamlit Cloud (every fit raised
+    TypeError before it started). All three spellings are
+    the same pure-L1 model; each candidate the installed
+    version refuses is skipped, and the first that fits is
+    used, so the pinned numbers never move on a version
+    that still accepts the first spelling."""
+    kwargs = dict(solver="saga", class_weight="balanced",
+                  C=1.0, max_iter=5000, random_state=42)
+    for extra in ({"penalty": "l1"},
+                  {"penalty": "elasticnet", "l1_ratio": 1.0},
+                  {"l1_ratio": 1.0}):
+        try:
+            yield LogisticRegression(**extra, **kwargs)
+        except TypeError:
+            continue
+
+
+def _fit_classifier(X_train_scaled, y_train):
+    """Fit the upload LASSO, walking the constructor
+    spellings (see :func:`_l1_logistic_candidates`) until
+    one fits — the old l1 -> elasticnet retry, generalised
+    across scikit-learn versions. Raises
+    :class:`UploadModelError` when no spelling fits: a
+    failed fit is a build failure, never a counts file."""
+    last_exc: Exception | None = None
+    for model in _l1_logistic_candidates():
+        try:
+            model.fit(X_train_scaled, y_train)
+            return model
+        except Exception as exc:
+            last_exc = exc
+    raise UploadModelError(
+        "the upload classifier could not be fitted"
+    ) from last_exc
+
+
 def _build_model_dataset(frame: pd.DataFrame, digest: str):
-    """Train the upload dataset. Returns (frames, models), or
-    None when no honest model can be built (the caller then
-    falls back to the counts-only dataset)."""
+    """Train the upload dataset. Returns (frames, models).
+
+    Raises :class:`UploadModelError` when no honest model
+    can be built from a file that passed the size gate —
+    the caller must not dress that up as a too-small
+    file."""
     df = processed_frame(frame)
     # The model's event (Addition 4B): when the file records
     # how people left, the model is trained on the VOLUNTARY
@@ -533,29 +591,19 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
 
     X = _classifier_matrix(df)
     if X.shape[1] == 0:
-        return None
+        raise UploadModelError(
+            "the file carries no usable model features")
     try:
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=0.2, stratify=y, random_state=42)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise UploadModelError(
+            "the file's leavers cannot be split into a "
+            "training and a test slice") from exc
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
-    try:
-        lasso = LogisticRegression(
-            penalty="l1", solver="saga", class_weight="balanced",
-            C=1.0, max_iter=5000, random_state=42)
-        lasso.fit(X_train_scaled, y_train)
-    except Exception:
-        try:
-            lasso = LogisticRegression(
-                penalty="elasticnet", l1_ratio=1.0, solver="saga",
-                class_weight="balanced", C=1.0, max_iter=5000,
-                random_state=42)
-            lasso.fit(X_train_scaled, y_train)
-        except Exception:
-            return None
+    lasso = _fit_classifier(X_train_scaled, y_train)
     explainer = shap.LinearExplainer(lasso, X_train_scaled)
     shap_test = np.asarray(
         explainer.shap_values(X_test_scaled), dtype=float)
@@ -575,12 +623,14 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
     has_protected = len(full_cols) != len(fair_cols)
     fit_full = _fit_cox(df_event, full_cols)
     if fit_full is None:
-        return None
+        raise UploadModelError(
+            "the full Cox model could not be fitted")
     cph_full, cox_full, _ = fit_full
     if has_protected:
         fit_fair = _fit_cox(df_event, fair_cols)
         if fit_fair is None:
-            return None
+            raise UploadModelError(
+                "the fair Cox model could not be fitted")
         cph_fair, cox_fair, _ = fit_fair
     else:
         cph_fair, cox_fair = cph_full, cox_full
@@ -688,10 +738,18 @@ def upload_dataset(frame: pd.DataFrame) -> dict:
 
     Returns ``{"counts_only": bool, "frames": ..., "models":
     ...}`` — ``models`` is None exactly when ``counts_only``
-    is true. The bundle is keyed by the file's content hash:
-    the same file dropped in again is served from the cache,
-    and the frames' tenant id carries the hash so per-file
-    caches downstream (the SHAP explainer, the chat pack) can
+    is true. ``counts_only`` comes back ONLY from the size
+    gate below (fewer than 50 people, or fewer than 10
+    leavers on the model's basis): when a file passes the
+    gate but its model cannot be built,
+    :func:`_build_model_dataset` raises
+    :class:`UploadModelError` and this function deliberately
+    does not catch it — a build failure surfaces as a
+    failure, never as the too-small counts path. The bundle
+    is keyed by the file's content hash: the same file
+    dropped in again is served from the cache, and the
+    frames' tenant id carries the hash so per-file caches
+    downstream (the SHAP explainer, the chat pack) can
     never serve one file's numbers for another.
     """
     digest = hashlib.sha256(
@@ -712,11 +770,12 @@ def upload_dataset(frame: pd.DataFrame) -> dict:
         n_leavers = int(_left_mask(frame["Left"]).sum())
     if n_people >= MIN_PEOPLE_FOR_MODEL \
             and n_leavers >= MIN_LEAVERS_FOR_MODEL:
-        built = _build_model_dataset(frame, digest)
-        if built is not None:
-            frames, models = built
-            return {"counts_only": False, "frames": frames,
-                    "models": models}
+        # Past the gate the file gets a model, or the build
+        # raises UploadModelError — there is no third path
+        # into counts from here.
+        frames, models = _build_model_dataset(frame, digest)
+        return {"counts_only": False, "frames": frames,
+                "models": models}
     return {"counts_only": True,
             "frames": _counts_frames(frame, digest),
             "models": None}
