@@ -68,7 +68,7 @@ def tenant_ids() -> list[str]:
 # from these keys, filtered by role.
 TAB_KEYS: list[str] = [
     "board", "overview", "risk", "survival",
-    "fairness", "pay_equity", "hiring", "roi",
+    "fairness", "pay_equity", "hiring", "roi", "export",
 ]
 
 TAB_LABELS: dict[str, str] = {
@@ -80,6 +80,7 @@ TAB_LABELS: dict[str, str] = {
     "pay_equity": "Pay & Equity",
     "hiring": "Hiring Funnel",
     "roi": "ROI Calculator",
+    "export": "Export",
 }
 
 # The role map: the whole point of roles is that a board member and an

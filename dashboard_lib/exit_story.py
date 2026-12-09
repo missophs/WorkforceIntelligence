@@ -367,11 +367,11 @@ def build_exit_story(
         # few fire, name the model's top remaining push in plain terms
         # rather than leaving the story thinner than the panels beside it.
         covered = {
-            "Their manager", "Monthly pay", "Benefits rating",
+            "Their manager", "Monthly pay", "Benefits cost",
             "Wait for a promotion", "Works overtime",
             "Business travel", "Feeling appreciated",
             "Workplace culture", "Their team",
-            "Time at this company", "Performance rating",
+            "Years in this job", "Performance rating",
         }
         top_pressures, _ = split_pressures_anchors(
             shap_series, emp_row, top_n=5)
@@ -476,6 +476,12 @@ def render_exit_story(
             st.markdown("- Very little is holding this person here.")
 
     st.markdown("**People like them**")
+    st.markdown(
+        "This compares this person with the group of employees "
+        "most similar to them — same kind of job, similar time "
+        "here — so you can see whether their risk is usual for "
+        "that group."
+    )
     st.markdown(
         f"Compared with {peers['n_peers']} {peers['description']} "
         f"(counting this person as one of them):"

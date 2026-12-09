@@ -126,19 +126,11 @@ RECOMMENDATION_RULES: list[tuple] = [
         "and leave are the parts people compare first. Benchmark it "
         "against the market and fix the biggest gaps.",
     ),
-    (
-        # Job-hopper pattern — many past employers for their years of
-        # work suggests short stays are their pattern.
-        lambda r: (r.get("NumCompaniesWorked", 0) >= 5
-                   and r.get("TotalWorkingYears", 99) > 0
-                   and r.get("TotalWorkingYears", 99)
-                   / max(r.get("NumCompaniesWorked", 1), 1) < 2),
-        "NumCompaniesWorked",
-        "Understand mobility pattern",
-        "They stayed only a short time at each past employer. Ask what "
-        "really motivates them, and link growth opportunities to staying "
-        "milestones.",
-    ),
+    # The old "mobility pattern" rule (keyed on how many companies
+    # the person worked at before) is gone — Melissa removed
+    # "Companies worked at before" from every person-level surface
+    # in the Dec 9 fix round, so no recommendation may be built
+    # on it either.
 ]
 
 

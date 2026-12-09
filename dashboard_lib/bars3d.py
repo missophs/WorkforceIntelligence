@@ -199,15 +199,16 @@ def _race_readout_html(frame: dict) -> str:
 def _race_popup_html() -> str:
     """The race's click popup — the same overlay panel style as
     the skyline and trend popups. It carries the clicked bar's
-    own line plus the "Resume" control (shown only while the
-    race is paused by a bar click; clicking it resumes)."""
+    own line and a close × (which restarts the race). The old
+    "Resume" control inside it is gone (Melissa, Dec 9 fix
+    round): the popup keeps the figures and its close ×, and
+    nothing else."""
     return (
         '<div id="popup" role="dialog" '
         'aria-label="Department figures">'
         '<button id="popup-close" type="button" '
         'aria-label="Close department figures">&times;</button>'
         '<div id="popup-text"></div>'
-        '<span id="resume" role="button" tabindex="0">Resume</span>'
         '</div>'
     )
 
@@ -231,9 +232,9 @@ def race_document(cum: pd.DataFrame,
     orange, the rest the app blue. Years advance and loop on
     their own. There is no ranking strip under the scene: the
     readout above carries the year and the leader, and clicking
-    a bar pauses the race and shows that bar's own line there
-    ("<Department> — <N> left by end of <year>"), with a Resume
-    control to restart the loop; hovering a bar lifts its colour.
+    a bar pauses the race and shows that bar's own line in a
+    popup ("<Department> — <N> left by end of <year>") whose
+    close × restarts the loop; hovering a bar lifts its colour.
     The scene opens on the final year (every department's
     totals, as the ECharts timeline did) and cycles from there.
     Draw calls: one per department + the ground = 21 at
@@ -255,10 +256,6 @@ def race_document(cum: pd.DataFrame,
   #year {{ font-size: 30px; font-weight: 700; color: {CHART_ACCENT};
           line-height: 1.15; }}
   #leader {{ font-size: 1rem; font-weight: 600; margin-top: 2px; }}
-  #resume {{ display: inline-block; margin-top: 6px;
-            font-size: 0.9rem; font-weight: 600;
-            color: {CHART_ACCENT}; text-decoration: underline;
-            cursor: pointer; }}
   #popup {{ position: absolute; top: 10px; left: 10px; z-index: 5;
            display: none; background: #FFFFFF;
            border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
@@ -295,7 +292,6 @@ var BOX = document.getElementById('scene');
 var FALLBACK = document.getElementById('fallback');
 var YEAR_EL = document.getElementById('year');
 var LEADER_EL = document.getElementById('leader');
-var RESUME_EL = document.getElementById('resume');
 var POPUP_EL = document.getElementById('popup');
 var POPUP_TEXT = document.getElementById('popup-text');
 var POPUP_CLOSE = document.getElementById('popup-close');
@@ -550,9 +546,9 @@ function init() {{
   // Clicking a bar pauses the race (in reduced-motion mode too:
   // pausing is a state, not a motion) and the popup panel — the
   // same overlay style as the skyline and trend popups — shows
-  // the clicked bar's own line for the displayed year, with the
-  // Resume control inside it. Resume (or the popup's X, which
-  // also resumes) restarts the loop from the same year.
+  // the clicked bar's own line for the displayed year. The
+  // popup's X closes it and restarts the loop from the same
+  // year.
   renderer.domElement.addEventListener('click', function (ev) {{
     if (scrubMoved) {{ scrubMoved = false; return; }}
     var name = pickBar(ev);
@@ -623,13 +619,6 @@ function init() {{
     ev.stopPropagation();
     resume();
   }});
-  RESUME_EL.addEventListener('click', resume);
-  RESUME_EL.addEventListener('keydown', function (ev) {{
-    if (ev.key === 'Enter' || ev.key === ' ') {{
-      ev.preventDefault();
-      resume();
-    }}
-  }});
 
   // Place the final year and measure the bars as they will
   // actually stand — the bounding box the camera fit and the
@@ -679,7 +668,7 @@ function init() {{
       // A scrub pause times out on the wall clock (scene time
       // is frozen here): after four still seconds the race
       // resumes from the scrubbed year. A click pause has no
-      // timeout — it waits for Resume.
+      // timeout — it waits for the popup's close ×.
       if (scrubResumeAt && Date.now() >= scrubResumeAt) {{
         paused = false;
         scrubResumeAt = 0;

@@ -73,7 +73,10 @@ PROTECTED_KEYS = ("Age", "Gender", "Race")
 # before. Applied inside panel_reasons (the panel-building
 # level), never in group_shap_reasons, so the grouped data and
 # every consumer's return shape stay exactly as they were.
-PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel")
+# "NumCompaniesWorked" ("Companies worked at before") joined the
+# list in the Dec 9 fix round: Melissa removed it from every
+# person-level surface, so it never appears as a reason here.
+PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel", "NumCompaniesWorked")
 
 # The two manager features form ONE reason.
 MANAGER_GROUP_KEY = "Their manager"
@@ -90,7 +93,7 @@ HOLDING_ALLOWED_KEYS = (
     "AppreciationScore",      # "Feeling appreciated"
     "CultureScore",           # "Workplace culture"
     "MonthlyIncome",          # "Monthly pay"
-    "BenefitsSatisfaction",   # "Benefits rating"
+    "BenefitsSatisfaction",   # "Benefits cost"
     "TrainingTimesLastYear",  # "Learning & development"
     "TeamScore",              # "Their team"
     "WorkLifeBalance",        # "Work-life balance"
@@ -99,7 +102,7 @@ HOLDING_ALLOWED_KEYS = (
 # The same eight stay factors by their display names.
 HOLDING_ALLOWED_NAMES = (
     "Their manager", "Feeling appreciated", "Workplace culture",
-    "Monthly pay", "Benefits rating", "Learning & development",
+    "Monthly pay", "Benefits cost", "Learning & development",
     "Their team", "Work-life balance",
 )
 
@@ -111,14 +114,14 @@ _REASON_LABELS = {
     "AppreciationScore": "Feeling appreciated",
     "CultureScore": "Workplace culture",
     "TeamScore": "Their team",
-    "BenefitsSatisfaction": "Benefits rating",
+    "BenefitsSatisfaction": "Benefits cost",
     "WorkLifeBalance": "Work-life balance",
     "TrainingTimesLastYear": "Learning & development",
     "MonthlyIncome": "Monthly pay",
     "OverTime": "Works overtime",
     "YearsSinceLastPromotion": "Wait for a promotion",
     "PercentSalaryHike": "Last pay rise",
-    "YearsAtCompany": "Time at this company",
+    "YearsAtCompany": "Years in this job",
     "TotalWorkingYears": "Total years worked",
     "PerformanceRating": "Performance rating",
     "JobLevel": "Job level",
