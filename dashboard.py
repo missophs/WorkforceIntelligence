@@ -54,6 +54,7 @@ from dashboard_lib.chat_widget import render_chat_widget
 from dashboard_lib.board import (
     current_upload, render_board_view, render_year_picker,
 )
+from dashboard_lib.export_page import render_export_page
 from dashboard_lib.fairness import render_fairness_audit
 from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
@@ -184,7 +185,7 @@ def _demo_access() -> tuple[str, str]:
 # guide at the bottom carries the page tour.)
 _ASK_LINE = (
     "**Ask Chat** — the button at the bottom right of every "
-    "page: ask questions about this company's numbers in "
+    "page: ask questions about the numbers in this app in "
     "plain words, and it answers from the same figures on "
     "these pages."
 )
@@ -249,10 +250,10 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "unfairly."
         ),
         "pay_equity": (
-            "**Pay & Equity** — also just reading: the headline cost "
-            "of lifting everyone paid below the middle of their band "
-            "up to that middle, why pay is one of the reasons people "
-            "leave, and a link at the bottom to the full pay audit."
+            "**Pay & Equity** — also just reading: how many people "
+            "sit below the middle of their pay band, why pay is one "
+            "of the reasons people leave, and a link at the bottom "
+            "to the full pay audit."
         ),
         "hiring": (
             "**Hiring Funnel** — how hiring works: follow candidates "
@@ -264,6 +265,10 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "move the sliders: how well the help works, what it costs per "
             "person, and what it costs to replace someone who leaves. The "
             "money result updates as you move them."
+        ),
+        "export": (
+            "**Export** — take the app's lists and summaries out "
+            "as spreadsheets."
         ),
     }
 
@@ -332,6 +337,60 @@ div[data-testid="stButton"] button:focus-visible {
 div[data-testid="stButton"] button:hover {
   border-color: #1F6FD6;
   color: #1F6FD6;
+}
+/* Section headings (Dec 9 fix round, B1): every section heading
+   wears the same treatment — a navy band with white text — on
+   every page, instead of plain black text. st.subheader and
+   markdown ### both render as h3; #### sub-headings take the
+   app blue. */
+h3 {
+  background: #10243E;
+  color: #FFFFFF !important;
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 1.08rem !important;
+  line-height: 1.35;
+}
+h3 a, h3 span, h3 p { color: #FFFFFF !important; }
+h4 { color: #1F6FD6 !important; }
+/* Group headings inside a section (the Fairness Audit's
+   per-group lines): app blue, bold, ruled underneath. */
+.wi-group-head {
+  font-size: 1.02rem; font-weight: 700; color: #1F6FD6;
+  border-bottom: 2px solid #C9D4E4;
+  padding-bottom: 3px; margin: 12px 0 6px 0;
+}
+/* Clickable findings cards (Dec 9 fix round, D1): expanders
+   wear the app's card frame — hairline border, a strong blue
+   left rule, rounded corners. */
+div[data-testid="stExpander"] {
+  border: 1px solid #C9D4E4;
+  border-left: 6px solid #1F6FD6;
+  border-radius: 12px;
+}
+/* Back / Continue footer buttons (Dec 9 fix round, B2): big,
+   bold and filled blue — visibly buttons, not text links. */
+div[class*="st-key-nav_back"] button,
+div[class*="st-key-nav_next"] button {
+  background: #1F6FD6;
+  color: #FFFFFF !important;
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: 0.8rem 1.8rem;
+  border: none;
+  border-radius: 10px;
+  min-height: 3.2rem;
+}
+div[class*="st-key-nav_back"] button *,
+div[class*="st-key-nav_next"] button * {
+  color: #FFFFFF !important;
+  font-weight: 700;
+}
+div[class*="st-key-nav_back"] button:hover,
+div[class*="st-key-nav_next"] button:hover {
+  background: #1859AC;
+  color: #FFFFFF !important;
+  border: none;
 }
 /* No downloads anywhere in the app (Melissa's direction): hide the
    built-in table toolbar, which carries the "Download as CSV" button. */
@@ -641,6 +700,8 @@ def main() -> None:
         render_hiring_funnel(frames)
     elif page == "roi":
         render_roi_calculator(frames)
+    elif page == "export":
+        render_export_page(frames, role)
     _render_page_footer(visible, page)
 
     # The one floating chat widget — outside the page navigation,
