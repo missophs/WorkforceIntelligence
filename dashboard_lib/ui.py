@@ -1,9 +1,6 @@
 """Shared UI primitives: coloured risk badges, one-hot decoding, the Kaplan-
-Meier plotting helper, and the persistent sidebar with a plain-English glossary.
-
-The sidebar is rendered once from the entry point so it stays visible across
-tab switches (Streamlit's sidebar is global — rendering it from inside a tab
-would make it disappear when the user navigates away).
+Meier plotting helper, the ECharts document builders, and the shared card
+styles (count-up headline numbers, info cards, the noticed box).
 """
 from __future__ import annotations
 
@@ -634,83 +631,3 @@ def count_up_metric(label: str, target: float, kind: str,
         _count_up_html(label, target, kind, sub),
         unsafe_allow_javascript=True,
     )
-
-
-# Glossary content kept as a module-level constant so the sidebar function
-# stays compact. Terms are phrased for an HR/business reader, not a statistician.
-# The threshold sentence is interpolated from the config constants so it never
-# drifts from the actual cut-offs the notebook applies to ``risk_scores.parquet``.
-_GLOSSARY = f"""
-**Attrition** — an employee leaves the company.
-
-**Flight risk / risk group** — how likely someone is to leave in the next
-year, as estimated by the fair Cox model (see below). *High Risk* means a
-chance of **> {_HIGH_PCT}%**, *Moderate Risk* **> {_MOD_PCT}% up to
-{_HIGH_PCT}%**, *Low Risk* **≤ {_MOD_PCT}%**.
-
-**Cox model (full name: Cox Proportional Hazards)** — the model that
-estimates *when* each employee is likely to leave, not just whether.
-
-**Kaplan-Meier curve** — a chart showing the share of employees still at the
-company as time passes. A line that drops faster means that group leaves
-sooner.
-
-**Log-rank test** — a check that asks: "is the gap between two of those
-lines real, or could it just be chance?" *p < 0.05* means the gap is
-unlikely to be chance.
-
-**SHAP** — the explainer. For each employee it shows how much each fact
-about them (pay, overtime, and so on) pushed their risk up or down. For
-example, a positive SHAP value for *OverTime* means overtime is pushing
-this employee toward leaving.
-
-**C-index** — how well the model puts employees in the right order, from
-most likely to least likely to leave. 0.5 = no better than guessing,
-1.0 = perfect. Above 0.70 is useful.
-
-**Calibration** — do the model's numbers match reality? When it says
-"30% chance," do about 30% of those employees actually leave? If yes,
-it is well calibrated.
-
-**Disparity ratio** — the highest group's average predicted risk divided
-by the lowest group's. Above 1.25 is the usual warning sign for unfairness.
-
-**Fair model** — the Cox model built *without* using gender, age or
-race. We still check it for bias, because other facts (pay, job level)
-are linked to things like gender, age and race and can carry the same
-patterns in quietly.
-"""
-
-
-def render_sidebar(tenant: dict, access_note: str | None = None) -> None:
-    """Render the persistent sidebar: About + glossary + footer caption.
-
-    Kept deliberately short — the glossary lives inside an expander so the
-    default view is not overwhelming. ``tenant`` is the active company's
-    metadata (name, headcount, department count) so the About text always
-    describes the company whose data is on screen. ``access_note``, when
-    given, is a short line about who is viewing (demo mode / signed-in
-    identity and role) rendered above the About text.
-    """
-    with st.sidebar:
-        if access_note:
-            st.markdown(access_note)
-            st.divider()
-        st.markdown("### About this dashboard")
-        st.markdown(
-            "A tool that predicts which employees are at risk of leaving, "
-            "explains *why* in plain reasons, suggests what to do about it, "
-            "checks the model treats every group fairly, and works out "
-            "whether acting is worth the money."
-        )
-        st.markdown(
-            f"**Data:** {int(tenant.get('employees', 0)):,} employees, "
-            f"across {int(tenant.get('n_departments', 0))} departments."
-        )
-        with st.expander("Glossary — plain English"):
-            st.markdown(_GLOSSARY)
-        st.caption(
-            "Built with Streamlit. Every number comes from "
-            "models trained in advance on the dataset above — the app "
-            "loads those saved results, it does not learn as you click."
-        )

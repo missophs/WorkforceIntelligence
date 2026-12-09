@@ -11,6 +11,11 @@ Shows Meridian Group's hiring:
 The candidate and posting tables are generated alongside the workforce
 data (``artifacts/hiring_funnel.parquet`` / ``hiring_postings.parquet``)
 and are labelled as made-up example data, like the rest of Meridian.
+
+The measures used here (funnel yield, time-to-fill, time-to-hire) were
+inspired by the open-source hr-people-analytics-pipeline by
+gastonjrodriguez (GitHub); the implementation is original to this
+codebase.
 """
 from __future__ import annotations
 
@@ -99,11 +104,7 @@ def render_hiring_funnel(frames: dict) -> None:
 
     st.caption(
         "The measures on this page — funnel yield, time-to-fill, and "
-        "time-to-hire — are standard HR practice. Their use here was "
-        "inspired by the open-source hr-people-analytics-pipeline by "
-        "gastonjrodriguez (GitHub); the implementation is original to "
-        "this codebase and runs on the data in "
-        "this app."
+        "time-to-hire — are standard HR practice."
     )
 
 

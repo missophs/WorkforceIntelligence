@@ -214,7 +214,7 @@ def suggested_questions(frames: dict, role: str) -> list[str]:
         "Is it getting better or worse?",
         "What if we fix the worst managers?",
         "What does turnover cost us?",
-        "Is the app fair?",
+        "Is the model fair?",
         "What are the top reasons people leave here?",
     ]
     return questions
@@ -621,7 +621,7 @@ def _cost_answer(frames: dict) -> str:
 
 
 def _fairness_answer(frames: dict) -> str:
-    """(g) Is the app fair? — the audit scorecard in plain words.
+    """(g) Is the model fair? — the audit scorecard in plain words.
 
     Built from :func:`fairness.audit_summary_rows` — the same
     scorecard the Fairness Audit tab prints — counted up here

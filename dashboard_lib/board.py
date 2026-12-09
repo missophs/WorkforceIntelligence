@@ -24,6 +24,7 @@ multipliers.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 
@@ -403,8 +404,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     top_dept = str(n["top_risk_departments"].index[0])
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
-        f"**The board summary — written by the app from the numbers on "
-        f"this page.** People leaving has cost about "
+        f"**The summary.** People leaving has cost about "
         f"**${n['total_cost']:,.0f}** in replacement costs across all "
         f"the exits in this data, including **${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
@@ -543,13 +543,12 @@ def what_to_do_first(n: dict) -> str:
 # ---------------------------------------------------------------------------
 # The top of the page: hero strip, intro, the way in, noticed box
 #
-# The pattern Melissa set from her other app (layout only — every
-# word and figure here is this app's own): one navy hero strip
-# carrying the bottom line in a single sentence, her intro
-# paragraph under it, then the way in for the reader's own file,
-# the four headline numbers, and a short "What the system
-# noticed" summary box. The detailed sections stay below as the
-# evidence.
+# The page opens clean — intro paragraph, then the way in for
+# the reader's own file — and fills out only once a file is
+# dropped in: one navy hero strip carrying the bottom line in
+# a single sentence, the four headline numbers, and a short
+# "What the system noticed" summary box, with the file's
+# evidence sections below.
 # ---------------------------------------------------------------------------
 
 INTRO_PARAGRAPH = (
@@ -896,33 +895,9 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
 
 
 def example_file_csv() -> bytes:
-    """The template file as CSV bytes (the download)."""
+    """The template file as CSV bytes (the tests feed these
+    bytes through the upload path)."""
     return example_file_frame().to_csv(index=False).encode("utf-8")
-
-
-def sample_input_table(df: pd.DataFrame) -> pd.DataFrame:
-    """The first rows of the built-in company's own file, in the
-    upload format — what the reader's file should look like."""
-    dept = _department_labels(df)
-    gender = (df["GenderLabel"] if "GenderLabel" in df
-              else df["Gender"])
-    out = pd.DataFrame({
-        "Name": df["Name"].astype(str),
-        "Department": dept.astype(str),
-        "Manager": df["ManagerName"].astype(str),
-        "Job level": df["JobLevel"].astype(int),
-        "Monthly pay": df["MonthlyIncome"].astype(int),
-        "Years at company": df["YearsAtCompany"].astype(int),
-        "Left": np.where(df["Attrition"] == 1, "Yes", "No"),
-        "Year left": [
-            str(int(y)) if a == 1 else ""
-            for y, a in zip(df["ExitYear"], df["Attrition"])
-        ],
-        "Gender": gender.astype(str),
-        "Age": df["Age"].astype(int),
-        "Race": df["RaceLabel"].astype(str),
-    })
-    return out.head(8).reset_index(drop=True)
 
 
 def _left_mask(series: pd.Series) -> pd.Series:
@@ -1191,82 +1166,145 @@ def _reset_upload() -> None:
         int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
 
 
-def render_board_view(frames: dict, role: str = "hr") -> None:
-    """Render the Overview page into the current container."""
-    df = frames["df"]
-    risk = frames["risk"]
-    n = board_numbers(df, risk)
+_UPLOAD_CACHE_KEY = "_upload_parse_cache"
 
+
+def current_upload() -> tuple[dict | None, str | None]:
+    """(parsed, file name) for the file currently in the
+    uploader, or (None, None) when no file is in.
+
+    Read from session state, so it works before the uploader
+    widget itself renders — the entry point calls it to build
+    the sidebar's Year options, and hands the result to
+    :func:`render_board_view`. The parse is cached on the
+    file's content hash, so the entry point and the page
+    together parse a given file at most once per session.
+    """
     upload = _read_upload_bytes()
-    parsed = (parse_uploaded_file(upload[0], upload[1])
-              if upload is not None else None)
+    if upload is None:
+        return None, None
+    data, name = upload
+    digest = hashlib.sha256(data).hexdigest()
+    cache = st.session_state.get(_UPLOAD_CACHE_KEY)
+    if (isinstance(cache, tuple) and len(cache) == 3
+            and cache[0] == digest and cache[1] == name):
+        return cache[2], name
+    parsed = parse_uploaded_file(data, name)
+    st.session_state[_UPLOAD_CACHE_KEY] = (digest, name, parsed)
+    return parsed, name
+
+
+def year_select_options(parsed: dict | None) -> list[str]:
+    """The Year picker's options: "All years" alone until a
+    file is in, then "All years" plus the file's years (from
+    its Year left column, via the trend the file's numbers
+    carry)."""
+    if parsed and parsed.get("ok"):
+        return ["All years"] + [
+            str(y) for y in year_options(parsed["numbers"])]
+    return ["All years"]
+
+
+def render_year_picker(parsed: dict | None) -> None:
+    """The Year dropdown — in the sidebar, so it sits with
+    the app's other controls. It drives the Overview only
+    (hero, headline cards, range, trend hold), through the
+    same ``overview_year`` session state the page reads. A
+    stored year the current options don't offer — the file
+    changed — falls back to "All years" here, before the
+    widget renders, so the widget never holds a value
+    outside its options."""
+    options = year_select_options(parsed)
+    if st.session_state.get("overview_year") not in options:
+        st.session_state["overview_year"] = "All years"
+    with st.sidebar:
+        st.selectbox("Year", options, key="overview_year")
+
+
+def render_board_view(frames: dict, role: str = "hr",
+                      upload_state: tuple | None = None) -> None:
+    """Render the Overview page into the current container.
+
+    The page opens clean (Melissa, Dec 8, 2026): until the
+    reader drops a file in, the page carries only the intro
+    paragraph and the upload block — every number on this
+    page comes from a file the reader uploaded, so before an
+    upload there are no numbers to show. A valid file fills
+    the page out exactly as the file mode has always rendered
+    (hero, headline numbers, range, noticed box, department
+    figures, trend), all from the file's rows. "← Back"
+    clears the upload and returns the page to the clean
+    opening state. The company loaded into the app still
+    powers the other seven pages; its Overview numbers are
+    no longer shown here. ``upload_state`` is the entry
+    point's :func:`current_upload` result, passed in so the
+    file is parsed once per run.
+    """
+    if upload_state is None:
+        parsed, upload_name = current_upload()
+    else:
+        parsed, upload_name = upload_state
     file_mode = bool(parsed and parsed["ok"])
     fn = parsed["numbers"] if file_mode else None
 
-    # The Year dropdown's state, read before anything renders
-    # (the widget itself is drawn above the KPI cards, below).
-    # A year the current data doesn't have — a file with
-    # different years was just dropped in — falls back to
-    # "All years" before the widget exists, so the widget
-    # never holds a value outside its options.
-    numbers = fn if file_mode else n
-    options = ["All years"] + [str(y) for y in year_options(numbers)]
-    if st.session_state.get("overview_year") not in options:
-        st.session_state["overview_year"] = "All years"
-    choice = st.session_state["overview_year"]
-    sel_year = None if choice == "All years" else int(choice)
-    yf = (year_figures(numbers, sel_year)
-          if sel_year is not None else None)
+    # The Year picker's state. The widget itself lives in the
+    # sidebar (render_year_picker, called by the entry point
+    # before this page renders); this page only reads the
+    # stored choice. A year the file doesn't have falls back
+    # to "All years" in the local choice — the widget's own
+    # stored value is corrected before it next renders.
+    sel_year = None
+    yf = None
+    if file_mode:
+        options = year_select_options(parsed)
+        choice = st.session_state.get("overview_year")
+        if choice not in options:
+            choice = "All years"
+        sel_year = None if choice == "All years" else int(choice)
+        yf = (year_figures(fn, sel_year)
+              if sel_year is not None else None)
 
-    # 1. The hero strip — the bottom line in one sentence, its
-    # key dollar figure large. With a year chosen, the hero
-    # tells that year's story.
-    if yf is not None:
-        st.html(hero_html(
-            year_hero_sentence(yf),
-            f"${yf['cost']:,.0f}"),
-            unsafe_allow_javascript=True)
-    elif file_mode:
-        st.html(hero_html(
-            file_hero_sentence(fn),
-            f"${fn['total_cost']:,.0f}"),
-            unsafe_allow_javascript=True)
-    else:
-        st.html(hero_html(
-            hero_sentence(n),
-            f"${n['total_cost']:,.0f}"),
-            unsafe_allow_javascript=True)
+    # 1. The hero strip — file mode only: the bottom line in
+    # one sentence, its key dollar figure large. With a year
+    # chosen, the hero tells that year's story. Before an
+    # upload there is no hero: no file, no numbers.
+    if file_mode:
+        if yf is not None:
+            st.html(hero_html(
+                year_hero_sentence(yf),
+                f"${yf['cost']:,.0f}"),
+                unsafe_allow_javascript=True)
+        else:
+            st.html(hero_html(
+                file_hero_sentence(fn),
+                f"${fn['total_cost']:,.0f}"),
+                unsafe_allow_javascript=True)
 
     # 2. The intro paragraph, in Melissa's exact words.
     st.markdown(INTRO_PARAGRAPH)
 
     # 3. The way in — the reader's own file.
-    _render_input_block(frames, parsed, file_mode,
-                        upload[1] if upload is not None else None)
+    _render_input_block(parsed, file_mode, upload_name)
 
-    # 4. The Year dropdown, then the four headline numbers
-    # (rolling count-ups, the shared card style), with the
-    # money shown as a range around the standard figure. A
-    # chosen year drives the hero and the first two cards;
-    # the two forecast cards stay the next-12-months outlook.
-    st.selectbox("Year", options, key="overview_year")
-    if file_mode:
-        _render_file_kpis(fn, yf)
-        st.markdown(year_range_text(yf) if yf is not None
-                    else range_strip_text(fn))
-    else:
-        _render_kpis(n, yf)
-        st.markdown(year_range_text(yf) if yf is not None
-                    else range_strip_text(n))
+    if not file_mode:
+        # The clean opening state: intro + upload block, and
+        # the "How to use the dashboard" guide the entry point
+        # renders under this page. Nothing else.
+        return
+
+    # 4. The four headline numbers (rolling count-ups, the
+    # shared card style), with the money shown as a range
+    # around the standard figure. A chosen year drives the
+    # first two cards; the two forecast cards stay the
+    # next-12-months outlook.
+    _render_file_kpis(fn, yf)
+    st.markdown(year_range_text(yf) if yf is not None
+                else range_strip_text(fn))
 
     # 5. What the system noticed — the short summary layer,
     # with the new-joiner early warning under it.
-    if file_mode:
-        noticed_box(parsed["bullets"])
-        _render_file_early_warning(parsed["frame"])
-    else:
-        noticed_box(noticed_bullets(df, n))
-        _render_early_warning(df, risk, role)
+    noticed_box(parsed["bullets"])
+    _render_file_early_warning(parsed["frame"])
 
     # 6. How the numbers were worked out — quiet, collapsed.
     with st.expander("How the numbers on this page were worked out"):
@@ -1275,53 +1313,12 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
             "of their pay — a middle-of-the-road planning figure "
             "covering hiring, cover, and lost output while the "
             "new person gets up to speed.\n\n"
-            "The forecast adds up every current employee's chance "
-            "of leaving over the next 12 months, worked out by "
-            "the fair model — the model built without using "
-            "gender, age or race.\n\n"
-            "For each person, the app adds up the reasons pushing "
-            "their risk up and the reasons holding it down."
+            "The forecast applies this file's overall leaving "
+            "rate to the people still here, over the next "
+            "12 months."
         )
 
-    if file_mode:
-        _render_file_sections(parsed, sel_year)
-        return
-
-    # The evidence below, unchanged.
-    st.subheader("Where the money is at risk")
-    st.markdown(
-        "Each building is a department. Taller means more money "
-        "at risk if people leave. Orange marks the department "
-        "losing the biggest share of its people. Click a building "
-        "to see its figures."
-    )
-    skyline_html(prepare_buildings(skyline_data(df, risk)))
-
-    _render_summary_cards(frames.get("findings", ""))
-
-    st.subheader("What to do first")
-    st.markdown(what_to_do_first(n))
-
-    _render_what_changed(df)
-
-    st.divider()
-    _render_forecast(n)
-
-    st.divider()
-    _render_regretted_loss(n)
-
-    st.divider()
-    _render_trend(n, sel_year)
-
-    st.divider()
-    _render_watchouts(n)
-
-    st.info(
-        "**A benchmark, for scale:** similar large companies "
-        "often see yearly turnover somewhere around 13–18%. "
-        "Use it for scale only — a rough guide, not a sourced "
-        "statistic."
-    )
+    _render_file_sections(parsed, sel_year)
 
 
 def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
@@ -1346,8 +1343,7 @@ def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
 
 
 def _render_file_early_warning(frame: pd.DataFrame) -> None:
-    """The file's new-joiner count (risk scores come from the
-    full model on the company pages)."""
+    """The file's new-joiner count."""
     years = pd.to_numeric(frame["Years at company"],
                           errors="coerce")
     count = int((years == 0).sum())
@@ -1355,9 +1351,7 @@ def _render_file_early_warning(frame: pd.DataFrame) -> None:
         "New joiners — first 90 days",
         _card_body_html([
             f"**{count} people** in this file are in their "
-            "first year here. Which of them are at risk comes "
-            "from the full model — the Risk Explorer page "
-            "shows it person by person."]))
+            "first year here."]))
 
 
 def _render_kpis(n: dict, yf: dict | None = None) -> None:
@@ -1456,51 +1450,26 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
         )
 
 
-def _render_input_block(frames: dict, parsed: dict | None,
+def _render_input_block(parsed: dict | None,
                         file_mode: bool,
                         upload_name: str | None = None) -> None:
-    """"Use it with your own people" — the way in: three short
-    steps, the file format in a table, the one action (the
-    upload), and the state of any file the reader has dropped
-    in."""
-    st.subheader("Use it with your own people")
+    """The way in — no heading, no tour (Melissa, Dec 8,
+    2026): the file-format columns list and the one action
+    (the upload), then the state of any file the reader has
+    dropped in. The wording is product instruction, not
+    presenter talk."""
     st.markdown(
-        "Every number on this page is worked out from the "
-        "people data loaded into the app. To run it on a file "
-        "of your own, drop it in below — this page fills "
-        "itself out from it."
-    )
-    s1, s2, s3 = st.columns(3)
-    with s1:
-        info_card(
-            "1. Your HR system exports a file",
-            "One row per person, with the columns in the table "
-            "below.")
-    with s2:
-        info_card(
-            "2. Drop the file in here",
-            "Use the upload box under the table.")
-    with s3:
-        info_card(
-            "3. The app works the numbers out",
-            "Every number is worked out from those rows. Nobody "
-            "types numbers in by hand.")
-    st.dataframe(sample_input_table(frames["df"]),
-                 hide_index=True, use_container_width=True)
+        "Your file needs these columns — one row per person:")
+    st.dataframe(
+        pd.DataFrame({"Column": FILE_COLUMNS}),
+        hide_index=True, use_container_width=True)
     st.caption(
-        "Your file needs these columns — one row per person, "
-        "like this:")
-    st.markdown("**Your people file**")
+        "Export this file from your HR system "
+        "(Workday, ADP, BambooHR).")
     st.file_uploader(
         "Upload your people file",
         type=["csv", "xlsx"], key=_upload_widget_key(),
     )
-    st.caption(
-        "In a real company this file comes out of the HR system "
-        "(like Workday, ADP or BambooHR) — nobody types it.")
-    st.markdown(
-        "The full model pages — Risk Explorer, Survival Curves "
-        "and Fairness Audit — go deeper on the same data.")
     if parsed is not None and not parsed["ok"]:
         if parsed.get("unreadable"):
             st.warning(
@@ -1522,8 +1491,7 @@ def _render_input_block(frames: dict, parsed: dict | None,
         st.success(
             f"**Showing: the file you dropped in**{name_bit} — "
             f"{fn['people']:,} people, {fn['n_leavers']:,} of "
-            "them left. Every number on this page now comes "
-            "from your file; the other pages are unchanged.")
+            "them left.")
         st.button(
             "← Back",
             key="back_to_example", on_click=_reset_upload)
@@ -1533,8 +1501,7 @@ def _render_file_sections(parsed: dict,
                           sel_year: int | None = None) -> None:
     """The uploaded file's evidence sections: the department
     skyline + table, and the trend from Year left where the
-    file carries it. The fuller sections (findings, What to do
-    first, best people) belong to the company on screen."""
+    file carries it."""
     fn = parsed["numbers"]
     st.subheader("Where the money is at risk")
     st.markdown(
@@ -1577,13 +1544,6 @@ def _render_file_sections(parsed: dict,
             "still here, plus everyone who left in that year or "
             "later, counts as employed that year.")
         trend_html(trend, fn["trend_costs"], sel_year)
-
-    st.info(
-        "The fuller sections of this page — the headline "
-        "findings, What to do first, and Are we losing our best "
-        f"people? — are worked out by the full model, like the "
-        "model pages."
-    )
 
 
 def _card_body_html(sentences: list[str]) -> str:

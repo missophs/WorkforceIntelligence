@@ -19,6 +19,10 @@ shown is computed live from the processed frame — each employee's
 pay band (set by their department and job level) was recorded when
 the example data was generated, and ``CompaRatio`` is their monthly
 pay divided by the middle of that band.
+
+The measures used here (compa-ratio, band position) were inspired by
+the open-source hr-people-analytics-pipeline by gastonjrodriguez
+(GitHub); the implementation is original to this codebase.
 """
 from __future__ import annotations
 
@@ -74,11 +78,7 @@ def render_pay_equity(frames: dict) -> None:
 
     st.caption(
         "The measures on this page — compa-ratio and below / within / "
-        "above band — are standard HR practice. Their use here was "
-        "inspired by the open-source hr-people-analytics-pipeline by "
-        "gastonjrodriguez (GitHub); the implementation is original to "
-        f"this codebase and runs on {frames['tenant']['name']}'s "
-        "data."
+        "above band — are standard HR practice."
     )
 
     # The pointer to the full audit — Melissa's exact wording,
