@@ -12,7 +12,7 @@ small and easy to navigate:
         tenancy.py         — tenant registry, role → tab map, user mapping
                              (pure logic for multi-tenancy + OAuth access)
         artifacts.py       — cached per-tenant loaders for models and frames
-        ui.py              — shared UI helpers and the persistent sidebar
+        ui.py              — shared UI helpers (cards, charts)
         features.py        — the build pipeline's feature engineering,
                              shared by the offline build and the
                              Best-Fix Finder so they can never drift
@@ -51,7 +51,9 @@ import streamlit.components.v1 as components
 
 from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
 from dashboard_lib.chat_widget import render_chat_widget
-from dashboard_lib.board import render_board_view
+from dashboard_lib.board import (
+    current_upload, render_board_view, render_year_picker,
+)
 from dashboard_lib.fairness import render_fairness_audit
 from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
@@ -60,15 +62,12 @@ from dashboard_lib.risk_explorer import render_risk_explorer
 from dashboard_lib.roi import render_roi_calculator
 from dashboard_lib.survival import render_survival_curves
 from dashboard_lib.tenancy import (
-    ROLE_LABELS,
     ROLES,
     TAB_LABELS,
     TENANTS,
     resolve_access,
     tabs_for_role,
-    tenant_by_id,
 )
-from dashboard_lib.ui import render_sidebar
 
 
 # Streamlit page configuration must be called *before* any other Streamlit
@@ -148,52 +147,30 @@ def _render_unmapped_screen(email: str | None) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Sidebar access controls (demo pickers / tenant switcher / identity)
+# Access resolution (no sidebar furniture: no identity block, no
+# view picker, no log-out button — Melissa, Dec 8, 2026. The
+# sidebar holds only the Year picker; see main().)
 # ---------------------------------------------------------------------------
 
-def _sidebar_demo_pickers() -> tuple[str, str]:
-    """No-login sidebar: the Role picker only. Returns
-    (tenant_id, role).
+def _demo_access() -> tuple[str, str]:
+    """No-login mode: (tenant_id, role) from session state.
 
-    There is no company switcher in the UI (Melissa, Dec 8,
-    2026): the app opens on the main company's data. The
-    tenancy machinery stays underneath — a ``demo_tenant``
-    value already in session state (the test harness sets
-    one) is honoured, but nothing in the UI offers it.
+    Nothing is rendered: there is no company switcher and no
+    role picker in the UI (Melissa, Dec 8, 2026). The app
+    opens on the main company with the full HR view; the
+    tenancy machinery stays underneath — ``demo_tenant`` /
+    ``demo_role`` values already in session state (the test
+    harness sets them) are honoured, but nothing in the UI
+    offers them.
     """
-    with st.sidebar:
-        st.markdown("### Login is not switched on yet")
-        st.caption(
-            "Pick a viewpoint. When login is switched on, "
-            "this picker disappears and each signed-in person "
-            "sees the view their role allows."
-        )
-        role = st.selectbox(
-            "Role",
-            options=ROLES,
-            format_func=lambda r: ROLE_LABELS[r],
-            index=ROLES.index("hr"),
-            key="demo_role",
-        )
-    wanted = str(st.session_state.get("demo_tenant",
-                                      TENANTS[0]["id"]))
-    tenant_id = (wanted if any(t["id"] == wanted for t in TENANTS)
+    wanted_tenant = str(st.session_state.get(
+        "demo_tenant", TENANTS[0]["id"]))
+    tenant_id = (wanted_tenant
+                 if any(t["id"] == wanted_tenant for t in TENANTS)
                  else TENANTS[0]["id"])
-    return tenant_id, str(role)
-
-
-def _sidebar_granted_controls(access) -> str:
-    """Identity block (+ logout). Returns the active tenant id.
-
-    No company switcher (see _sidebar_demo_pickers): a
-    signed-in person lands on their default company.
-    """
-    with st.sidebar:
-        st.markdown(f"**Signed in as** {access.email}")
-        st.markdown(f"**View:** {ROLE_LABELS[access.role]}")
-        if hasattr(st, "logout"):
-            st.button("Log out", on_click=st.logout)
-    return access.default_tenant
+    wanted_role = str(st.session_state.get("demo_role", "hr"))
+    role = wanted_role if wanted_role in ROLES else "hr"
+    return tenant_id, role
 
 
 # ---------------------------------------------------------------------------
@@ -215,9 +192,9 @@ _ASK_LINE = (
 # The guide's first bullet: it points at the input block at the
 # top of the Overview page, before the page tour bullets.
 _INPUT_LINE = (
-    "**Use it with your own people** — drop a file with one "
-    "row per person into the block at the top of this page, "
-    "and the Overview works its numbers out from your file."
+    "**Your people file** — drop a file with one row per "
+    "person into the upload box at the top of this page, "
+    "and the Overview works its numbers out from it."
 )
 
 
@@ -559,9 +536,9 @@ def main() -> None:
     at the very top of the page, so visitors can see where to
     click without scrolling. Exactly one page renders at a time;
     the intro and "Start here" boxes live on the Overview page
-    (the page shown first). The sidebar is global, and the
-    floating chat widget renders outside the navigation, so both
-    are present on every page.
+    (the page shown first). The sidebar holds one control —
+    the Year picker — and the floating chat widget renders
+    outside the navigation, so both are present on every page.
     """
     auth_on = _auth_configured()
     logged_in, email = _sign_in_state() if auth_on else (False, None)
@@ -580,40 +557,53 @@ def main() -> None:
         access = decision.access
         assert access is not None  # resolve_access guarantees this
         role = access.role
-        tenant_id = _sidebar_granted_controls(access)
-        access_note = f"**View:** {ROLE_LABELS[role]}"
+        tenant_id = access.default_tenant
     else:  # demo mode — no login configured
-        tenant_id, role = _sidebar_demo_pickers()
-        access_note = (
-            "**Login is not switched on yet.**  \n"
-            f"**View:** {ROLE_LABELS[role]}"
-        )
+        tenant_id, role = _demo_access()
 
     meta = load_tenant_meta(tenant_id)
 
-    st.title("Workforce Intelligence")
-    st.caption(
-        "Who is likely to leave, why, and when — and what it is worth "
-        f"doing about it. Showing "
-        f"{int(meta['employees']):,} employees in "
-        f"{int(meta['n_departments'])} departments."
-    )
+    # The sidebar's one control: the Year picker for the
+    # Overview. Its options come from the file the reader has
+    # dropped in, so the upload is read (and parsed, once)
+    # here and handed to the Overview when it renders.
+    parsed_upload, upload_name = current_upload()
+    render_year_picker(parsed_upload)
+    file_mode = bool(parsed_upload and parsed_upload["ok"])
 
-    # The sidebar is global across pages, so it's rendered once here.
-    render_sidebar(meta, access_note)
+    visible = tabs_for_role(role)
+    current_page = st.session_state.get(_PAGE_KEY)
+    if current_page not in visible:
+        current_page = visible[0]
+
+    st.title("Workforce Intelligence")
+    if current_page == "board" and not file_mode:
+        # The clean Overview carries no numbers the reader
+        # hasn't uploaded — including in this caption.
+        st.caption(
+            "Who is likely to leave, why, and when — and what it "
+            "is worth doing about it."
+        )
+    else:
+        st.caption(
+            "Who is likely to leave, why, and when — and what it is worth "
+            f"doing about it. Showing "
+            f"{int(meta['employees']):,} employees in "
+            f"{int(meta['n_departments'])} departments."
+        )
 
     # Cached per-tenant loaders — heavy work runs at most once per
     # tenant per session.
     frames = load_frames(tenant_id)
     models = load_models(tenant_id)
 
-    visible = tabs_for_role(role)
     st.markdown(_NAV_CSS, unsafe_allow_html=True)
     page = _render_page_nav(visible)
     _scroll_to_top_on_page_change(page)
 
     if page == "board":
-        render_board_view(frames, role)
+        render_board_view(frames, role,
+                          upload_state=(parsed_upload, upload_name))
         _render_start_here(meta, visible)
     elif page == "overview":
         render_overview(frames, models)
