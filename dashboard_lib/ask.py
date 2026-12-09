@@ -231,7 +231,7 @@ def suggested_questions(frames: dict, role: str) -> list[str]:
         "What if we fix the worst managers?",
         "What does turnover cost us?",
         "Is the model fair?",
-        "What are the top reasons people leave here?",
+        "What did the people who left have in common?",
     ]
     return questions
 
@@ -839,7 +839,7 @@ def _reason_name(key: str) -> str:
 
 
 def _reasons_answer(frames: dict, models: dict) -> str:
-    """(k) The top reasons people leave here, company-wide."""
+    """(k) What the people who left had in common, company-wide."""
     shap_frame = pd.DataFrame(
         models["shap_test"],
         columns=list(frames["X_test"].columns))
@@ -990,9 +990,10 @@ def answer_question(question: str, frames: dict, models: dict,
             or "first two years" in qn):
         return _stay_answer(frames)
 
-    # (k) Top reasons people leave, company-wide.
+    # (k) What the people who left had in common, company-wide.
     if ("reason" in qn or "why do people leave" in qn
-            or "driver" in qn or "cause" in qn):
+            or "driver" in qn or "cause" in qn
+            or "have in common" in qn or "who left" in qn):
         return _reasons_answer(frames, models)
 
     # (f) Cost / money at risk.

@@ -1024,7 +1024,7 @@ def _global_reason_name(key: str) -> str:
 
 def grouped_global_importance(frames: dict, models: dict,
                               top_n: int = 15) -> pd.DataFrame:
-    """The top grouped reasons people leave, across the test set.
+    """The top grouped things the people who left had in common, across the test set.
 
     The grouped counterpart of the old raw-feature ranking: the
     same pre-computed test-set SHAP values, grouped into

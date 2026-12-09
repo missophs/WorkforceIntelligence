@@ -427,7 +427,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
                 "ranking, the manager came out on top.")
     else:
         headline = (
-            f"**The biggest reason people leave here is "
+            f"**The biggest reason people left here is "
             f"{top_name.lower()} — and the other big reasons "
             "are ones a company can change.**")
         sentences.append(

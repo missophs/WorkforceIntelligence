@@ -608,7 +608,7 @@ function answer(qRaw){
     return hiringAnswerFull();
   if(/how long|stay|first year|early|new joiner|new starter|tenure|when do people leave/.test(q))
     return stayAnswer();
-  if(/why do people leave|main reason|top reason|biggest reason|drivers|causes/.test(q))
+  if(/why do people leave|main reason|top reason|biggest reason|drivers|causes|have in common|people who left/.test(q))
     return reasonsAnswer();
   if(/cost|money|expensive|\\$|spend/.test(q)) return costAnswer();
   if(dept) return deptAnswer(dept);

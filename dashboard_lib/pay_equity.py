@@ -9,7 +9,7 @@ only the summary:
      signal. (What fixing pay would cost is NOT here: that
      lives in the Pay Equity app, and Melissa called the
      duplicate redundant — Dec 9 fix round, H.)
-  2. A short section on pay's role as a reason people leave —
+  2. A short section on pay's role as part of why people left —
      because in this app, that is why pay is here at all.
   3. A pointer to the full audit, worded exactly as agreed, at the
      bottom of the page.
@@ -120,20 +120,20 @@ def _render_band_position(df: pd.DataFrame) -> None:
     st.markdown(
         "Sitting below the middle of the band is one of the "
         "facts the models weigh when they judge who is likely "
-        "to leave — the section below says more about pay as a "
-        "reason people leave."
+        "to leave — the section below says more about pay as "
+        "part of why people left."
     )
 
 
 def _render_pay_and_leaving() -> None:
-    """Pay's role as a reason people leave — the summary version.
+    """Pay's role as part of why people left — the summary version.
 
     Plain lines only, reusing what the app already establishes on
     the Why People Leave and Risk Explorer pages; no new numbers. The
     detailed audit workings live in the other app (see the bottom
     of this page).
     """
-    st.subheader("Pay is one of the reasons people leave")
+    st.subheader("Pay is part of why people left")
     st.markdown(
         "Where a person sits against their pay band is one of the "
         "facts the models weigh when they judge who is likely to "
