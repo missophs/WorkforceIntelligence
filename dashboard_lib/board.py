@@ -658,11 +658,13 @@ def range_strip_text(n: dict) -> str:
 def year_options(numbers: dict) -> list[int]:
     """The years the Year dropdown offers: the trend's years,
     in order. Works for board_numbers and file_numbers — same
-    trend shape."""
+    trend shape. The values pass through
+    :func:`_coerce_years`, so a trend whose Year column
+    arrived as floats or strings yields the same years."""
     trend = numbers.get("trend")
     if trend is None:
         return []
-    return [int(y) for y in trend["Year"]]
+    return _coerce_years(trend["Year"])
 
 
 def year_figures(numbers: dict, year: int) -> dict | None:
@@ -1433,38 +1435,73 @@ def records_years_line(years: list[int]) -> str:
             f"{years[-1]}.")
 
 
+def _coerce_years(values) -> list[int]:
+    """Year values as plain ints, in order, whatever shape
+    they arrived in — ints, floats (2021.0) or strings
+    ("2021") — with anything unreadable dropped rather than
+    raising. The picker's years cross conversions whose
+    dtypes differ between pandas versions (Streamlit Cloud
+    runs pandas 3.x, whose string inference can hand a year
+    or flag column back as strings), so no cast or
+    comparison on the picker path may assume one dtype: a
+    bare ``Attrition == 1`` against a string-typed column
+    matches nothing and every year silently drops out."""
+    out = set()
+    for v in values:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f == f and abs(f) != float("inf"):
+            out.add(int(f))
+    return sorted(out)
+
+
 def picker_years(parsed: dict | None,
                  frames: dict | None = None) -> list[int]:
-    """The active dataset's years, for the sidebar's years
-    line: the uploaded file's years when a file is in (the
-    same trend years the dropdown offers), otherwise the
-    loaded company's leaver years from its frame — the
-    derivation :func:`leaver_period_clause` uses. A file
-    with no year column gives no years, and the line falls
-    back to its no-years wording rather than borrowing the
-    built-in company's years."""
+    """The active dataset's years — the ONE source both the
+    sidebar's years line and the Year dropdown's options are
+    built from: the uploaded file's years when a file is in
+    (its trend years), otherwise the loaded company's leaver
+    years from its frame — the derivation
+    :func:`leaver_period_clause` uses. A file with no year
+    column gives no years, and the line falls back to its
+    no-years wording rather than borrowing the built-in
+    company's years.
+
+    The frame branch coerces ExitYear and Attrition through
+    ``pd.to_numeric`` before comparing: the frame reaches
+    here through a polars→pandas conversion whose dtypes
+    differ between pandas versions, and a string-typed
+    Attrition would make a bare ``== 1`` match no rows at
+    all — every year gone, with no error to show for it."""
     if parsed and parsed.get("ok"):
         return year_options(parsed["numbers"])
     if frames:
         df = frames.get("df")
         if (df is not None and "ExitYear" in df.columns
                 and "Attrition" in df.columns):
-            return sorted({
-                int(y) for y in df.loc[
-                    df["Attrition"] == 1, "ExitYear"]
-                .dropna().unique()})
+            exit_year = pd.to_numeric(df["ExitYear"],
+                                      errors="coerce")
+            attrition = pd.to_numeric(df["Attrition"],
+                                      errors="coerce")
+            return _coerce_years(exit_year[attrition == 1])
     return []
 
 
-def year_select_options(parsed: dict | None) -> list[str]:
-    """The Year picker's options: "All years together" alone
-    until a file is in, then "All years together" plus the
-    file's years (from its Year left column, via the trend
-    the file's numbers carry)."""
-    if parsed and parsed.get("ok"):
-        return [ALL_YEARS_OPTION] + [
-            str(y) for y in year_options(parsed["numbers"])]
-    return [ALL_YEARS_OPTION]
+def year_select_options(parsed: dict | None,
+                        frames: dict | None = None) -> list[str]:
+    """The Year picker's options: "All years together" plus
+    the active dataset's years, from :func:`picker_years` —
+    the same years the sidebar's years line states, from the
+    same source, so the dropdown can never offer fewer years
+    than the line names. (The Dec 9, 2026 live defect: the
+    line named 2021–2025 from the loaded company's frame
+    while the dropdown offered only the whole-period option,
+    because the options were then built from the upload
+    alone and no file was in.)"""
+    return [ALL_YEARS_OPTION] + [
+        str(y) for y in picker_years(parsed, frames)]
 
 
 def render_year_picker(parsed: dict | None,
@@ -1486,7 +1523,7 @@ def render_year_picker(parsed: dict | None,
     whole-period option says what it shows, and the caption
     says what a pick does, that it touches the Overview
     only, and where a reader's own file goes in."""
-    options = year_select_options(parsed)
+    options = year_select_options(parsed, frames)
     if st.session_state.get("overview_year") not in options:
         st.session_state["overview_year"] = ALL_YEARS_OPTION
     with st.sidebar:
@@ -1539,7 +1576,7 @@ def render_board_view(frames: dict, role: str = "hr",
     sel_year = None
     yf = None
     if file_mode:
-        options = year_select_options(parsed)
+        options = year_select_options(parsed, frames)
         choice = st.session_state.get("overview_year")
         if choice not in options:
             choice = ALL_YEARS_OPTION
