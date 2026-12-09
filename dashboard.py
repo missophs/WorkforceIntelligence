@@ -652,9 +652,11 @@ def main() -> None:
     models = load_models(tenant_id)
 
     # The sidebar's one control: the Year picker for the
-    # Overview. Its options come from the file the reader has
-    # dropped in, so the upload is read (and parsed, once)
-    # here and handed to the Overview when it renders.
+    # Overview. Its options and its years line share one
+    # source — the active dataset's years (the file's, when
+    # a file is in; the loaded company's otherwise) — so the
+    # upload is read (and parsed, once) here and handed to
+    # the Overview when it renders.
     parsed_upload, upload_name = current_upload()
     render_year_picker(parsed_upload, frames)
     file_mode = bool(parsed_upload and parsed_upload["ok"])
