@@ -484,6 +484,11 @@ function stayAnswer(){
     "keeping people is won or lost.";
 }
 function reasonsAnswer(){
+  // PACK.reasons is the GROUPED drivers list — built by
+  // ask.build_fact_pack from grouped_global_importance, the
+  // same computation the Why People Leave drivers chart
+  // draws — so this answer lists the chart's reasons, never
+  // raw model features, and never a removed reason.
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
   const head = "**The biggest things the people who left had in " +

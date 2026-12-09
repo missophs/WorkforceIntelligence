@@ -76,7 +76,15 @@ PROTECTED_KEYS = ("Age", "Gender", "Race")
 # "NumCompaniesWorked" ("Companies worked at before") joined the
 # list in the Dec 9 fix round: Melissa removed it from every
 # person-level surface, so it never appears as a reason here.
-PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel", "NumCompaniesWorked")
+# "TotalWorkingYears" ("Total years worked") and
+# "PerformanceRating" ("Performance rating") are in the same
+# removal rule (Dec 9): they were already dropped from the
+# global drivers chart and the department view, and they now
+# come out of the person-level panels too, so no person page,
+# Exit Story pressures list or chat person answer can list
+# them as reasons.
+PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel", "NumCompaniesWorked",
+                      "TotalWorkingYears", "PerformanceRating")
 
 # Melissa's sentence on percentages vs reasons (Dec 9,
 # Addition 7), verbatim — it heads the prediction part of
@@ -414,14 +422,16 @@ def panel_reasons(grouped: pd.DataFrame,
     a reason people leave, not a reason they stay).
 
     The pushing-out panel additionally excludes
-    :data:`PUSH_EXCLUDED_KEYS` — the Age group and the Stock
-    options group (Melissa: they are not reasons people leave).
-    Age was already unreachable here via :data:`PROTECTED_KEYS`;
-    stock options are the group this rule removes. The exclusion
-    lives here, at the panel-building level, so every view built
-    from these panels — the Risk Explorer panels, the Exit
-    Story's pressures list (via ``split_pressures_anchors``) and
-    the Ask-the-Data employee answer — follows the same rule,
+    :data:`PUSH_EXCLUDED_KEYS` — the Age group, the Stock
+    options group, and the groups Melissa removed from every
+    reasons list (companies worked at before, total years
+    worked, performance rating). Age was already unreachable
+    here via :data:`PROTECTED_KEYS`; the others are the groups
+    this rule removes. The exclusion lives here, at the
+    panel-building level, so every view built from these
+    panels — the Risk Explorer panels, the Exit Story's
+    pressures list (via ``split_pressures_anchors``) and the
+    Ask-the-Data employee answer — follows the same rule,
     while :func:`group_shap_reasons` still returns every group.
     """
     visible = grouped[~grouped["key"].isin(PROTECTED_KEYS)]

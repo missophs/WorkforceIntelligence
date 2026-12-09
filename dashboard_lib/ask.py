@@ -42,13 +42,13 @@ from .fairness import _CHECK_NAMES, audit_summary_rows
 from .features import raw_row_to_X, reconstruct_raw_row
 from .hiring import _stage_counts, hiring_takeaway
 from .pay_equity import pay_fix_numbers
+from .overview import grouped_global_importance
 from .reasons import (
     MANAGER_GROUP_KEY,
     PROTECTED_KEYS,
     STAY_FACTORS,
     _REASON_LABELS,
     group_shap_reasons,
-    grouped_mean_abs,
     panel_reasons,
 )
 from .risk_explorer import _compute_shap
@@ -839,15 +839,23 @@ def _reason_name(key: str) -> str:
 
 
 def _reasons_answer(frames: dict, models: dict) -> str:
-    """(k) What the people who left had in common, company-wide."""
-    shap_frame = pd.DataFrame(
-        models["shap_test"],
-        columns=list(frames["X_test"].columns))
-    means = grouped_mean_abs(shap_frame)
-    top = [(k, v) for k, v in means.items()
-           if k not in PROTECTED_KEYS][:5]
+    """(k) What the people who left had in common, company-wide.
+
+    The list is the GROUPED drivers list — the same
+    :func:`dashboard_lib.overview.grouped_global_importance`
+    the Why People Leave drivers chart draws, same order, same
+    source — never the raw grouped_mean_abs ranking. The raw
+    ranking still carries the reasons Melissa removed from
+    every reasons list ("Total years worked", "Companies
+    worked at before", "Performance rating", plus age and
+    stock options); the chart's computation already excludes
+    them, so the chat follows the chart.
+    """
+    importance = grouped_global_importance(frames, models, top_n=5)
+    top = [(str(r.key), str(r.name))
+           for r in importance.itertuples()]
     listing = ", ".join(
-        f"{i}. {_reason_name(k)}" for i, (k, _) in enumerate(top, 1))
+        f"{i}. {name}" for i, (_k, name) in enumerate(top, 1))
     # The closing line is only said when the manager really is
     # the top reason in this data (always true for the built-in
     # frames; checked, not assumed, for an uploaded file).
@@ -1187,18 +1195,21 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
         "first_two": int((leavers["YearsAtCompany"] <= 1).sum()),
     }
 
-    # Top reasons (the _reasons_answer computation).
-    shap_frame = pd.DataFrame(
-        models["shap_test"], columns=list(frames["X_test"].columns))
-    means = grouped_mean_abs(shap_frame)
-    pack["reasons"] = [
-        _reason_name(k) for k, _v in means.items()
-        if k not in PROTECTED_KEYS][:5]
+    # Top reasons (the _reasons_answer computation): the
+    # GROUPED drivers list from grouped_global_importance —
+    # the same list, order and source the Why People Leave
+    # drivers chart uses for the active dataset. The widget's
+    # reasonsAnswer renders exactly this list, so both chat
+    # implementations answer from the chart's reasons, and
+    # the removed reasons (total years worked, companies
+    # worked at before, performance rating, age, stock
+    # options) can never appear here.
+    importance = grouped_global_importance(frames, models, top_n=5)
+    pack["reasons"] = [str(n) for n in importance["name"]]
     # Whether the manager really is the top reason here — the
     # widget only adds its "people leave managers" line when
     # this is true (it always is for the built-in frames).
-    _top_keys = [k for k in means.index
-                 if k not in PROTECTED_KEYS]
+    _top_keys = [str(k) for k in importance["key"]]
     pack["manager_top"] = bool(
         _top_keys and _top_keys[0] == MANAGER_GROUP_KEY)
     # The "Why they stay" short form (Addition 6): the chat's
