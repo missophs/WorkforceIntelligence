@@ -584,6 +584,17 @@ def main() -> None:
             "Who is likely to leave, why, and when — and what it "
             "is worth doing about it."
         )
+    elif current_page == "board":
+        # File mode: the caption counts the file on screen,
+        # not the data loaded underneath.
+        _nums = parsed_upload["numbers"]
+        st.caption(
+            "Who is likely to leave, why, and when — and what it is worth "
+            f"doing about it. Showing "
+            f"{int(_nums['people']):,} people in "
+            f"{len(_nums['departments'])} departments, "
+            "from the file you dropped in."
+        )
     else:
         st.caption(
             "Who is likely to leave, why, and when — and what it is worth "
