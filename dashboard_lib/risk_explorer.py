@@ -28,8 +28,11 @@ from .board import skyline_data
 from .config import CHART_ACCENT, CHART_GRID, SURVIVAL_XMAX_YEARS
 from .exit_story import render_exit_story
 from .reasons import (
+    PERCENTAGE_REASONS_SENTENCE,
     PROTECTED_KEYS,
     PUSH_EXCLUDED_KEYS,
+    STAY_RESEARCH,
+    STAY_RESEARCH_CLOSING,
     _reason_for,
     group_shap_reasons,
     panel_reasons,
@@ -160,9 +163,10 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     # this person to still be here, year by year?" / "The reasons
     # behind this person's risk") collided and were truncated.
     # Order: (1) the person's survival chart, (2) the reasons —
-    # "What's pushing them out" then "What's holding them here" —
-    # then the recommendations, the Exit Story and the Best-Fix
-    # Finder, in the relative order they have always had.
+    # "What's pushing them out", then the "Why they stay"
+    # research panel — then the recommendations, the Exit
+    # Story and the Best-Fix Finder, in the relative order
+    # they have always had.
     _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row, sf)
 
     st.divider()
@@ -170,6 +174,24 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
+
+    if frames.get("upload_mode"):
+        # The Exit Story and the Best-Fix Finder rebuild the
+        # person's full record (job role, promotion history,
+        # travel, time with the current manager) — columns a
+        # people file does not carry. For an uploaded file
+        # they are not run, and the page says so plainly;
+        # everything above (the risk, the forecast, the
+        # reasons, the actions) is worked out from the file.
+        st.divider()
+        st.info(
+            "The Exit Story and the Best-Fix Finder are not "
+            "run for an uploaded file — they need columns a "
+            "people file does not carry (job role, promotion "
+            "history, business travel, time with the current "
+            "manager). The chat's best-fix line still works: "
+            "it is scored on the file's own model.")
+        return
 
     # The Exit Story re-tells this same employee's facts as a narrative —
     # it reuses the selection, the row, and the SHAP series computed
@@ -237,22 +259,35 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
             options=dept_options,
             default=dept_options,
         )
-        gender_filter = st.multiselect(
-            "Gender (women / men)",
-            options=gender_options,
-            default=gender_options,
-        )
-        age_filter = st.multiselect(
-            "Age group",
-            options=age_options,
-            default=age_options,
-        )
-        overtime_filter = st.radio(
-            "Overtime",
-            options=["All", "Overtime only", "No overtime only"],
-            index=0,
-            horizontal=True,
-        )
+        # Gender / age / overtime filters exist only when the
+        # data carries those columns (an uploaded file may not);
+        # a missing filter is None, which _filter_candidates
+        # reads as "no filter", never as "show nothing".
+        if "GenderLabel" in df.columns:
+            gender_filter = st.multiselect(
+                "Gender (women / men)",
+                options=gender_options,
+                default=gender_options,
+            )
+        else:
+            gender_filter = None
+        if "AgeBracket" in df.columns:
+            age_filter = st.multiselect(
+                "Age group",
+                options=age_options,
+                default=age_options,
+            )
+        else:
+            age_filter = None
+        if "OverTime" in df.columns:
+            overtime_filter = st.radio(
+                "Overtime",
+                options=["All", "Overtime only", "No overtime only"],
+                index=0,
+                horizontal=True,
+            )
+        else:
+            overtime_filter = "All"
         tenure_range = st.slider(
             "Years at company",
             min_value=tenure_min,
@@ -298,14 +333,19 @@ def _filter_candidates(
         mask &= pd.Series(False, index=risk.index)
 
     # Gender filter — same rule as department: an empty selection
-    # shows nothing.
-    if filters["genders"]:
+    # shows nothing. None means the data has no gender column at
+    # all (an uploaded file), so there is nothing to filter by.
+    if filters["genders"] is None:
+        pass
+    elif filters["genders"]:
         mask &= df["GenderLabel"].reindex(risk.index).isin(filters["genders"])
     else:
         mask &= pd.Series(False, index=risk.index)
 
     # Age group filter — same rule again.
-    if filters["age_groups"]:
+    if filters["age_groups"] is None:
+        pass
+    elif filters["age_groups"]:
         mask &= df["AgeBracket"].reindex(risk.index).isin(filters["age_groups"])
     else:
         mask &= pd.Series(False, index=risk.index)
@@ -471,16 +511,33 @@ def _render_employee_header(frames: dict, emp_id: int,
             sub=f"of {figures['n_current']:,} people still "
                 "here, highest risk first")
 
-    st.markdown(
-        f"**Department:** {decode_onehot(emp_row, 'Department')}  •  "
-        f"**Role:** {decode_onehot(emp_row, 'JobRole')}  •  "
-        f"**Job level:** {int(emp_row['JobLevel'])}  •  "
-        f"**Manager:** {emp_row['ManagerName']} "
-        f"(rated {int(emp_row['ManagerQuality'])} of 4)  •  "
-        f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}  •  "
-        f"**Benefits rating:** {int(emp_row['BenefitsSatisfaction'])} of 4  •  "
-        f"**Monthly income:** \\${emp_row['MonthlyIncome']:,.0f}"
-    )
+    # The detail line is assembled from the parts this person's
+    # record actually carries: the built-in frames carry all of
+    # them (so their line is unchanged), while an uploaded file
+    # may have no job role, no job level, no manager rating, no
+    # overtime or no benefits rating — those parts are simply
+    # left out, never filled in.
+    parts = [f"**Department:** {decode_onehot(emp_row, 'Department')}"]
+    if any(str(c).startswith("JobRole_") for c in emp_row.index):
+        parts.append(f"**Role:** {decode_onehot(emp_row, 'JobRole')}")
+    if "JobLevel" in emp_row.index:
+        parts.append(f"**Job level:** {int(emp_row['JobLevel'])}")
+    if "ManagerQuality" in emp_row.index:
+        parts.append(
+            f"**Manager:** {emp_row['ManagerName']} "
+            f"(rated {int(emp_row['ManagerQuality'])} of 4)")
+    elif str(emp_row.get("ManagerName", "")).strip():
+        parts.append(f"**Manager:** {emp_row['ManagerName']}")
+    if "OverTime" in emp_row.index:
+        parts.append(
+            f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}")
+    if "BenefitsSatisfaction" in emp_row.index:
+        parts.append(
+            f"**Benefits rating:** "
+            f"{int(emp_row['BenefitsSatisfaction'])} of 4")
+    parts.append(
+        f"**Monthly income:** \\${emp_row['MonthlyIncome']:,.0f}")
+    st.markdown("  •  ".join(parts))
 
 
 def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int,
@@ -682,6 +739,9 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
         "they have been here so far — a simple way to check whether the "
         "model's forecast looks sensible."
     )
+    st.markdown(
+        "Hover over the line to find out the chance of still "
+        "being here at each year.")
 
     if sf is None:
         emp_cox = cox_fair.iloc[[emp_id]].drop(
@@ -719,7 +779,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 
 
 # ---------------------------------------------------------------------------
-# Reasons panels: what's pushing them out / what's holding them here
+# Reasons panels: what's pushing them out / why they stay
 #
 # The grouping itself lives in dashboard_lib.reasons (shared with
 # the Exit Story): raw SHAP columns are summed into real-world
@@ -922,38 +982,41 @@ def _panel_bars(contrib: pd.DataFrame,
     return bars
 
 
-HOLDING_PROVENANCE_LINE = (
-    "Some of these reasons rest on ratings held in the data — "
-    "their manager, their team, the culture, how appreciated "
-    "they feel — the kind of scores that come from employee "
-    "surveys. If a company doesn't collect ratings like those, "
-    "those reasons simply aren't used — the app never makes "
-    "them up."
-)
+def _render_why_they_stay() -> None:
+    """The "Why they stay" panel (Dec 9, Addition 6): the
+    stay side is NOT scored for this person — the app does
+    not rate how people feel — so the panel presents the
+    stay reasons as published research: one verified
+    statistic per factor from the one constants block
+    (reasons.STAY_RESEARCH), framed as research about
+    people generally, never as this person's scores."""
+    st.markdown("**Why they stay**")
+    st.markdown("Published research says people stay for:")
+    for label, line in STAY_RESEARCH:
+        st.markdown(f"- **{label}** — {line}")
+    st.markdown(STAY_RESEARCH_CLOSING)
 
 
 def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
-    """The person's reasons as two VERTICAL bar charts (Dec 9
-    fix round, E7): "What's pushing them out" in red and
-    "What's holding them here" in blue, clearly separated and
-    labelled, under the one heading "Why this person might
-    leave". Clicking a bar pins a plain detail line under its
-    chart — what the reason is, with this person's value.
-
-    Grouped reasons (see dashboard_lib.reasons) split by the
-    direction of their pull: the strongest pushes toward
-    leaving, up to six; the holding side shows only the stay
-    factors (Melissa's list — see
-    reasons.HOLDING_ALLOWED_KEYS), up to six, and is empty when
-    no stay factor is pulling this person to stay.
+    """The person's reasons (Dec 9 fix round, E7, reshaped by
+    Addition 6): the pushes toward leaving as one VERTICAL
+    bar chart in red under "Why this person might leave" —
+    clicking a bar pins a plain detail line under the chart —
+    and, below it, the "Why they stay" panel, which is
+    published research, not a score for this person (the app
+    does not rate how people feel, so there is no per-person
+    stay-score chart any more, in either mode).
     """
     st.subheader("Why this person might leave")
     st.markdown("Click a bar to find out more about that reason.")
 
     grouped = group_shap_reasons(shap_series, emp_row)
-    push, hold = panel_reasons(grouped)
+    push, _hold = panel_reasons(grouped)
 
     st.markdown("**What's pushing them out**")
+    # Melissa's sentence (Addition 7), directly above the
+    # reasons chart.
+    st.markdown(PERCENTAGE_REASONS_SENTENCE)
     if len(push):
         components.html(
             _vertical_reasons_document(
@@ -967,36 +1030,22 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
         st.markdown("Nothing in the model is pushing this person "
                     "toward leaving.")
 
-    st.markdown("**What's holding them here**")
-    if len(hold):
-        components.html(
-            _vertical_reasons_document(
-                _panel_bars(hold, holds=True), "#2196F3",
-                "How strongly each reason holds them here "
-                "(the explainer, SHAP)",
-                340, "re-hold-detail"),
-            height=380)
-        st.markdown(_panel_in_words(hold))
-    else:
-        st.markdown("Very little is holding this person here.")
-
-    st.caption(HOLDING_PROVENANCE_LINE)
+    _render_why_they_stay()
 
     st.caption(
         "Each bar is one real-world reason, and the person's own fact "
         "sits on top of the bar — their actual pay, their actual "
         "time here, and so on. Their manager is a single reason: how "
         "good the manager is and how long they have worked together, "
-        "added into one bar. The holding side only ever shows the "
-        "things that keep people here: their manager, feeling "
-        "appreciated, the workplace culture, pay, benefits, learning "
-        "and development, their team, and work-life balance. Age, "
-        "gender and race are never shown as "
-        "reasons — they are checked on the Fairness Audit page "
-        "instead. These pushes come from the explainer called SHAP, "
-        "applied to the LASSO model (the model that predicts who "
-        "will leave); the exact unit is called log-odds, but the "
-        "length and direction are what matter."
+        "added into one bar. The 'Why they stay' list is published "
+        "research about people generally — it is not scored from "
+        "this person's record. Age, gender and race are never "
+        "shown as reasons — they are checked on the Fairness "
+        "Audit page instead. These pushes come from the "
+        "explainer called SHAP, applied to the LASSO model "
+        "(the model that predicts who will leave); the exact "
+        "unit is called log-odds, but the length and direction "
+        "are what matter."
     )
 
 
@@ -1104,17 +1153,18 @@ def department_figures(frames: dict, dept_name: str) -> dict:
     prob = cur_risk["AttritionProb1Yr"].to_numpy(dtype=float)
 
     split = []
-    for quality in (1, 2, 3, 4):
-        m = sub_df["ManagerQuality"] == quality
-        n = int(m.sum())
-        if not n:
-            continue
-        split.append({
-            "quality": quality,
-            "people": n,
-            "share_pct": n / len(sub_df) * 100,
-            "left_pct": float(sub_df.loc[m, "Attrition"].mean()) * 100,
-        })
+    if "ManagerQuality" in sub_df.columns:
+        for quality in (1, 2, 3, 4):
+            m = sub_df["ManagerQuality"] == quality
+            n = int(m.sum())
+            if not n:
+                continue
+            split.append({
+                "quality": quality,
+                "people": n,
+                "share_pct": n / len(sub_df) * 100,
+                "left_pct": float(sub_df.loc[m, "Attrition"].mean()) * 100,
+            })
     return {
         "headcount": int(len(cur_df)),
         "high_risk": int((cur_risk["RiskTier"] == "High Risk").sum()),
@@ -1208,7 +1258,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
         _header_card("In the High Risk group",
                      f"{figures['high_risk']:,}")
     with cards[2]:
-        _header_card("Expected leavers, next 12 months",
+        _header_card("People expected to leave, next 12 months",
                      f"About {figures['expected_leavers']:.1f}")
     with cards[3]:
         _header_card("Replacement money at risk",
@@ -1246,17 +1296,22 @@ def _render_department_view(frames: dict, models: dict) -> None:
     st.markdown(
         "How the department's people are spread across the "
         "manager ratings — and, of everyone who has been under "
-        "each rating, the share who left. People leave "
+        "each rating, the percentage who left. People leave "
         "managers: the rating split is the first place to look."
     )
     split = figures["manager_split"]
+    if not split:
+        st.markdown(
+            "This file doesn't include manager ratings, so "
+            "there is no manager split to show.")
+        return
     table = pd.DataFrame({
         "Manager rating": [
             f"{s['quality']} of 4" for s in split],
         "People": [f"{s['people']:,}" for s in split],
-        "Share of the department": [
+        "Percentage of the department": [
             f"{s['share_pct']:.1f}%" for s in split],
-        "Share who left": [
+        "Percentage who left": [
             f"{s['left_pct']:.1f}%" for s in split],
     })
     st.dataframe(table, hide_index=True, use_container_width=True)

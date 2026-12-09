@@ -32,12 +32,12 @@ v13 curation (Melissa's rules):
     the Ask-the-Data employee answer are built by the same
     :func:`panel_reasons`, the exclusion applies there too,
     consistently.
-  * The holding panel ("What's holding them here") may only ever
-    show Melissa's stay factors — their manager, appreciation,
-    culture, pay, benefits, learning and development, team,
-    work-life balance. Any other factor with a holding pull
-    (education, business travel, stock options, a short wait for
-    a promotion, …) is not a thing that keeps people, so it never
+  * The stay side may only ever show Melissa's stay factors
+    — their manager, appreciation, culture, pay, benefits,
+    learning and development, team, work-life balance. Any
+    other factor with a holding pull (education, business
+    travel, stock options, a short wait for a promotion, …)
+    is not a thing that keeps people, so it never
     appears on the holding side — the panel shows fewer bars, or
     none, rather than backfilling (see
     :data:`HOLDING_ALLOWED_KEYS`).
@@ -78,14 +78,26 @@ PROTECTED_KEYS = ("Age", "Gender", "Race")
 # person-level surface, so it never appears as a reason here.
 PUSH_EXCLUDED_KEYS = ("Age", "StockOptionLevel", "NumCompaniesWorked")
 
+# Melissa's sentence on percentages vs reasons (Dec 9,
+# Addition 7), verbatim — it heads the prediction part of
+# Why People Leave, sits above the reasons chart on the Risk
+# Explorer person view, and closes the guide's "How can it
+# predict this?" block.
+PERCENTAGE_REASONS_SENTENCE = (
+    "The percentage tells you how likely someone is to "
+    "leave. The reasons tell you why — and they're "
+    "different for every person, because they're worked "
+    "out from that person's own facts."
+)
+
 # The two manager features form ONE reason.
 MANAGER_GROUP_KEY = "Their manager"
 MANAGER_FEATURES = ("ManagerQuality", "YearsWithCurrManager")
 
-# The only reasons the holding panel ("What's holding them here")
-# may ever show: Melissa's stay factors — the things that keep
-# people. These are the group keys (see group_shap_reasons)
-# behind the eight reasons; each comment gives the display name.
+# The only reasons the stay side may ever show: Melissa's
+# stay factors — the things that keep people. These are the
+# group keys (see group_shap_reasons) behind the eight
+# reasons; each comment gives the display name.
 # Any other factor, however strong its holding pull, is not a
 # stay factor and never appears on the holding side.
 HOLDING_ALLOWED_KEYS = (
@@ -105,6 +117,62 @@ HOLDING_ALLOWED_NAMES = (
     "Monthly pay", "Benefits cost", "Learning & development",
     "Their team", "Work-life balance",
 )
+
+# The "Why they stay" block (Dec 9, Addition 6 + its
+# follow-up): the stay side is no longer scored per person —
+# the app does not rate how people feel — so the panel and
+# the chat present the stay reasons as PUBLISHED RESEARCH:
+# one verified public statistic per stay factor, each with
+# its source and year, presented as research about people
+# generally, never as the company's own numbers and never
+# as a person's scores. This is the ONE place the block
+# lives. (The "75% left because of their boss" figure is
+# deliberately absent: it could not be verified at any
+# Gallup source.)
+STAY_RESEARCH = (
+    ("Their manager",
+     "Gallup found that 1 in 2 people have left a job at "
+     "some point to get away from their manager, and that "
+     "managers account for at least 70% of the difference in "
+     "how engaged teams are. (Gallup, 2015)"),
+    ("Feeling appreciated",
+     "People who received good recognition at work were 45% "
+     "less likely to have left two years later. "
+     "(Gallup & Workhuman, 2024)"),
+    ("Workplace culture",
+     "A toxic culture predicted people leaving more than "
+     "ten times as strongly as pay did. "
+     "(MIT Sloan Management Review, 2022)"),
+    ("Pay",
+     "63% of people who quit in 2021 said low pay was one of "
+     "the reasons. (Pew Research Center, 2022)"),
+    ("Benefits",
+     "43% of people who quit in 2021 said not having good "
+     "benefits was one of the reasons. "
+     "(Pew Research Center, 2022)"),
+    ("Learning & development",
+     "94% of employees said they would stay longer at a "
+     "company that invested in their learning. "
+     "(LinkedIn Workplace Learning Report, 2019)"),
+    ("Their team",
+     "51% of people who quit said not feeling a sense of "
+     "belonging was one of the reasons. (McKinsey, 2021)"),
+    ("Work-life balance",
+     "Work-life balance is the number one thing people look "
+     "for in a new job — 59% call it very important. "
+     "(Gallup, 2025)"),
+)
+
+# The block's closing line, shown under the eight factors.
+STAY_RESEARCH_CLOSING = (
+    "42% of people who left said their manager or company "
+    "could have done something to stop them. (Gallup, 2024)"
+)
+
+# The eight factors as plain sentence phrases (the chat's
+# short form of the block).
+STAY_FACTORS = tuple(
+    label[0].lower() + label[1:] for label, _line in STAY_RESEARCH)
 
 # Plain-English name for every non-one-hot feature that can reach
 # the panels, in Melissa's wording.

@@ -146,7 +146,7 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     forecast_by_level = (
         pd.DataFrame({
             "Level": level,
-            "Expected leavers": prob,
+            "People expected to leave": prob,
             "Replacement money at risk": (
                 prob * annual * REPLACEMENT_MULTIPLIER),
         })
@@ -404,13 +404,16 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     top_dept = str(n["top_risk_departments"].index[0])
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
-        f"**The summary.** People leaving has cost about "
-        f"**${n['total_cost']:,.0f}** in replacement costs across all "
-        f"the exits in this data, including **${n['latest_year_cost']:,.0f}** "
+        f"**The summary.** People who left have cost about "
+        f"**${n['total_cost']:,.0f}** in replacement costs, across "
+        f"the {_num_word(len(TREND_YEARS))} years in the data "
+        f"({TREND_YEARS[0]}–{TREND_YEARS[-1]}), including "
+        f"**${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
         f"alone. On trend, {trend_words}. On quality, {regretted_words}. "
         f"Looking ahead, the fair model expects about "
-        f"**{n['forecast_leavers']:.0f} leavers in the next 12 months**, "
+        f"**{n['forecast_leavers']:.0f} people to leave in the next "
+        f"12 months**, "
         f"putting about **${n['dollars_at_risk']:,.0f}** of replacement "
         f"cost at risk. The single biggest watch-out is **{top_dept}**, "
         f"where ${top_money:,.0f} of that risk sits."
@@ -536,7 +539,7 @@ def what_to_do_first(n: dict) -> str:
         f"And doing nothing has a price: about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement cost is "
         f"at risk over the next 12 months, from about "
-        f"{n['forecast_leavers']:.0f} expected leavers."
+        f"{n['forecast_leavers']:.0f} people expected to leave."
     )
 
 
@@ -566,10 +569,10 @@ HERO_NAVY = "#10243E"
 def hero_sentence(n: dict) -> str:
     """The hero strip's one sentence, built from board_numbers."""
     return (
-        f"People leaving has cost about "
+        f"People who left have cost about "
         f"${n['total_cost']:,.0f} in replacement costs — and with "
-        f"about {n['forecast_leavers']:.0f} more leavers expected "
-        f"in the next 12 months, another "
+        f"about {n['forecast_leavers']:.0f} more people expected "
+        f"to leave in the next 12 months, another "
         f"${n['dollars_at_risk']:,.0f} is at risk."
     )
 
@@ -577,12 +580,12 @@ def hero_sentence(n: dict) -> str:
 def file_hero_sentence(fn: dict) -> str:
     """The hero sentence when the page shows an uploaded file."""
     return (
-        f"People leaving has cost about "
+        f"People who left have cost about "
         f"${fn['total_cost']:,.0f} in replacement costs — and at "
-        f"that file's leaving rate, about "
-        f"{fn['forecast_leavers']:.0f} more leavers in the next "
-        f"year would put another ${fn['dollars_at_risk']:,.0f} "
-        f"at risk."
+        f"the rate people left in this file, about "
+        f"{fn['forecast_leavers']:.0f} more people leaving in "
+        f"the next year would put another "
+        f"${fn['dollars_at_risk']:,.0f} at risk."
     )
 
 
@@ -641,8 +644,9 @@ def range_strip_text(n: dict) -> str:
     leaver (the range research firms use). Works for both
     board_numbers and file_numbers dicts — same keys."""
     return (
-        f"**The range:** at half a year's pay per leaver, "
-        f"leaving has cost about **${n['total_cost_low']:,.0f}** "
+        f"**The range:** at half a year's pay per person who "
+        f"left, people who left have cost about "
+        f"**${n['total_cost_low']:,.0f}** "
         f"and **${n['dollars_at_risk_low']:,.0f}** is at risk; "
         f"at twice a year's pay, **${n['total_cost_high']:,.0f}** "
         f"and **${n['dollars_at_risk_high']:,.0f}**. Worked out "
@@ -743,7 +747,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
     rest = float(df.loc[df["YearsAtCompany"] > 2,
                         "Attrition"].mean() * 100)
     bullets.append(
-        f"**Leaving happens early:** {early:.0f}% of people in "
+        f"**People left early:** {early:.0f}% of people in "
         f"their first two years left, against {rest:.0f}% of "
         f"everyone else.")
     if n["strong_share_leavers"] > n["strong_share_all"]:
@@ -795,15 +799,72 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
 # exact format the uploader accepts and the download serves —
 # one row per person, in plain words. A valid uploaded file
 # fills this page out (hero, headline numbers, noticed bullets,
-# department figures, trend); the model pages keep running on
-# the company on screen.
+# department figures, trend) AND rebuilds the whole app from
+# the file — every other page, the chat and the exports read
+# the dataset built from it (dashboard_lib.upload_model).
 # ---------------------------------------------------------------------------
 
 FILE_COLUMNS = [
     "Name", "Department", "Manager", "Job level", "Monthly pay",
     "Years at company", "Left", "Year left", "Gender", "Age",
     "Race",
+    # The rating / overtime columns (Dec 9, the upload-drives-
+    # everything build): optional like the rest, each used by
+    # the model only when the file carries it.
+    "Manager rating", "Works overtime", "Benefits rating",
+    "Feeling appreciated", "Culture score", "Team score",
+    "Work-life balance score",
+    # How each leaver left (Dec 9, Addition 4B): voluntary /
+    # involuntary, parsed tolerantly — see left_kind. When the
+    # column is present the prediction model is trained on the
+    # voluntary leavers only; when it is absent, nothing about
+    # the split is shown or claimed.
+    "How they left",
 ]
+
+# What the file IS, in one plain sentence (Dec 9, Addition 3):
+# one list of everyone, leavers included as marked rows. The
+# upload block shows it and the dashboard guide repeats it.
+ONE_LIST_LINE = (
+    "Your file is one list of everyone who worked at the "
+    "company during the period: people who left are still "
+    "rows in the list, marked as left, with the year they "
+    "left — the app counts the marked rows, and counts them "
+    "by that year column for the year-by-year figures."
+)
+
+# What the "How they left" column means, in plain words
+# (Dec 9, Addition 4B).
+VOLUNTARY_KIND_LINE = (
+    "If you know it, the 'How they left' column says how "
+    "each person who left went: voluntary means they chose "
+    "to go; involuntary means the company ended it."
+)
+
+
+def left_kind(value) -> str:
+    """Map a "How they left" cell to "Voluntary" /
+    "Involuntary" / "" (not recorded), tolerantly: Quit,
+    Resigned and Retired count as voluntary; Fired, Laid off
+    and Terminated count as involuntary; anything else —
+    blank, "Unknown", free text that matches neither — is
+    not recorded, and no split is claimed for it."""
+    if value is None:
+        return ""
+    s = str(value).strip().lower()
+    if not s or s in ("nan", "none", "unknown", "not recorded"):
+        return ""
+    # Involuntary first: the word itself contains "voluntary",
+    # so checking voluntary first would misread every
+    # involuntary leaving as voluntary.
+    if ("involuntary" in s or "fired" in s or "laid off" in s
+            or "layoff" in s or "terminat" in s
+            or "dismiss" in s or "redundan" in s):
+        return "Involuntary"
+    if ("voluntary" in s or "quit" in s or "resign" in s
+            or "retir" in s):
+        return "Voluntary"
+    return ""
 # Only these five are required (Melissa, Dec 9 fix round): a
 # company's file may not carry every column, so everything else
 # is optional — used when present, and any section that needs a
@@ -898,7 +959,62 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
             "Age": int(rng.randint(22, 63)),
             "Race": _EXAMPLE_RACES[i % len(_EXAMPLE_RACES)],
         })
-    return pd.DataFrame(rows, columns=FILE_COLUMNS)
+    frame = pd.DataFrame(
+        rows, columns=[c for c in FILE_COLUMNS
+                       if c not in _EXAMPLE_RATING_COLUMNS])
+    # The rating / overtime columns come from a SEPARATE seeded
+    # stream, conditioned on each person's Left status (leavers
+    # skew to 1–2 manager ratings, stayers to 3–4), so every
+    # existing column above — and every Overview figure the
+    # tests pin from them — stays exactly as it was.
+    rng2 = np.random.RandomState(20261209)
+    left = (frame["Left"] == "Yes").to_numpy()
+    n = len(frame)
+
+    def _rating(p_left, p_stay):
+        return np.where(
+            left,
+            rng2.choice([1, 2, 3, 4], size=n, p=p_left),
+            rng2.choice([1, 2, 3, 4], size=n, p=p_stay))
+
+    frame["Manager rating"] = _rating(
+        [0.55, 0.30, 0.10, 0.05], [0.06, 0.24, 0.38, 0.32])
+    frame["Works overtime"] = np.where(
+        rng2.uniform(size=n) < np.where(left, 0.55, 0.30),
+        "Yes", "No")
+    frame["Benefits rating"] = _rating(
+        [0.30, 0.35, 0.25, 0.10], [0.08, 0.27, 0.40, 0.25])
+    frame["Work-life balance score"] = _rating(
+        [0.30, 0.35, 0.25, 0.10], [0.08, 0.27, 0.40, 0.25])
+    # How each leaver left (Dec 9, Addition 4B): about 4 in 5
+    # leavers voluntary, drawn from the same separate stream;
+    # people still here carry no value. (The feeling-score
+    # columns — Feeling appreciated, Culture score, Team
+    # score — came out of the demo files in Addition 6: the
+    # app does not rate how people feel. The upload spec still
+    # accepts them when a company's file carries them.)
+    frame["How they left"] = np.where(
+        left,
+        np.where(rng2.uniform(size=n) < 0.80,
+                 "Voluntary", "Involuntary"),
+        "")
+    return frame[_EXAMPLE_COLUMNS]
+
+
+# The columns the rating stream above fills in (kept out of the
+# row dicts so the base generator's stream is untouched).
+_EXAMPLE_RATING_COLUMNS = [
+    "Manager rating", "Works overtime", "Benefits rating",
+    "Work-life balance score", "How they left",
+]
+
+# The columns the demo file carries: the full spec minus the
+# feeling-score columns removed in Addition 6.
+_EXAMPLE_COLUMNS = [
+    c for c in FILE_COLUMNS
+    if c not in ("Feeling appreciated", "Culture score",
+                 "Team score")
+]
 
 
 def example_file_csv() -> bytes:
@@ -919,6 +1035,45 @@ def _left_mask(series: pd.Series) -> pd.Series:
     return series.map(_is_left)
 
 
+_NUMBER_WORDS = {
+    1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+    6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+    11: "eleven", 12: "twelve",
+}
+
+
+def _num_word(n: int) -> str:
+    return _NUMBER_WORDS.get(int(n), str(int(n)))
+
+
+def leaver_period_clause(df: pd.DataFrame,
+                         from_file: bool = False) -> str:
+    """The period the leaver totals cover, in plain words
+    (Dec 9, Addition 1): totals of people who left always
+    carry their period. Worked out from the processed frame's
+    ExitYear values for the people who left: "across the five
+    years in the data (2021–2025)" for the built-in data,
+    "across the three years in this file, 2023–2025" for an
+    upload. A single year reads "in 2025". No recorded exit
+    years → "" and the caller makes no period claim at all.
+    Whole years only — nothing quarterly, ever."""
+    if "ExitYear" not in df.columns or "Attrition" not in df:
+        return ""
+    years = sorted({
+        int(y) for y in
+        df.loc[df["Attrition"] == 1, "ExitYear"].dropna().unique()})
+    if not years:
+        return ""
+    if len(years) == 1:
+        return f"in {years[0]}"
+    span = f"{years[0]}–{years[-1]}"
+    if from_file:
+        return (f"across the {_num_word(len(years))} years in "
+                f"this file, {span}")
+    return (f"across the {_num_word(len(years))} years in the "
+            f"data ({span})")
+
+
 def file_numbers(frame: pd.DataFrame) -> dict:
     """The Overview maths for an uploaded file, worked out from
     its rows alone: costs by the standard rule (one year of pay
@@ -934,8 +1089,9 @@ def file_numbers(frame: pd.DataFrame) -> dict:
     n_left = int(left.sum())
     n_people = int(len(frame))
 
-    year_left = pd.to_numeric(frame.get("Year left"),
-                              errors="coerce")
+    _year_col = frame.get("Year left")
+    year_left = (pd.to_numeric(_year_col, errors="coerce")
+                 if _year_col is not None else None)
     latest_year = None
     latest_cost = 0.0
     n_latest = 0
@@ -1011,8 +1167,36 @@ def file_numbers(frame: pd.DataFrame) -> dict:
                      * RANGE_HIGH_MULTIPLIER).sum()))
             trend = pd.DataFrame(rows)
 
+    # The voluntary / involuntary split (Addition 4B): only
+    # when the file carries "How they left" AND at least one
+    # leaver has a recorded kind — otherwise no split exists
+    # and none is shown.
+    left_split = None
+    if "How they left" in frame:
+        kinds = frame.loc[left, "How they left"].map(left_kind)
+        _v = int((kinds == "Voluntary").sum())
+        _i = int((kinds == "Involuntary").sum())
+        _u = int((kinds == "").sum())
+        if _v + _i > 0:
+            left_split = {"voluntary": _v, "involuntary": _i,
+                          "unrecorded": _u}
+    # The period the file's leaver totals cover (Addition 1),
+    # from its own Year left values.
+    period_clause = ""
+    if year_left is not None and left.any():
+        _yrs = sorted({int(y) for y in
+                       year_left[left].dropna().unique()})
+        if len(_yrs) == 1:
+            period_clause = f"in {_yrs[0]}"
+        elif _yrs:
+            period_clause = (
+                f"across the {_num_word(len(_yrs))} years in "
+                f"this file, {_yrs[0]}–{_yrs[-1]}")
+
     return {
         "people": n_people, "n_leavers": n_left,
+        "left_split": left_split,
+        "period_clause": period_clause,
         "total_cost": total_cost,
         "total_cost_low": total_cost_low,
         "total_cost_high": total_cost_high,
@@ -1039,8 +1223,8 @@ def file_noticed_bullets(frame: pd.DataFrame,
     bullets: list[str] = []
     by_rate = max(fn["departments"], key=lambda d: d["rate"])
     bullets.append(
-        f"**{by_rate['name']} is losing the biggest share of "
-        f"its people:** {by_rate['rate'] * 100:.0f}% of its "
+        f"**{by_rate['name']} is losing the biggest percentage "
+        f"of its people:** {by_rate['rate'] * 100:.0f}% of its "
         f"{by_rate['people']} people left.")
     years = pd.to_numeric(frame["Years at company"],
                           errors="coerce")
@@ -1049,7 +1233,7 @@ def file_noticed_bullets(frame: pd.DataFrame,
         early_share = float(
             (years[left] <= 2).mean() * 100)
         bullets.append(
-            f"**Leaving happens early:** {early_share:.0f}% of "
+            f"**People left early:** {early_share:.0f}% of "
             f"the people who left had been here two years or "
             f"less.")
     # Widest group gap across the split columns present.
@@ -1149,20 +1333,41 @@ def _upload_widget_key() -> str:
     return f"people_upload_{st.session_state.get(_UPLOAD_GEN_KEY, 0)}"
 
 
+_UPLOAD_STASH_KEY = "_upload_stash"
+
+
 def _read_upload_bytes() -> tuple[bytes, str | None] | None:
     """The current upload's bytes and file name, from session
     state — read before the uploader widget renders, so the
     hero and the headline numbers above the input block can
     already use the file's figures on the rerun the upload
     triggers. An empty file still returns its (empty) bytes,
-    so the page can say plainly that it couldn't be read."""
+    so the page can say plainly that it couldn't be read.
+
+    The bytes are also kept in a plain session-state stash:
+    Streamlit drops a widget's value after a run in which the
+    widget isn't rendered, and the uploader only renders on
+    the Overview — without the stash the file would fall out
+    of the app as the reader walks the other pages (Dec 9,
+    the upload-drives-everything build: every page follows
+    the file, so the file has to survive the walk). The
+    stash is tagged with the uploader's generation, so
+    "← Back" — which bumps the generation — leaves it
+    behind, and a file removed there stays removed."""
+    gen = st.session_state.get(_UPLOAD_GEN_KEY, 0)
     up = st.session_state.get(_upload_widget_key())
-    if up is None:
-        return None
-    try:
-        return up.getvalue(), getattr(up, "name", None)
-    except Exception:
-        return None
+    if up is not None:
+        try:
+            data, name = up.getvalue(), getattr(up, "name", None)
+        except Exception:
+            return None
+        st.session_state[_UPLOAD_STASH_KEY] = (gen, data, name)
+        return data, name
+    stash = st.session_state.get(_UPLOAD_STASH_KEY)
+    if (isinstance(stash, tuple) and len(stash) == 3
+            and stash[0] == gen):
+        return stash[1], stash[2]
+    return None
 
 
 def _reset_upload() -> None:
@@ -1171,6 +1376,7 @@ def _reset_upload() -> None:
     company on screen."""
     st.session_state[_UPLOAD_GEN_KEY] = (
         int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
+    st.session_state.pop(_UPLOAD_STASH_KEY, None)
 
 
 _UPLOAD_CACHE_KEY = "_upload_parse_cache"
@@ -1398,7 +1604,7 @@ def _render_kpis(n: dict, yf: dict | None = None) -> None:
             )
     with c3:
         count_up_metric(
-            "Expected leavers, next 12 months",
+            "People expected to leave, next 12 months",
             n["forecast_leavers"], "int",
             "from the fair model's chances",
         )
@@ -1448,9 +1654,9 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
             )
     with c3:
         count_up_metric(
-            "Expected leavers, next 12 months",
+            "People expected to leave, next 12 months",
             fn["forecast_leavers"], "int",
-            "at this file's leaving rate",
+            "at the rate people left in this file",
         )
     with c4:
         count_up_metric(
@@ -1458,6 +1664,26 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
             fn["dollars_at_risk"], "money",
             "next 12 months",
         )
+    if yf is None:
+        # Under the cards, the totals carry their period
+        # (Addition 1) and — when the file records how each
+        # person left — the voluntary / involuntary split
+        # (Addition 4B), in the agreed format.
+        split = fn.get("left_split")
+        period = fn.get("period_clause") or ""
+        if split:
+            line = f"{fn['n_leavers']} people left"
+            if period:
+                line += f", {period}"
+            line += (f" — {split['voluntary']} chose to leave, "
+                     f"{split['involuntary']} were let go")
+            if split["unrecorded"]:
+                line += (f", and {split['unrecorded']} have no "
+                         "reason recorded")
+            st.markdown(line + ".")
+        elif period:
+            st.markdown(
+                f"{fn['n_leavers']} people left, {period}.")
 
 
 def _render_input_block(parsed: dict | None,
@@ -1477,6 +1703,11 @@ def _render_input_block(parsed: dict | None,
     st.dataframe(
         pd.DataFrame({"Column": FILE_OPTIONAL_COLUMNS}),
         hide_index=True, use_container_width=True)
+    # What the file is (Addition 3) and what the "How they
+    # left" column means (Addition 4B) — plain lines under the
+    # column lists, not headings.
+    st.markdown(ONE_LIST_LINE)
+    st.markdown(VOLUNTARY_KIND_LINE)
     st.caption(
         "Export this file from your HR system "
         "(Workday, ADP, BambooHR).")
@@ -1521,8 +1752,8 @@ def _render_file_sections(parsed: dict,
     st.markdown(
         "Each building is a department in your file. Taller "
         "means more money at risk if people leave. Orange marks "
-        "the department losing the biggest share of its people. "
-        "Click a building to see its figures."
+        "the department losing the biggest percentage of its "
+        "people. Click a building to see its figures."
     )
     skyline_html(prepare_buildings(fn["departments"]))
     table = pd.DataFrame({
@@ -1530,7 +1761,7 @@ def _render_file_sections(parsed: dict,
         "People": [f"{d['people']:,}" for d in fn["departments"]],
         "People who left": [
             f"{d['left']:,}" for d in fn["departments"]],
-        "Share who left": [
+        "Percentage who left": [
             f"{d['rate'] * 100:.1f}%" for d in fn["departments"]],
         "Replacement money at risk": [
             f"${d['dollars']:,.0f}" for d in fn["departments"]],
@@ -1621,8 +1852,8 @@ def _render_forecast(n: dict) -> None:
     st.caption(
         "The fair model gives every current employee a chance of "
         "leaving within a year. Adding those chances up gives the "
-        "expected number of leavers; weighting each chance by that "
-        "person's pay gives the replacement money at risk."
+        "expected number of people leaving; weighting each chance "
+        "by that person's pay gives the replacement money at risk."
     )
     top = n["top_risk_departments"]
     table = pd.DataFrame(
@@ -1635,8 +1866,8 @@ def _render_forecast(n: dict) -> None:
     )
     st.markdown(
         f"The company should expect about "
-        f"**{n['forecast_leavers']:.0f} leavers** in the next 12 "
-        f"months if nothing changes, putting about "
+        f"**{n['forecast_leavers']:.0f} people to leave** in the "
+        f"next 12 months if nothing changes, putting about "
         f"**${n['dollars_at_risk']:,.0f}** at risk."
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
@@ -1650,8 +1881,8 @@ def _render_forecast(n: dict) -> None:
             "Job level": [
                 f"Level {int(level)}" for level in by_level.index
             ],
-            "Expected leavers": [
-                f"{v:.1f}" for v in by_level["Expected leavers"]
+            "People expected to leave": [
+                f"{v:.1f}" for v in by_level["People expected to leave"]
             ],
             "Replacement money at risk": [
                 f"${v:,.0f}"
