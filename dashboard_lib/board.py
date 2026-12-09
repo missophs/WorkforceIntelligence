@@ -180,6 +180,16 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
                * REPLACEMENT_MULTIPLIER).sum())
         for year in TREND_YEARS
     ]
+    trend_costs_low = [
+        float((annual[is_leaver & (exit_year == year)]
+               * RANGE_LOW_MULTIPLIER).sum())
+        for year in TREND_YEARS
+    ]
+    trend_costs_high = [
+        float((annual[is_leaver & (exit_year == year)]
+               * RANGE_HIGH_MULTIPLIER).sum())
+        for year in TREND_YEARS
+    ]
 
     below = (df["BandPosition"] == "Below band").to_numpy()
     pct_below_by_dept = (
@@ -228,6 +238,8 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
         "strong_leavers_by_dept": strong_leavers_by_dept,
         "trend": trend,
         "trend_costs": trend_costs,
+        "trend_costs_low": trend_costs_low,
+        "trend_costs_high": trend_costs_high,
         "worst_below_dept": str(pct_below_by_dept.idxmax()),
         "worst_below_pct": float(pct_below_by_dept.max()),
         "rising_dept": rising_dept,
@@ -392,7 +404,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
         f"**The board summary — written by the app from the numbers on "
-        f"this page.** People leaving has cost {short_name} about "
+        f"this page.** People leaving has cost about "
         f"**${n['total_cost']:,.0f}** in replacement costs across all "
         f"the exits in this data, including **${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
@@ -552,10 +564,10 @@ INTRO_PARAGRAPH = (
 HERO_NAVY = "#10243E"
 
 
-def hero_sentence(n: dict, tenant_name: str) -> str:
+def hero_sentence(n: dict) -> str:
     """The hero strip's one sentence, built from board_numbers."""
     return (
-        f"People leaving has cost {tenant_name} about "
+        f"People leaving has cost about "
         f"${n['total_cost']:,.0f} in replacement costs — and with "
         f"about {n['forecast_leavers']:.0f} more leavers expected "
         f"in the next 12 months, another "
@@ -566,7 +578,7 @@ def hero_sentence(n: dict, tenant_name: str) -> str:
 def file_hero_sentence(fn: dict) -> str:
     """The hero sentence when the page shows an uploaded file."""
     return (
-        f"People leaving has cost the company in your file about "
+        f"People leaving has cost about "
         f"${fn['total_cost']:,.0f} in replacement costs — and at "
         f"that file's leaving rate, about "
         f"{fn['forecast_leavers']:.0f} more leavers in the next "
@@ -637,6 +649,59 @@ def range_strip_text(n: dict) -> str:
         f"and **${n['dollars_at_risk_high']:,.0f}**. Worked out "
         f"at between half and twice a year's pay per person who "
         f"leaves — the range research firms use."
+    )
+
+
+def year_options(numbers: dict) -> list[int]:
+    """The years the Year dropdown offers: the trend's years,
+    in order. Works for board_numbers and file_numbers — same
+    trend shape."""
+    trend = numbers.get("trend")
+    if trend is None:
+        return []
+    return [int(y) for y in trend["Year"]]
+
+
+def year_figures(numbers: dict, year: int) -> dict | None:
+    """One year's leavers and replacement cost, from the same
+    trend series the trend chart draws: the count is the
+    trend's "Left during the year" for that year, the cost is
+    the aligned trend cost (the sum over that year's leavers
+    at the standard rule), plus the range ends."""
+    trend = numbers.get("trend")
+    if trend is None:
+        return None
+    years = [int(y) for y in trend["Year"]]
+    if year not in years:
+        return None
+    i = years.index(year)
+    row = trend.iloc[i]
+    return {
+        "year": int(year),
+        "count": int(row["Left during the year"]),
+        "pct": float(row["Turnover"]),
+        "cost": float(numbers["trend_costs"][i]),
+        "cost_low": float(numbers["trend_costs_low"][i]),
+        "cost_high": float(numbers["trend_costs_high"][i]),
+    }
+
+
+def year_range_text(yf: dict) -> str:
+    """The money range for one chosen year — the same half /
+    twice-a-year's-pay ends, on that year's cost."""
+    return (
+        f"**The range for {yf['year']}:** at half a year's "
+        f"pay per leaver, replacing them would have cost about "
+        f"**${yf['cost_low']:,.0f}**; at twice a year's pay, "
+        f"**${yf['cost_high']:,.0f}**."
+    )
+
+
+def year_hero_sentence(yf: dict) -> str:
+    """The hero sentence when a single year is chosen."""
+    return (
+        f"In {yf['year']}, {yf['count']} people left, and "
+        f"replacing them cost about ${yf['cost']:,.0f}."
     )
 
 
@@ -725,14 +790,14 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
 
 
 # ---------------------------------------------------------------------------
-# The way in: the file format, the example file, the upload maths
+# The way in: the file format, the template file, the upload maths
 #
 # The file is the tool's front door. The columns below are the
 # exact format the uploader accepts and the download serves —
 # one row per person, in plain words. A valid uploaded file
 # fills this page out (hero, headline numbers, noticed bullets,
 # department figures, trend); the model pages keep running on
-# the built-in example company.
+# the company on screen.
 # ---------------------------------------------------------------------------
 
 FILE_COLUMNS = [
@@ -781,7 +846,7 @@ _EXAMPLE_RACES = [
 
 
 def example_file_frame(n_people: int = 300) -> pd.DataFrame:
-    """The example company file — a small made-up company in the
+    """The template file — a small company file in the
     exact format the uploader accepts (~300 people, 8
     departments, roughly 15% left).
 
@@ -831,7 +896,7 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
 
 
 def example_file_csv() -> bytes:
-    """The example company file as CSV bytes (the download)."""
+    """The template file as CSV bytes (the download)."""
     return example_file_frame().to_csv(index=False).encode("utf-8")
 
 
@@ -935,6 +1000,8 @@ def file_numbers(frame: pd.DataFrame) -> dict:
 
     trend = None
     trend_costs: list[float] = []
+    trend_costs_low: list[float] = []
+    trend_costs_high: list[float] = []
     if year_left is not None:
         leaver_years = sorted(
             int(y) for y in year_left[left].dropna().unique())
@@ -954,6 +1021,12 @@ def file_numbers(frame: pd.DataFrame) -> dict:
                 trend_costs.append(float(
                     (annual[in_year]
                      * REPLACEMENT_MULTIPLIER).sum()))
+                trend_costs_low.append(float(
+                    (annual[in_year]
+                     * RANGE_LOW_MULTIPLIER).sum()))
+                trend_costs_high.append(float(
+                    (annual[in_year]
+                     * RANGE_HIGH_MULTIPLIER).sum()))
             trend = pd.DataFrame(rows)
 
     return {
@@ -970,6 +1043,8 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         "rate_pct": rate * 100,
         "departments": departments,
         "trend": trend, "trend_costs": trend_costs,
+        "trend_costs_low": trend_costs_low,
+        "trend_costs_high": trend_costs_high,
     }
 
 
@@ -1109,9 +1184,9 @@ def _read_upload_bytes() -> tuple[bytes, str | None] | None:
 
 
 def _reset_upload() -> None:
-    """Back-to-the-example callback: a fresh uploader key makes
+    """Back-to-the-company callback: a fresh uploader key makes
     the widget come back empty, so the page returns to the
-    built-in example company."""
+    company on screen."""
     st.session_state[_UPLOAD_GEN_KEY] = (
         int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
 
@@ -1120,7 +1195,6 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
     """Render the Overview page into the current container."""
     df = frames["df"]
     risk = frames["risk"]
-    tenant_name = frames["tenant"]["name"]
     n = board_numbers(df, risk)
 
     upload = _read_upload_bytes()
@@ -1129,16 +1203,37 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
     file_mode = bool(parsed and parsed["ok"])
     fn = parsed["numbers"] if file_mode else None
 
+    # The Year dropdown's state, read before anything renders
+    # (the widget itself is drawn above the KPI cards, below).
+    # A year the current data doesn't have — a file with
+    # different years was just dropped in — falls back to
+    # "All years" before the widget exists, so the widget
+    # never holds a value outside its options.
+    numbers = fn if file_mode else n
+    options = ["All years"] + [str(y) for y in year_options(numbers)]
+    if st.session_state.get("overview_year") not in options:
+        st.session_state["overview_year"] = "All years"
+    choice = st.session_state["overview_year"]
+    sel_year = None if choice == "All years" else int(choice)
+    yf = (year_figures(numbers, sel_year)
+          if sel_year is not None else None)
+
     # 1. The hero strip — the bottom line in one sentence, its
-    # key dollar figure large.
-    if file_mode:
+    # key dollar figure large. With a year chosen, the hero
+    # tells that year's story.
+    if yf is not None:
+        st.html(hero_html(
+            year_hero_sentence(yf),
+            f"${yf['cost']:,.0f}"),
+            unsafe_allow_javascript=True)
+    elif file_mode:
         st.html(hero_html(
             file_hero_sentence(fn),
             f"${fn['total_cost']:,.0f}"),
             unsafe_allow_javascript=True)
     else:
         st.html(hero_html(
-            hero_sentence(n, tenant_name),
+            hero_sentence(n),
             f"${n['total_cost']:,.0f}"),
             unsafe_allow_javascript=True)
 
@@ -1146,17 +1241,23 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
     st.markdown(INTRO_PARAGRAPH)
 
     # 3. The way in — the reader's own file.
-    _render_input_block(frames, parsed, file_mode)
+    _render_input_block(frames, parsed, file_mode,
+                        upload[1] if upload is not None else None)
 
-    # 4. The four headline numbers (rolling count-ups, the
-    # shared card style), with the money shown as a range
-    # around the standard figure.
+    # 4. The Year dropdown, then the four headline numbers
+    # (rolling count-ups, the shared card style), with the
+    # money shown as a range around the standard figure. A
+    # chosen year drives the hero and the first two cards;
+    # the two forecast cards stay the next-12-months outlook.
+    st.selectbox("Year", options, key="overview_year")
     if file_mode:
-        _render_file_kpis(fn)
-        st.markdown(range_strip_text(fn))
+        _render_file_kpis(fn, yf)
+        st.markdown(year_range_text(yf) if yf is not None
+                    else range_strip_text(fn))
     else:
-        _render_kpis(n)
-        st.markdown(range_strip_text(n))
+        _render_kpis(n, yf)
+        st.markdown(year_range_text(yf) if yf is not None
+                    else range_strip_text(n))
 
     # 5. What the system noticed — the short summary layer,
     # with the new-joiner early warning under it.
@@ -1183,7 +1284,7 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
         )
 
     if file_mode:
-        _render_file_sections(parsed)
+        _render_file_sections(parsed, sel_year)
         return
 
     # The evidence below, unchanged.
@@ -1210,17 +1311,16 @@ def render_board_view(frames: dict, role: str = "hr") -> None:
     _render_regretted_loss(n)
 
     st.divider()
-    _render_trend(n)
+    _render_trend(n, sel_year)
 
     st.divider()
     _render_watchouts(n)
 
     st.info(
-        "**Example benchmark, for scale only:** similar large "
-        "companies often see yearly turnover somewhere around "
-        "13–18%. This line is an illustrative example to give "
-        "the numbers scale — it is not a sourced statistic, and "
-        "a real board pack would use a named benchmark study."
+        "**A benchmark, for scale:** similar large companies "
+        "often see yearly turnover somewhere around 13–18%. "
+        "Use it for scale only — a rough guide, not a sourced "
+        "statistic."
     )
 
 
@@ -1247,7 +1347,7 @@ def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
 
 def _render_file_early_warning(frame: pd.DataFrame) -> None:
     """The file's new-joiner count (risk scores come from the
-    full model, which runs on the built-in example)."""
+    full model on the company pages)."""
     years = pd.to_numeric(frame["Years at company"],
                           errors="coerce")
     count = int((years == 0).sum())
@@ -1256,25 +1356,42 @@ def _render_file_early_warning(frame: pd.DataFrame) -> None:
         _card_body_html([
             f"**{count} people** in this file are in their "
             "first year here. Which of them are at risk comes "
-            "from the full model, which runs on the built-in "
-            "example company."]))
+            "from the full model — the Risk Explorer page "
+            "shows it person by person."]))
 
 
-def _render_kpis(n: dict) -> None:
-    """The built-in example's four headline numbers."""
+def _render_kpis(n: dict, yf: dict | None = None) -> None:
+    """The four headline numbers. With a year chosen (yf),
+    the first two cards show that year's leavers and their
+    cost; the forecast cards never change."""
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        count_up_metric(
-            "Cost of everyone who left",
-            n["total_cost"], "money",
-            f"{n['n_leavers']} people",
-        )
+        if yf is not None:
+            count_up_metric(
+                f"Cost of {yf['year']}'s leavers",
+                yf["cost"], "money",
+                f"{yf['count']} people",
+            )
+        else:
+            count_up_metric(
+                "Cost of everyone who left",
+                n["total_cost"], "money",
+                f"{n['n_leavers']} people",
+            )
     with c2:
-        count_up_metric(
-            f"Cost of {LATEST_YEAR}'s leavers alone",
-            n["latest_year_cost"], "money",
-            f"{n['n_latest_year']} people",
-        )
+        if yf is not None:
+            count_up_metric(
+                f"People who left in {yf['year']}",
+                yf["count"], "int",
+                f"{yf['pct']:.1f}% of the people employed "
+                "that year",
+            )
+        else:
+            count_up_metric(
+                f"Cost of {LATEST_YEAR}'s leavers alone",
+                n["latest_year_cost"], "money",
+                f"{n['n_latest_year']} people",
+            )
     with c3:
         count_up_metric(
             "Expected leavers, next 12 months",
@@ -1289,25 +1406,42 @@ def _render_kpis(n: dict) -> None:
         )
 
 
-def _render_file_kpis(fn: dict) -> None:
+def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
     """The uploaded file's four headline numbers — the same
-    cards, worked out from the file's rows (see file_numbers)."""
+    cards, worked out from the file's rows (see file_numbers).
+    A chosen year drives the first two cards, as on the
+    built-in page."""
     latest = fn["latest_year"]
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        count_up_metric(
-            "Cost of everyone who left",
-            fn["total_cost"], "money",
-            f"{fn['n_leavers']} people",
-        )
+        if yf is not None:
+            count_up_metric(
+                f"Cost of {yf['year']}'s leavers",
+                yf["cost"], "money",
+                f"{yf['count']} people",
+            )
+        else:
+            count_up_metric(
+                "Cost of everyone who left",
+                fn["total_cost"], "money",
+                f"{fn['n_leavers']} people",
+            )
     with c2:
-        count_up_metric(
-            (f"Cost of {latest}'s leavers alone"
-             if latest is not None else "Cost of the latest "
-             "year's leavers"),
-            fn["latest_year_cost"], "money",
-            f"{fn['n_latest_year']} people",
-        )
+        if yf is not None:
+            count_up_metric(
+                f"People who left in {yf['year']}",
+                yf["count"], "int",
+                f"{yf['pct']:.1f}% of the people employed "
+                "that year",
+            )
+        else:
+            count_up_metric(
+                (f"Cost of {latest}'s leavers alone"
+                 if latest is not None else "Cost of the latest "
+                 "year's leavers"),
+                fn["latest_year_cost"], "money",
+                f"{fn['n_latest_year']} people",
+            )
     with c3:
         count_up_metric(
             "Expected leavers, next 12 months",
@@ -1323,17 +1457,18 @@ def _render_file_kpis(fn: dict) -> None:
 
 
 def _render_input_block(frames: dict, parsed: dict | None,
-                        file_mode: bool) -> None:
-    """"Use it with your own people" — the way in: the example
-    line, three short steps, a sample of the built-in company's
-    file, the download + upload pair, and the state of any file
-    the reader has dropped in."""
-    tenant_name = frames["tenant"]["name"]
+                        file_mode: bool,
+                        upload_name: str | None = None) -> None:
+    """"Use it with your own people" — the way in: three short
+    steps, the file format in a table, the one action (the
+    upload), and the state of any file the reader has dropped
+    in."""
     st.subheader("Use it with your own people")
     st.markdown(
-        f"The company below — {tenant_name} — is an example, "
-        "already filled in so you can see how it looks. To use "
-        "this with your own people, drop your file in here."
+        "Every number on this page is worked out from the "
+        "people data loaded into the app. To run it on a file "
+        "of your own, drop it in below — this page fills "
+        "itself out from it."
     )
     s1, s2, s3 = st.columns(3)
     with s1:
@@ -1344,9 +1479,7 @@ def _render_input_block(frames: dict, parsed: dict | None,
     with s2:
         info_card(
             "2. Drop the file in here",
-            "Use the box under the table — or download the "
-            "example file and drop it back in to see it worked "
-            "out.")
+            "Use the upload box under the table.")
     with s3:
         info_card(
             "3. The app works the numbers out",
@@ -1355,61 +1488,53 @@ def _render_input_block(frames: dict, parsed: dict | None,
     st.dataframe(sample_input_table(frames["df"]),
                  hide_index=True, use_container_width=True)
     st.caption(
-        "The first rows of the example company's file — the "
-        "same shape your file needs.")
-    b1, b2 = st.columns(2)
-    with b1:
-        st.download_button(
-            "Download the example file",
-            data=example_file_csv(),
-            file_name="example_company.csv",
-            mime="text/csv",
-        )
-    with b2:
-        st.file_uploader(
-            "Try it with a file like this one",
-            type=["csv", "xlsx"], key=_upload_widget_key(),
-        )
+        "Your file needs these columns — one row per person, "
+        "like this:")
+    st.markdown("**Your people file**")
+    st.file_uploader(
+        "Upload your people file",
+        type=["csv", "xlsx"], key=_upload_widget_key(),
+    )
     st.caption(
         "In a real company this file comes out of the HR system "
         "(like Workday, ADP or BambooHR) — nobody types it.")
     st.markdown(
         "The full model pages — Risk Explorer, Survival Curves "
-        "and Fairness Audit — run on the built-in example "
-        "company.")
+        "and Fairness Audit — go deeper on the same data.")
     if parsed is not None and not parsed["ok"]:
         if parsed.get("unreadable"):
             st.warning(
                 "**Your file:** this file couldn't be read — "
                 "it looks empty, or it isn't a spreadsheet the "
                 "app can open. Nothing was worked out from it. "
-                "Drop in a .csv or .xlsx file like the example "
-                "file instead.")
+                "Drop in a .csv or .xlsx file with the columns "
+                "in the table above instead.")
         else:
             st.warning(
                 "**Your file:** this file is missing the columns "
                 "the app needs: "
                 + ", ".join(parsed["missing"])
-                + ". Nothing was worked out from it — the example "
-                "company above is untouched.")
+                + ". Nothing was worked out from it, and "
+                "nothing on this page has changed.")
     if file_mode:
         fn = parsed["numbers"]
+        name_bit = f" — {upload_name}" if upload_name else ""
         st.success(
-            f"**Showing: the file you dropped in** — "
+            f"**Showing: the file you dropped in**{name_bit} — "
             f"{fn['people']:,} people, {fn['n_leavers']:,} of "
             "them left. Every number on this page now comes "
-            "from your file; the other pages still show the "
-            "built-in example.")
+            "from your file; the other pages are unchanged.")
         st.button(
-            "← Back to the built-in example",
+            "← Back",
             key="back_to_example", on_click=_reset_upload)
 
 
-def _render_file_sections(parsed: dict) -> None:
+def _render_file_sections(parsed: dict,
+                          sel_year: int | None = None) -> None:
     """The uploaded file's evidence sections: the department
     skyline + table, and the trend from Year left where the
     file carries it. The fuller sections (findings, What to do
-    first, best people) belong to the built-in example."""
+    first, best people) belong to the company on screen."""
     fn = parsed["numbers"]
     st.subheader("Where the money is at risk")
     st.markdown(
@@ -1451,13 +1576,13 @@ def _render_file_sections(parsed: dict) -> None:
             "Worked out from the Year left column: everyone "
             "still here, plus everyone who left in that year or "
             "later, counts as employed that year.")
-        trend_html(trend, fn["trend_costs"])
+        trend_html(trend, fn["trend_costs"], sel_year)
 
     st.info(
         "The fuller sections of this page — the headline "
         "findings, What to do first, and Are we losing our best "
-        "people? — run on the built-in example company, like "
-        "the model pages."
+        f"people? — are worked out by the full model, like the "
+        "model pages."
     )
 
 
@@ -1709,7 +1834,7 @@ def _trend_echarts_options(trend: pd.DataFrame) -> dict:
     }
 
 
-def _render_trend(n: dict) -> None:
+def _render_trend(n: dict, hold_year: int | None = None) -> None:
     """The approximate 2021–2025 yearly turnover series."""
     st.subheader("Is it getting better or worse?")
     trend = n["trend"]
@@ -1731,7 +1856,7 @@ def _render_trend(n: dict) -> None:
     # options builder above stays as the reference series the
     # figures tests assert the 3D payload against. The year's
     # replacement costs ride along for the click popup.
-    trend_html(trend, n.get("trend_costs"))
+    trend_html(trend, n.get("trend_costs"), hold_year)
 
 
 def _render_watchouts(n: dict) -> None:

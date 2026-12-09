@@ -704,9 +704,8 @@ def render_sidebar(tenant: dict, access_note: str | None = None) -> None:
             "whether acting is worth the money."
         )
         st.markdown(
-            f"**Data:** {int(tenant.get('employees', 0)):,} employees of "
-            f"{tenant['name']}, across "
-            f"{int(tenant.get('n_departments', 0))} departments."
+            f"**Data:** {int(tenant.get('employees', 0)):,} employees, "
+            f"across {int(tenant.get('n_departments', 0))} departments."
         )
         with st.expander("Glossary — plain English"):
             st.markdown(_GLOSSARY)

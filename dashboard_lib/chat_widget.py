@@ -13,10 +13,10 @@ as text):
 * A pill button labelled "Ask Chat" sits fixed at the
   bottom right of the screen, offset above Streamlit's Manage
   app button. Clicking it (or pressing it again, the panel's
-  X, or Escape) opens / closes a 440x600px panel (capped at
+  X, or Escape) opens / closes a 480x640px panel (capped at
   85% of the viewport height). The panel is a fixed-height
-  flex column: the header (with the company line — "Answers
-  for: Meridian Group") and the composer never move, and the
+  flex column: the header (the title and the X — no company
+  line) and the composer never move, and the
   message list scrolls INSIDE the panel, so the X stays
   reachable however long the answers get.
 * Placement does not depend on the widget's own script: the
@@ -24,7 +24,7 @@ as text):
   (``st-key-ask_widget``) to the viewport's bottom right with
   a high z-index, so the button is on screen from first paint,
   without scrolling. The widget script only resizes its own
-  frame element (collapsed 208x72, open 440x600) where the
+  frame element (collapsed 226x80, open 480x640) where the
   frame allows it.
 * The widget is a self-contained ``components.html`` document.
   Answers are computed IN the widget from a per-tenant,
@@ -92,16 +92,17 @@ _WIDGET_CSS = """
 html,body{margin:0;padding:0;background:transparent;height:100%;
   overflow:hidden;
   font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-#ask-btn{position:absolute;right:0;bottom:0;height:56px;
+#ask-btn{position:absolute;right:0;bottom:0;height:64px;
+  width:210px;
   padding:0 24px;border-radius:999px;border:3px solid #FFFFFF;
   background:var(--blue);
-  color:#FFFFFF;font-size:17px;font-weight:700;cursor:pointer;
+  color:#FFFFFF;font-size:19px;font-weight:700;cursor:pointer;
   box-shadow:0 4px 16px rgba(16,36,62,.35);display:flex;
   align-items:center;justify-content:center;gap:2px;white-space:nowrap;}
 #ask-btn:hover{background:#185AAE;}
 #ask-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
 #panel{position:absolute;right:0;bottom:0;width:100%;height:100%;
-  max-width:440px;max-height:600px;background:var(--paper);
+  max-width:480px;max-height:640px;background:var(--paper);
   border:1px solid var(--line);border-radius:14px;
   box-shadow:0 10px 34px rgba(16,36,62,.30);display:none;
   flex-direction:column;overflow:hidden;
@@ -181,25 +182,25 @@ const msgs = $("msgs"), chipsBox = $("chips"), input = $("q");
 // host rewrites the frame's style on a rerun.
 const frame = window.frameElement;
 let isOpen = false;
-let wantHeight = "72px";
+let wantHeight = "80px";
 function placeFrame(){
   if(!frame) return;
   try{
-    // Open height: 600px, capped at 85% of the viewport where
+    // Open height: 640px, capped at 85% of the viewport where
     // the parent height is readable (same-origin frames).
-    let h = 600;
+    let h = 640;
     try{
       const vh = window.parent.innerHeight || 0;
-      if(vh) h = Math.min(600, Math.floor(vh * 0.85));
+      if(vh) h = Math.min(640, Math.floor(vh * 0.85));
     }catch(e){}
-    wantHeight = (isOpen ? h : 72) + "px";
+    wantHeight = (isOpen ? h : 80) + "px";
     frame.style.position = "fixed";
     frame.style.right = "16px";
     frame.style.bottom = isOpen ? "16px" : "92px";
     frame.style.zIndex = "1000000";
     frame.style.border = "none";
     frame.style.background = "transparent";
-    frame.style.width = isOpen ? "440px" : "208px";
+    frame.style.width = isOpen ? "480px" : "226px";
     frame.style.height = wantHeight;
   }catch(e){}
 }
@@ -388,8 +389,8 @@ function changedAnswer(){
 }
 function costAnswer(){
   const b = PACK.board;
-  return "**People leaving has cost " + PACK.tenant.short_name +
-    " about " + money(b.total_cost) + " in replacement costs** — " +
+  return "**People leaving has cost about " +
+    money(b.total_cost) + " in replacement costs** — " +
     b.n_leavers + " people have left, including " +
     b.n_latest_year + " in " + b.latest_year + " alone (" +
     money(b.latest_year_cost) + "). Looking ahead, the model " +
@@ -585,10 +586,9 @@ for(const s of PACK.suggestions){
   b.addEventListener("click", () => ask(s));
   chipsBox.appendChild(b);
 }
-addMsg("Ask me about " + PACK.tenant.name + "'s numbers — why a " +
-  "department is losing people, what leaving costs, what changed, " +
-  "or what a fix would save. I answer from the same figures on " +
-  "these pages.", "bot");
+addMsg("Ask anything about the numbers in this app: who might " +
+  "leave, what it costs, which department needs attention first.",
+  "bot");
 """
 
 
@@ -611,11 +611,8 @@ def build_chat_document(pack: dict) -> str:
         "aria-label=\"Open chat\" "
         "aria-expanded=\"false\" aria-controls=\"panel\">"
         "Ask Chat</button>\n"
-        "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask the Data "
-        "chat\">\n"
-        "<header><div><div class=\"title\">Ask the Data</div>"
-        f"<div class=\"sub\">Answers for: "
-        f"{_html.escape(str(pack['tenant']['name']))}</div></div>"
+        "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask Chat\">\n"
+        "<header><div><div class=\"title\">Ask Chat</div></div>"
         "<button id=\"close-btn\" type=\"button\" "
         "aria-label=\"Close chat\">&times;</button></header>\n"
         "<div id=\"msgs\" aria-live=\"polite\"></div>\n"
@@ -655,4 +652,4 @@ def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     st.markdown(_PLACEMENT_CSS, unsafe_allow_html=True)
     with st.container(key="ask_widget"):
         components.html(
-            build_chat_document(pack), height=72, scrolling=False)
+            build_chat_document(pack), height=80, scrolling=False)

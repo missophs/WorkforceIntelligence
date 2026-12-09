@@ -61,7 +61,7 @@ ROLE_RESTRICTION_LINE = (
 )
 
 FALLBACK_OPENING = (
-    "I can only answer from this company's numbers. Try one of these:"
+    "I can only answer from the numbers in this app. Try one of these:"
 )
 
 # The pointer to the full pay audit — the same verbatim wording the
@@ -607,9 +607,8 @@ def _person_what_if(frames: dict, models: dict, emp_id: int,
 def _cost_answer(frames: dict) -> str:
     """(f) What does turnover cost / what is at risk?"""
     n = board_numbers(frames["df"], frames["risk"])
-    short = str(frames["tenant"]["short_name"])
     return (
-        f"People leaving has cost {short} about "
+        f"People leaving has cost about "
         f"**${n['total_cost']:,.0f}** in replacement costs — "
         f"{n['n_leavers']} people have left, including "
         f"{n['n_latest_year']} in 2025 alone "
@@ -806,8 +805,8 @@ def answer_question(question: str, frames: dict, models: dict,
                        f"{', '.join(suggestions)}."
                        if suggestions else "")
             return (
-                f"I can't find anyone called {tail} in "
-                f"{frames['tenant']['name']}.{closest}")
+                f"I can't find anyone called {tail}."
+                f"{closest}")
         # "Who is at risk?" and the like are not person questions —
         # fall through to the other families.
 
@@ -834,8 +833,8 @@ def answer_question(question: str, frames: dict, models: dict,
         closest = (f" The closest departments here are: "
                    f"{', '.join(dept_suggestions)}."
                    if dept_suggestions else "")
-        return (f"I can't find that department in "
-                f"{frames['tenant']['name']}.{closest}")
+        return (f"I can't find that department."
+                f"{closest}")
 
     # (g) Fairness.
     if ("fair" in q_tokens or "bias" in q_tokens
@@ -892,10 +891,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
     employees are unanswerable from it, not merely filtered.
     """
     df, risk = frames["df"], frames["risk"]
-    tenant = frames["tenant"]
     pack: dict = {
-        "tenant": {"name": tenant["name"],
-                   "short_name": tenant["short_name"]},
         "role": role,
         "employees": int(len(df)),
         "company_pct": float(df["Attrition"].mean()) * 100,
@@ -1136,7 +1132,7 @@ def render_ask_the_data(frames: dict, models: dict, role: str) -> None:
     st.markdown(
         "Ask a question about this company's numbers, in plain "
         "words, and the app answers from the same figures shown on "
-        "the other pages — worked out live, never made up. Tap a "
+        "the other pages — worked out live from the figures. Tap a "
         "suggested question or type your own below."
     )
 

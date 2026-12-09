@@ -815,7 +815,8 @@ def _year_sprite_js() -> str:
 
 def trend_document(trend: pd.DataFrame,
                    height_px: int = TREND_HEIGHT_PX,
-                   costs: list[float] | None = None) -> str:
+                   costs: list[float] | None = None,
+                   hold_year: int | None = None) -> str:
     """One self-contained HTML document drawing the 3D trend.
 
     Five chunky columns, one per year, standing left-to-right
@@ -832,7 +833,13 @@ def trend_document(trend: pd.DataFrame,
     rows = trend_payload(trend, costs)
     height_px = int(height_px)
     scene_px = height_px - _TREND_READOUT_PX - _TREND_LEGEND_PX
-    final = rows[-1]
+    # A held year (the Overview's Year dropdown): the highlight
+    # parks on that year instead of cycling.
+    hold_index = next(
+        (i for i, r in enumerate(rows)
+         if hold_year is not None and r["year"] == int(hold_year)),
+        None)
+    final = rows[hold_index] if hold_index is not None else rows[-1]
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -887,6 +894,7 @@ def trend_document(trend: pd.DataFrame,
 import * as THREE from 'three';
 
 var DATA = {_payload_json(rows)};
+var HOLD = {hold_index if hold_index is not None else 'null'};
 var BOX = document.getElementById('scene');
 var FALLBACK = document.getElementById('fallback');
 var READOUT = document.getElementById('readout');
@@ -1084,7 +1092,7 @@ function init() {{
     applyHeights();
   }}
 
-  var active = REDUCED ? n - 1 : 0;
+  var active = HOLD !== null ? HOLD : (REDUCED ? n - 1 : 0);
   var elapsed = 0;
   var INTRO_END = 0.13 * (n - 1) + 0.95;  // last column's rise done
   var nextSwitch = REDUCED ? 2.4 : INTRO_END + 1.2;
@@ -1102,7 +1110,7 @@ function init() {{
     // wander off to another year underneath the panel.
     if (trendPopupOpen) nextSwitch += dt;
     if (REDUCED) {{
-      if (elapsed >= nextSwitch) {{
+      if (HOLD === null && elapsed >= nextSwitch) {{
         active = (active + 1) % n;
         READOUT.textContent = readoutText(active);
         nextSwitch = elapsed + 2.4;
@@ -1117,7 +1125,7 @@ function init() {{
         c.h = Math.max(0.001, c.target * e);
       }});
       applyHeights();
-      if (elapsed >= nextSwitch) {{
+      if (HOLD === null && elapsed >= nextSwitch) {{
         active = (active + 1) % n;
         READOUT.textContent = readoutText(active);
         nextSwitch = elapsed + 1.75;
@@ -1141,7 +1149,9 @@ function init() {{
 
 
 def trend_html(trend: pd.DataFrame,
-               costs: list[float] | None = None) -> None:
+               costs: list[float] | None = None,
+               hold_year: int | None = None) -> None:
     """Render the 3D trend columns through a self-sizing frame."""
-    components.html(trend_document(trend, costs=costs),
+    components.html(trend_document(trend, costs=costs,
+                                   hold_year=hold_year),
                     height=TREND_HEIGHT_PX)
