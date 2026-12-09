@@ -108,6 +108,13 @@ def render_hiring_funnel(frames: dict) -> None:
         "interviewed, offered, hired — and shows where they drop out "
         "and which sources send the people who actually get hired."
     )
+    if frames.get("upload_mode"):
+        # The one page an upload does NOT rebuild (Dec 9, the
+        # upload-drives-everything build): a people file holds
+        # no postings data, so this page keeps the hiring
+        # records loaded in the app, and says so.
+        from .upload_model import HIRING_UPLOAD_LINE
+        st.info(HIRING_UPLOAD_LINE)
     st.markdown(
         f"{len(postings)} job postings in the data "
         "(the data does not record posting dates)"
@@ -259,7 +266,7 @@ def _render_funnel_totals(hiring: pd.DataFrame) -> None:
         {
             "Stage": [f"{s} (or further)" for s in STAGES],
             "Candidates": counts.values,
-            "Share of all applicants": [
+            "Percentage of all applicants": [
                 f"{n / total * 100:.1f}%" for n in counts.values
             ],
             "Made it from the stage before": [
@@ -273,8 +280,8 @@ def _render_funnel_totals(hiring: pd.DataFrame) -> None:
     st.markdown("Click each bar to look at it.")
     st.markdown(
         "The count beside each bar is how many candidates "
-        "reached that stage; the percentage is their share of "
-        "everyone who applied."
+        "reached that stage; the percentage is their percentage "
+        "of everyone who applied."
     )
     components.html(
         _funnel_echarts_document(counts, 320, "hi-funnel-detail"),
@@ -359,6 +366,9 @@ def _render_by_source(hiring: pd.DataFrame) -> None:
         "Where a source wasn't recorded, it shows as "
         "'Source not recorded'."
     )
+    st.markdown(
+        "Hover over a bar to find out how many people applied "
+        "from that source.")
 
     agg = (
         hiring.assign(Source=source_labels(hiring))
