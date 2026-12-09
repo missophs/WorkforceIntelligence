@@ -307,8 +307,32 @@ function resolvePerson(nameText){
   if(!PACK.people_index) return null;
   const target = norm(nameText);
   if(!target) return null;
+  // Exact full-name match.
   for(const p of PACK.people_index)
     if(norm(p.name) === target) return p;
+  const tToks = target.split(" ");
+  if(tToks.length >= 2){
+    // A full name was given — the same rule as the Python
+    // answerer (ask.resolve_employee): it resolves only to the
+    // person whose EVERY name token matches, allowing a small
+    // misspelling of each token. It never falls back to a
+    // different person who shares one token, so "Margaret
+    // Watts" cannot land on a Margaret with another surname
+    // (the Dec 9 live check caught exactly that).
+    for(const p of PACK.people_index){
+      const pToks = norm(p.name).split(" ");
+      if(pToks.length && pToks.every(pt =>
+          tToks.some(t => similarity(pt, t) >= 0.85))) return p;
+    }
+    // Can't find: the closest whole names, offered as
+    // suggestions only — never answered about.
+    let scored = PACK.people_index.map(p =>
+      ({p: p, s: similarity(norm(p.name), target)}));
+    scored.sort((a, b) => b.s - a.s);
+    return {suggestions: scored.slice(0, 3)
+      .filter(x => x.s >= 0.45).map(x => x.p.name)};
+  }
+  // A single name: substring, then best-token fuzzy, as before.
   for(const p of PACK.people_index)
     if(norm(p.name).includes(target) || target.includes(norm(p.name)))
       return p;
@@ -367,8 +391,7 @@ function attentionAnswer(){
   if(PACK.attention){
     const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
       pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
-      " chance of leaving within a year, " + p.tier + ". " +
-      (p.left ? "Already left the company." : "Still here."));
+      " chance of leaving within a year, " + p.tier + ".");
     return "**Start with the people at the top of the risk list.**\\n\\n" +
       lines.join("\\n");
   }
