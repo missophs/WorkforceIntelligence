@@ -54,6 +54,7 @@ import json
 import streamlit as st
 import streamlit.components.v1 as components
 
+from dashboard_lib.artifacts import load_frames, load_models
 from dashboard_lib.ask import build_fact_pack
 
 # Injected into the app document by render_chat_widget: anchor
@@ -630,12 +631,39 @@ def build_chat_document(pack: dict) -> str:
     )
 
 
+@st.cache_resource
+def _fact_pack_cached(tenant_id: str, role: str) -> dict:
+    """The fact pack, built at most once per (tenant, role)
+    for the whole server process.
+
+    The build is heavy model work (the what-if levers and the
+    per-person reasons). When it was kept only in session
+    state, a run that got replaced before it could store the
+    pack left the NEXT run to build it again from scratch —
+    and a script run does not finish while it is building, so
+    the browser went on showing the previous page's leftover
+    elements until the build finally landed (the upload →
+    "← Back" run was the visible case: the clean Overview
+    rendered at once, but the file's numbers stayed on screen
+    for minutes, and a run stuck behind the explainer cache
+    lock held by the replaced run's still-computing thread
+    made it look permanent). A process-wide cache ends the
+    convoy: the build happens at most once — a replaced run's
+    thread still lands its result in the cache — and every
+    later run, in any session, is served instantly.
+    """
+    frames = load_frames(tenant_id)
+    models = load_models(tenant_id)
+    return build_fact_pack(frames, models, role)
+
+
 def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     """Render the floating chat for the current tenant + role.
 
     Called once from ``dashboard.py``, outside the page
-    navigation. The fact pack is cached per (tenant, role) in
-    session state; switching tenant or role rebuilds it and the
+    navigation. The fact pack comes from a process-wide cache
+    (see :func:`_fact_pack_cached`), mirrored into session
+    state; switching tenant or role rebuilds it and the
     widget document changes, so the conversation starts fresh.
 
     The placement CSS is injected here, with the widget, so the
@@ -647,7 +675,7 @@ def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     key = f"chat_pack:{frames['tenant']['id']}:{role}"
     pack = st.session_state.get(key)
     if pack is None:
-        pack = build_fact_pack(frames, models, role)
+        pack = _fact_pack_cached(frames["tenant"]["id"], role)
         st.session_state[key] = pack
     st.markdown(_PLACEMENT_CSS, unsafe_allow_html=True)
     with st.container(key="ask_widget"):
