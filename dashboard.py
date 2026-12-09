@@ -52,7 +52,11 @@ import streamlit.components.v1 as components
 from dashboard_lib.artifacts import load_frames, load_models, load_tenant_meta
 from dashboard_lib.chat_widget import render_chat_widget
 from dashboard_lib.board import (
-    current_upload, render_board_view, render_year_picker,
+    ONE_LIST_LINE,
+    VOLUNTARY_KIND_LINE,
+    current_upload,
+    render_board_view,
+    render_year_picker,
 )
 from dashboard_lib.export_page import render_export_page
 from dashboard_lib.fairness import render_fairness_audit
@@ -60,8 +64,10 @@ from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
 from dashboard_lib.pay_equity import render_pay_equity
 from dashboard_lib.risk_explorer import render_risk_explorer
+from dashboard_lib.reasons import PERCENTAGE_REASONS_SENTENCE
 from dashboard_lib.roi import render_roi_calculator
 from dashboard_lib.survival import render_survival_curves
+from dashboard_lib.upload_model import render_counts_page, upload_dataset
 from dashboard_lib.tenancy import (
     ROLES,
     TAB_LABELS,
@@ -283,9 +289,23 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     a numbered list), plus the Ask line.
     """
     steps = _start_here_steps(meta)
-    lines = [f"• {_INPUT_LINE}"]
+    lines = [f"• {_INPUT_LINE}", f"• {ONE_LIST_LINE}",
+             f"• {VOLUNTARY_KIND_LINE}"]
     lines += [f"• {steps[key]}" for key in visible]
     lines.append(f"• {_ASK_LINE}")
+    # How the prediction itself works, in plain words (Dec 9,
+    # the upload-drives-everything build): the model goes by
+    # what happened, not by what people say.
+    lines.append(
+        "• **How can it predict this?** It doesn't go by what "
+        "people say. It goes by what happened — everyone who "
+        "left, everyone who stayed, and what the leavers had "
+        "in common. Then it checks who is still here that "
+        "matches. A score is a pattern match, not a certainty, "
+        "which is why the app shows how the model scored on "
+        "people it had never seen. "
+        f"{PERCENTAGE_REASONS_SENTENCE}"
+    )
     body = "\n\n".join(lines)
     st.info(
         "**How to use the dashboard**\n\n"
@@ -639,6 +659,24 @@ def main() -> None:
     frames = load_frames(tenant_id)
     models = load_models(tenant_id)
 
+    # The ACTIVE DATASET (Dec 9, the upload-drives-everything
+    # build): by default the general dataset loaded above.
+    # When the reader has dropped in a valid people file, a
+    # dataset is built FROM THE FILE (cached by the file's
+    # hash) and every page, the chat and Export read from it
+    # instead — only the Hiring page keeps the general hiring
+    # records, because a people file holds no postings. "←
+    # Back" on the Overview clears the upload, and the whole
+    # app returns to the general dataset.
+    active_frames, active_models = frames, models
+    if file_mode:
+        bundle = upload_dataset(parsed_upload["frame"])
+        if bundle is not None:
+            active_frames = dict(bundle["frames"])
+            active_frames["hiring"] = frames["hiring"]
+            active_frames["postings"] = frames["postings"]
+            active_models = bundle["models"]
+
     st.markdown(_NAV_CSS, unsafe_allow_html=True)
 
     # The page selector renders FIRST and returns the page this
@@ -674,6 +712,17 @@ def main() -> None:
                 f"{len(_nums['departments'])} departments, "
                 "from the file you dropped in."
             )
+        elif file_mode:
+            # Upload mode: the caption counts the file on
+            # screen — never the built-in dataset's people.
+            _nums = parsed_upload["numbers"]
+            st.caption(
+                "Who is likely to leave, why, and when — and what it is worth "
+                f"doing about it. Showing "
+                f"{int(_nums['people']):,} people in "
+                f"{len(_nums['departments'])} departments, "
+                "from the file you dropped in."
+            )
         else:
             st.caption(
                 "Who is likely to leave, why, and when — and what it is worth "
@@ -686,27 +735,35 @@ def main() -> None:
         render_board_view(frames, role,
                           upload_state=(parsed_upload, upload_name))
         _render_start_here(meta, visible)
+    elif active_frames.get("counts_only") and page in (
+            "overview", "risk", "survival", "fairness", "roi"):
+        # A file too small to train from: these pages show the
+        # file's counts with the plain line, never fake scores.
+        # (Pay & Equity still renders from the file's own pay
+        # bands below — band position needs no model — and
+        # Hiring and Export have their own counts handling.)
+        render_counts_page(active_frames)
     elif page == "overview":
-        render_overview(frames, models)
+        render_overview(active_frames, active_models)
     elif page == "risk":
-        render_risk_explorer(frames, models)
+        render_risk_explorer(active_frames, active_models)
     elif page == "survival":
-        render_survival_curves(frames)
+        render_survival_curves(active_frames)
     elif page == "fairness":
-        render_fairness_audit(frames)
+        render_fairness_audit(active_frames)
     elif page == "pay_equity":
-        render_pay_equity(frames)
+        render_pay_equity(active_frames)
     elif page == "hiring":
-        render_hiring_funnel(frames)
+        render_hiring_funnel(active_frames)
     elif page == "roi":
-        render_roi_calculator(frames)
+        render_roi_calculator(active_frames)
     elif page == "export":
-        render_export_page(frames, role)
+        render_export_page(active_frames, role)
     _render_page_footer(visible, page)
 
     # The one floating chat widget — outside the page navigation,
     # so it is on every page (dashboard_lib.chat_widget).
-    render_chat_widget(frames, models, role)
+    render_chat_widget(active_frames, active_models, role)
 
 
 if __name__ == "__main__":
