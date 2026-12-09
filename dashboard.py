@@ -354,6 +354,11 @@ div[data-testid="stButton"] button:hover {
   border-color: #1F6FD6;
   color: #1F6FD6;
 }
+/* No downloads anywhere in the app (Melissa's direction): hide the
+   built-in table toolbar, which carries the "Download as CSV" button. */
+div[data-testid="stElementToolbar"] {
+  display: none;
+}
 /* Calm loading treatment (Animate + Motion Advanced skills):
    Streamlit's own running indicator is the one loader the app
    cannot replace, so it is restyled into the app palette — a
