@@ -257,9 +257,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
         ),
         "pay_equity": (
             "**Pay & Equity** — also just reading: how many people "
-            "sit below the middle of their pay band, why pay is one "
-            "of the reasons people leave, and a link at the bottom "
-            "to the full pay audit."
+            "sit below the middle of their pay band, why pay is part of why people left, "
+            "and a link at the bottom to the full pay audit."
         ),
         "hiring": (
             "**Hiring Funnel** — how hiring works: follow candidates "
