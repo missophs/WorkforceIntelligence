@@ -23,6 +23,7 @@ from lifelines.utils import concordance_index
 
 from .config import (
     CALIBRATION_GAP_FLAG_PP,
+    CHART_HIGHLIGHT,
     C_INDEX_GAP_FLAG,
     DISPARITY_FLAG,
     PALETTE,
@@ -423,6 +424,7 @@ def _calibration_echarts_options(group: dict) -> dict:
             {
                 "name": "Actual",
                 "type": "bar",
+                "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "data": [round(v, 1) for v in group["actual"]],
                 "itemStyle": {"color": PALETTE[0]},
                 "label": {
@@ -434,6 +436,7 @@ def _calibration_echarts_options(group: dict) -> dict:
             {
                 "name": "Predicted",
                 "type": "bar",
+                "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "data": [round(v, 1) for v in group["predicted"]],
                 "itemStyle": {"color": "#607D8B"},
                 "label": {
