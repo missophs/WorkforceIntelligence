@@ -152,21 +152,21 @@ def _render_unmapped_screen(email: str | None) -> None:
 # ---------------------------------------------------------------------------
 
 def _sidebar_demo_pickers() -> tuple[str, str]:
-    """Demo-mode Company + Role pickers. Returns (tenant_id, role)."""
+    """No-login sidebar: the Role picker only. Returns
+    (tenant_id, role).
+
+    There is no company switcher in the UI (Melissa, Dec 8,
+    2026): the app opens on the main company's data. The
+    tenancy machinery stays underneath — a ``demo_tenant``
+    value already in session state (the test harness sets
+    one) is honoured, but nothing in the UI offers it.
+    """
     with st.sidebar:
-        st.markdown("### Demo mode — login is not switched on yet")
+        st.markdown("### Login is not switched on yet")
         st.caption(
-            "Pick a company and a viewpoint to explore the demo. When "
-            "login is switched on, these pickers disappear and each "
-            "signed-in person sees only their own company, in the "
-            "view their role allows."
-        )
-        tenant_id = st.selectbox(
-            "Company",
-            options=[t["id"] for t in TENANTS],
-            format_func=lambda tid: tenant_by_id(tid)["name"],
-            index=0,
-            key="demo_tenant",
+            "Pick a viewpoint. When login is switched on, "
+            "this picker disappears and each signed-in person "
+            "sees the view their role allows."
         )
         role = st.selectbox(
             "Role",
@@ -175,29 +175,24 @@ def _sidebar_demo_pickers() -> tuple[str, str]:
             index=ROLES.index("hr"),
             key="demo_role",
         )
-    return str(tenant_id), str(role)
+    wanted = str(st.session_state.get("demo_tenant",
+                                      TENANTS[0]["id"]))
+    tenant_id = (wanted if any(t["id"] == wanted for t in TENANTS)
+                 else TENANTS[0]["id"])
+    return tenant_id, str(role)
 
 
 def _sidebar_granted_controls(access) -> str:
-    """Identity block (+ logout) and, for switchers, the tenant picker.
+    """Identity block (+ logout). Returns the active tenant id.
 
-    Returns the active tenant id.
+    No company switcher (see _sidebar_demo_pickers): a
+    signed-in person lands on their default company.
     """
     with st.sidebar:
         st.markdown(f"**Signed in as** {access.email}")
         st.markdown(f"**View:** {ROLE_LABELS[access.role]}")
         if hasattr(st, "logout"):
             st.button("Log out", on_click=st.logout)
-        if access.can_switch:
-            st.divider()
-            tenant_id = st.selectbox(
-                "Company",
-                options=list(access.tenants),
-                format_func=lambda tid: tenant_by_id(tid)["name"],
-                index=list(access.tenants).index(access.default_tenant),
-                key="tenant_picker",
-            )
-            return str(tenant_id)
     return access.default_tenant
 
 
@@ -221,10 +216,8 @@ _ASK_LINE = (
 # top of the Overview page, before the page tour bullets.
 _INPUT_LINE = (
     "**Use it with your own people** — drop a file with one "
-    "row per person into the block at the top of this page "
-    "(or download the example file and drop it back in), and "
-    "the Overview works its numbers out from your file. The "
-    "company filled in here is an example."
+    "row per person into the block at the top of this page, "
+    "and the Overview works its numbers out from your file."
 )
 
 
@@ -311,7 +304,7 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     lines.append(f"• {_ASK_LINE}")
     body = "\n\n".join(lines)
     st.info(
-        "**Start here — how to use this dashboard**\n\n"
+        "**How to use the dashboard**\n\n"
         "Use the page buttons at the top of this page, in order. "
         f"You are on **Overview** now:\n\n{body}"
     )
@@ -356,6 +349,10 @@ div[data-testid="stPills"] button:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
   outline: 3px solid #E8833A;
   outline-offset: 2px;
+}
+div[data-testid="stButton"] button:hover {
+  border-color: #1F6FD6;
+  color: #1F6FD6;
 }
 /* Calm loading treatment (Animate + Motion Advanced skills):
    Streamlit's own running indicator is the one loader the app
@@ -579,15 +576,11 @@ def main() -> None:
         assert access is not None  # resolve_access guarantees this
         role = access.role
         tenant_id = _sidebar_granted_controls(access)
-        access_note = (
-            f"**Company:** {tenant_by_id(tenant_id)['name']}  \n"
-            f"**View:** {ROLE_LABELS[role]}"
-        )
+        access_note = f"**View:** {ROLE_LABELS[role]}"
     else:  # demo mode — no login configured
         tenant_id, role = _sidebar_demo_pickers()
         access_note = (
-            "**Demo mode** — login is not switched on yet.  \n"
-            f"**Company:** {tenant_by_id(tenant_id)['name']}  \n"
+            "**Login is not switched on yet.**  \n"
             f"**View:** {ROLE_LABELS[role]}"
         )
 
@@ -596,7 +589,7 @@ def main() -> None:
     st.title("Workforce Intelligence")
     st.caption(
         "Who is likely to leave, why, and when — and what it is worth "
-        f"doing about it. Showing {meta['name']}, "
+        f"doing about it. Showing "
         f"{int(meta['employees']):,} employees in "
         f"{int(meta['n_departments'])} departments."
     )
