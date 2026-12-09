@@ -260,6 +260,8 @@ def _km_option_series(curves: list[dict], t: float) -> list[dict]:
             "data": [[x, v] for x, v in zip(xs, ys)],
             "lineStyle": {"width": 3, "color": c["color"]},
             "itemStyle": {"color": c["color"]},
+            "emphasis": {"focus": "series",
+                         "lineStyle": {"width": 4}},
             "tooltip": {
                 "formatter": js_fn(
                     "function (p) { return p.seriesName + "

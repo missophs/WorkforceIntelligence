@@ -490,6 +490,8 @@ def _survival_echarts_options(sf, stayed_years: float) -> dict:
             "type": "line",
             "step": "end",
             "symbol": "none",
+            "emphasis": {"focus": "series",
+                         "lineStyle": {"width": 4}},
             "name": "Chance of still being here",
             "data": points,
             "lineStyle": {"width": 3, "color": CHART_ACCENT},
@@ -692,6 +694,8 @@ def _reasons_panel_echarts_options(contrib: pd.DataFrame,
             "type": "bar",
             "data": data,
             "barWidth": "58%",
+            "emphasis": {"itemStyle": {
+                "borderColor": "#10243E", "borderWidth": 2}},
             "itemStyle": {"color": color},
             "label": {
                 "show": True,

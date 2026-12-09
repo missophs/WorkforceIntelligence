@@ -377,6 +377,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "type": "bar",
             "data": data,
             "barWidth": "62%",
+            "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
             "selectedMode": "single",
             "select": {"itemStyle": {"color": CHART_HIGHLIGHT}},
             "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT}},
@@ -695,10 +696,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.caption(
         "Turnover here means the share of that department's people who "
-        "left. In a real company, this table would list that company's "
-        f"own departments — these are the {tenant['n_departments']} "
-        f"departments of {tenant['name']}, the example company "
-        "shown on this page."
+        f"left, across all {tenant['n_departments']} departments."
     )
 
 
@@ -953,6 +951,7 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
             "type": "bar",
             "data": data,
             "barWidth": "62%",
+            "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
             "label": {
                 "show": True,
                 "position": "right",

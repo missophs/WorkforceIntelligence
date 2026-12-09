@@ -741,6 +741,7 @@ def _cost_chart_echarts_options(
             {
                 "name": "Cost of people leaving",
                 "type": "bar",
+                "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "stack": "total",
                 "barWidth": "46%",
                 "data": [round(baseline_cost), round(post_cost)],
@@ -754,6 +755,7 @@ def _cost_chart_echarts_options(
             {
                 "name": "Program cost",
                 "type": "bar",
+                "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "stack": "total",
                 "barWidth": "46%",
                 "data": [0, round(intervention_cost)],
@@ -898,6 +900,8 @@ def _render_sensitivity(
             },
             "series": [{
                 "type": "line",
+                "emphasis": {"focus": "series",
+                             "lineStyle": {"width": 4}},
                 "data": [round(r, 1) for r in rois],
                 "symbol": "circle",
                 "symbolSize": 7,

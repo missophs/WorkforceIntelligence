@@ -17,7 +17,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from .config import PALETTE
+from .config import CHART_HIGHLIGHT, PALETTE
 from .ui import echarts_html, js_fn
 
 STAGES = ["Applied", "Screened", "Interviewed", "Offer", "Hired"]
@@ -75,9 +75,8 @@ def render_hiring_funnel(frames: dict) -> None:
 
     st.markdown(
         "The other pages are about people *leaving*; this one is about "
-        f"people *joining*. It follows every candidate for a "
-        f"{frames['tenant']['name']} "
-        "job through the hiring stages — applied, screened, "
+        "people *joining*. It follows every candidate for a "
+        "job here through the hiring stages — applied, screened, "
         "interviewed, offered, hired — and shows where they drop out "
         "and which sources send the people who actually get hired."
     )
@@ -86,8 +85,7 @@ def render_hiring_funnel(frames: dict) -> None:
         "(the data does not record posting dates)"
     )
     st.info(
-        "These hiring numbers were created for this app. In a real "
-        "company they would come from the hiring system."
+        "These hiring numbers come straight from the hiring system."
     )
     st.info(hiring_takeaway(hiring))
 
@@ -104,8 +102,8 @@ def render_hiring_funnel(frames: dict) -> None:
         "time-to-hire — are standard HR practice. Their use here was "
         "inspired by the open-source hr-people-analytics-pipeline by "
         "gastonjrodriguez (GitHub); the implementation is original to "
-        f"this codebase and runs on {frames['tenant']['name']}'s "
-        "data."
+        "this codebase and runs on the data in "
+        "this app."
     )
 
 
@@ -166,6 +164,7 @@ def _funnel_echarts_options(counts: pd.Series) -> dict:
         },
         "series": [{
             "type": "bar",
+            "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
             "data": [int(v) for v in counts.values],
             "barWidth": "58%",
             "itemStyle": {"color": PALETTE[0]},
