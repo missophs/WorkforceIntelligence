@@ -371,7 +371,8 @@ function personAnswer(p){
   const detail = (PACK.people || []).find(x => x.id === p.id);
   const status = p.left ? "has already left the company" : "is still here";
   const head = "**" + p.name + "** (#" + pad4(p.id) + ") — " +
-    p.department + (detail ? ", " + detail.job_role : "") + ". " +
+    p.department + (detail && detail.job_role
+      ? ", " + detail.job_role : "") + ". " +
     p.tier + ": a " + pct1(p.pct) + " chance of leaving within a " +
     "year, and this person " + status + ".";
   if(!detail)
@@ -381,9 +382,8 @@ function personAnswer(p){
   out += "\\n\\n" + (detail.push_labels.length
     ? "What's pushing them out: " + detail.push_labels.join("; ") + "."
     : "Nothing in the model is pushing this person toward leaving.");
-  out += "\\n\\n" + (detail.hold_labels.length
-    ? "What's holding them here: " + detail.hold_labels.join("; ") + "."
-    : "Very little is holding this person here.");
+  out += "\\n\\nWhy they stay — published research says people stay " +
+    "for: " + (PACK.stay_factors || []).join("; ") + ".";
   out += "\\n\\n" + detail.fix_line;
   return out;
 }
@@ -403,6 +403,10 @@ function attentionAnswer(){
 }
 function changedAnswer(){
   const c = PACK.changed;
+  if(c.no_year_data)
+    return "This file doesn't include the year people left, " +
+      "so I can't say whether the numbers rose or fell over " +
+      "time — the pages show the file's totals.";
   let out = "**Across the five years, turnover has " + c.direction +
     " — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
     pct1(c.last_pct) + " in " + c.last_year + ".** " +
@@ -413,19 +417,24 @@ function changedAnswer(){
 }
 function costAnswer(){
   const b = PACK.board;
-  return "**People leaving has cost about " +
-    money(b.total_cost) + " in replacement costs** — " +
-    b.n_leavers + " people have left, including " +
-    b.n_latest_year + " in " + b.latest_year + " alone (" +
-    money(b.latest_year_cost) + "). Looking ahead, the model " +
-    "expects about " + Math.round(b.forecast_leavers) +
-    " leavers in the next 12 months, putting about **" +
-    money(b.dollars_at_risk) + "** of replacement cost at risk.";
+  let totals = b.n_leavers + (b.in_file_no_period
+    ? " people in this file have left" : " people have left");
+  if(b.period_clause) totals += ", " + b.period_clause;
+  if(b.n_latest_year > 0)
+    totals += ", including " + b.n_latest_year + " in " +
+      b.latest_year + " alone (" + money(b.latest_year_cost) + ")";
+  totals += ".";
+  return "**People who left have cost about " +
+    money(b.total_cost) + " in replacement costs** — " + totals +
+    " Looking ahead, the model expects about " +
+    Math.round(b.forecast_leavers) + " people to leave in the " +
+    "next 12 months, putting about **" + money(b.dollars_at_risk) +
+    "** of replacement cost at risk.";
 }
 function fairnessAnswer(){
   const f = PACK.fairness;
   let out = "**Of the " + f.total + " fairness checks — three " +
-    "each for gender, age bracket and race — " + f.passed +
+    "each for " + f.chars_text + " — " + f.passed +
     " pass and " + (f.total - f.passed) + " are flagged.**";
   if(f.flagged.length){
     const listing = f.flagged.map(x => x.check + " (for " +
@@ -465,8 +474,9 @@ function stayAnswer(){
   const p2 = s.total_leavers
     ? Math.round(s.first_two / s.total_leavers * 100) : 0;
   return "**The typical person here has been at the company " +
-    s.median_years.toFixed(1) + " years.**\\n\\nLeaving happens " +
-    "early: of the " + s.total_leavers.toLocaleString("en-US") +
+    s.median_years.toFixed(1) + " years.**\\n\\nThe people who " +
+    "left mostly went early: of the " +
+    s.total_leavers.toLocaleString("en-US") +
     " people who left, " + s.first_two.toLocaleString("en-US") +
     " (" + p2 + "%) went within their first two years, and " +
     s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
@@ -476,8 +486,12 @@ function stayAnswer(){
 function reasonsAnswer(){
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
-  return "**The biggest reasons people leave here, across the " +
-    "whole workforce, are: " + listing + ".**\\n\\nThe manager " +
+  const head = "**The biggest things the people who left had in " +
+    "common, across the whole workforce, are: " + listing + ".**";
+  // The manager line is only added when the manager really is
+  // the top reason in this data.
+  if(!PACK.manager_top) return head;
+  return head + "\\n\\nThe manager " +
     "is the single biggest reason — people leave managers.";
 }
 function benefitsAnswer(){
@@ -503,14 +517,14 @@ function whatifAnswer(lever){
     const avoided = Math.round(w.avoided).toString();
     return "**That change would keep about " + avoided +
       " people and save about " + money(w.dollars) + ".**\\n\\n" +
-      head + "about **" + avoided + " fewer leavers** over the " +
+      head + "about **" + avoided + " fewer people leaving** over the " +
       "next 12 months, worth about **" + money(w.dollars) +
       "** in replacement costs avoided." + tail;
   }
   const more = Math.round(Math.abs(w.avoided)).toString();
   return "**That change would not help — the model expects " +
-    "about " + more + " more leavers.**\\n\\n" +
-    head + "about **" + more + " more leavers** over the next " +
+    "about " + more + " more people leaving.**\\n\\n" +
+    head + "about **" + more + " more people leaving** over the next " +
     "12 months, adding about **" + money(Math.abs(w.dollars)) +
     "** in replacement costs." + tail;
 }
@@ -526,8 +540,23 @@ const LEVERS = [
   ["pay", /pay|salary|raise|below the middle/],
   ["overtime", /overtime/], ["promotion", /promotion|promot/],
 ];
+function countsAnswer(){
+  // A counts-only pack (a file too small to train from): the
+  // widget answers from the file's counts, and says plainly
+  // that no model was built from it.
+  const c = PACK.counts;
+  return "**This file holds " + c.people.toLocaleString("en-US") +
+    " people, and " + c.leavers.toLocaleString("en-US") +
+    " have left (" + c.pct.toFixed(1) + "% of the workforce), " +
+    "costing about " + money(c.cost) + " in replacement " +
+    "costs.**\\n\\nThe department with the most leavers is " +
+    c.top_dept + ", with " +
+    c.top_dept_left.toLocaleString("en-US") +
+    " people gone.\\n\\n" + PACK.counts_line;
+}
 function answer(qRaw){
   const q = qRaw.toLowerCase();
+  if(PACK.counts_only) return countsAnswer();
   // what-if first (mirrors the Python routing: a lever plus an
   // explicit "what if" or an action verb)
   const hasIf = q.includes("what if") ||
@@ -698,7 +727,20 @@ def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     key = f"chat_pack:{frames['tenant']['id']}:{role}"
     pack = st.session_state.get(key)
     if pack is None:
-        pack = _fact_pack_cached(frames["tenant"]["id"], role)
+        if frames.get("counts_only"):
+            # A counts-only upload has no model: the pack is
+            # the file's counts, and the widget answers from
+            # them (the JS countsAnswer).
+            from . import upload_model
+            pack = upload_model.counts_fact_pack(frames, role)
+        elif frames.get("upload_mode"):
+            # The active dataset is the uploaded file: build
+            # the pack from these frames directly — the cached
+            # path loads a TENANT's artifacts, which is the
+            # general dataset, not this file.
+            pack = build_fact_pack(frames, models, role)
+        else:
+            pack = _fact_pack_cached(frames["tenant"]["id"], role)
         st.session_state[key] = pack
     st.markdown(_PLACEMENT_CSS, unsafe_allow_html=True)
     with st.container(key="ask_widget"):

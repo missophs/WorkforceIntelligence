@@ -42,6 +42,45 @@ _GROUPINGS = [
 
 _TIER_ORDER = ["High Risk", "Moderate Risk", "Low Risk"]
 
+# The plain line for a characteristic an uploaded file doesn't
+# carry (Dec 9, the upload-drives-everything build): the check
+# isn't run, and the page says so where the check would go.
+_MISSING_LINES = {
+    "GenderLabel": (
+        "Gender — the file doesn't include a gender column, "
+        "so that check isn't run."),
+    "AgeBracket": (
+        "Age bracket — the file doesn't include an age "
+        "column, so that check isn't run."),
+    "RaceLabel": (
+        "Race — the file doesn't include a race column, so "
+        "that check isn't run."),
+}
+
+
+def _present_groupings(risk: pd.DataFrame) -> list[tuple]:
+    """The groupings this risk frame can actually audit: the
+    fixed list, minus any whose column the data doesn't hold
+    (an uploaded file may carry only some of them)."""
+    return [g for g in _GROUPINGS if g[0] in risk.columns]
+
+
+def _missing_groupings(risk: pd.DataFrame) -> list[tuple]:
+    return [g for g in _GROUPINGS if g[0] not in risk.columns]
+
+
+def _group_values(risk: pd.DataFrame, group_col: str,
+                  fixed: list[str]) -> list[str]:
+    """The group values to audit, in the fixed list's order —
+    plus any value the data itself carries beyond the fixed
+    list (an uploaded file's own labels), appended in sorted
+    order. For the built-in frames the data's values are
+    exactly the fixed list, so nothing changes there."""
+    present = [v for v in fixed if (risk[group_col] == v).any()]
+    extras = sorted(
+        set(risk[group_col].dropna().unique()) - set(fixed))
+    return present + [str(v) for v in extras]
+
 
 def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
     """The audit scorecard as data: one row per protected
@@ -50,7 +89,8 @@ def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
     read from here, so they can never disagree.
     """
     rows = []
-    for group_col, values, label in _GROUPINGS:
+    for group_col, fixed_values, label in _present_groupings(risk):
+        values = _group_values(risk, group_col, fixed_values)
         # --- Disparity ratio (mean predicted risk max/min across groups) ---
         means = [
             risk.loc[risk[group_col] == v, "AttritionProb1Yr"].mean()
@@ -198,20 +238,35 @@ def render_fairness_audit(frames: dict) -> None:
         "This page checks whether the predictions treat groups fairly. Whether pay itself is fair is checked in Pay Equity & Compensation Intelligence."
     )
 
+    present = _present_groupings(risk)
+    if not present:
+        # An uploaded file with no gender, age or race column:
+        # no check can run. Say so, once per characteristic,
+        # and stop — the sections below would have nothing to
+        # audit.
+        for group_col, _values, _label in _missing_groupings(risk):
+            st.markdown(_MISSING_LINES[group_col])
+        return
+
     # How this audit works (Dec 9 fix round, G): where the
     # groups come from and what each of the three checks
-    # compares, in plain words, before any numbers.
+    # compares, in plain words, before any numbers. The group
+    # list names only the columns this data actually carries
+    # (all three in the built-in frames).
+    _names = [label.lower() for _c, _v, label in present]
+    _groups_txt = (", ".join(_names[:-1]) + f" and {_names[-1]}"
+                   if len(_names) > 1 else _names[0])
     st.subheader("How this audit works")
     st.markdown(
-        "The groups come from columns in the people data: "
-        "gender, age bracket and race. The audit runs three "
+        f"The groups come from columns in the people data: "
+        f"{_groups_txt}. The audit runs three "
         "checks on each one:\n\n"
         "- **Equal treatment** — the model gives every group a "
         "similar average chance of leaving, so no group is "
         "singled out.\n"
         "- **Predictions match reality** — inside each risk "
         "group, what the model predicted for a group matches "
-        "the share of its people who actually left.\n"
+        "the percentage of its people who actually left.\n"
         "- **Equal accuracy** — the model ranks people by risk "
         "just as well for one group as for another."
     )
@@ -269,6 +324,11 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
     )
     st.dataframe(styled, hide_index=True, use_container_width=True)
 
+    # A characteristic the file doesn't carry gets its plain
+    # line here, where its row would have gone.
+    for group_col, _values, _label in _missing_groupings(risk):
+        st.markdown(_MISSING_LINES[group_col])
+
 
 # ---------------------------------------------------------------------------
 # Demographic parity
@@ -285,7 +345,7 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         "lowest group's. Above 1.25 is flagged as a warning."
     )
 
-    for group_col, _values, label in _GROUPINGS:
+    for group_col, _values, label in _present_groupings(risk):
         agg = (
             risk.groupby(group_col)
             .agg(
@@ -323,9 +383,9 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         display = display.rename(
             columns={
                 "n": "People",
-                "ActualAttrRate": "Share who actually left",
+                "ActualAttrRate": "Percentage who actually left",
                 "MeanPredProb": "Average predicted chance of leaving",
-                "HighRiskRate": "Share in High Risk group",
+                "HighRiskRate": "Percentage in High Risk group",
             }
         )
         st.dataframe(display, hide_index=True, use_container_width=True)
@@ -347,7 +407,8 @@ def calibration_data(risk: pd.DataFrame) -> list[dict]:
     directly — the same values the old static figure plotted.
     """
     out = []
-    for group_col, values, label in _GROUPINGS:
+    for group_col, fixed_values, label in _present_groupings(risk):
+        values = _group_values(risk, group_col, fixed_values)
         groups = []
         for gval in values:
             sub = risk[risk[group_col] == gval]
@@ -437,7 +498,7 @@ def _calibration_echarts_options(group: dict) -> dict:
                 "formatter": js_fn(
                     "function (v) { return v + '%'; }"),
             },
-            "name": "Share who left",
+            "name": "Percentage who left",
             "nameTextStyle": {"fontSize": 11},
         },
         "series": [
@@ -474,13 +535,16 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
     st.subheader("Do the predictions match reality, group by group? (calibration)")
     st.caption(
         "Within each risk group (High / Moderate / Low), does the "
-        "model's predicted chance of leaving match the share who "
-        "actually left? This matching check is called calibration. A "
+        "model's predicted chance of leaving match the percentage "
+        "who actually left? This matching check is called calibration. A "
         "large gap for one particular group means the model cannot be "
         "trusted for that group — dangerous, because it can still look "
         "accurate for everyone overall."
     )
 
+    st.markdown(
+        "Hover over a bar to find out the percentage who "
+        "actually left and the percentage the model predicted.")
     # Interactive ECharts small multiples (one mini-chart per
     # group value, hover for exact figures, values on the bars)
     # — these replaced static figures, which the reader could
@@ -530,7 +594,8 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
         risk["EventObserved"].to_numpy(),
     )
 
-    for group_col, values, label in _GROUPINGS:
+    for group_col, fixed_values, label in _present_groupings(risk):
+        values = _group_values(risk, group_col, fixed_values)
         rows = []
         for gval in values:
             sub = risk[risk[group_col] == gval]

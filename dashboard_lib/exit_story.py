@@ -399,11 +399,11 @@ def build_exit_story(
     anchors = _anchor_clauses(emp_row, shap_series)
     if anchors:
         sentences.append(
-            "What still holds them here: " + "; ".join(anchors) + "."
+            "Why they might stay: " + "; ".join(anchors) + "."
         )
     else:
         sentences.append(
-            "On the holding side, nothing stands out — no single part of "
+            "On the stay side, nothing stands out — no single part of "
             "the job is pulling them to stay as strongly as the pressures "
             "push them away."
         )
@@ -413,19 +413,20 @@ def build_exit_story(
         sentences.append(
             "Put together, leaving looks like a real, near-term "
             "possibility for this person — the pressures now clearly "
-            "outweigh what is holding them."
+            "outweigh their reasons to stay."
         )
     elif tier == "Moderate Risk":
         sentences.append(
             "Put together, the pressure is building. Nothing here says "
-            "they are about to walk out, but the pushes now outweigh the "
-            "holds — and that gap tends to grow if nothing changes."
+            "they are about to walk out, but the pushes now outweigh "
+            "their reasons to stay — and that gap tends to grow if "
+            "nothing changes."
         )
     else:
         sentences.append(
             "Put together, staying still makes sense for this person "
-            "today — what holds them here is stronger than what pushes "
-            "them away."
+            "today — their reasons to stay are stronger than what "
+            "pushes them away."
         )
 
     return " ".join(sentences)
@@ -450,8 +451,8 @@ def render_exit_story(
     st.subheader("Exit Story — why leaving might start to make sense")
     st.caption(
         "The same facts as the charts above, told as a short story: what "
-        "is pushing this person toward the door, what is still holding "
-        "them, and how they compare with people like them. Every number "
+        "is pushing this person toward the door, what might keep them "
+        "here, and how they compare with people like them. Every number "
         "comes from this person's own record."
     )
 
@@ -468,12 +469,14 @@ def render_exit_story(
         else:
             st.markdown("- Nothing in the model is pushing them out.")
     with right:
-        st.markdown("**What's holding them here**")
+        st.markdown("**Why they stay**")
         if anchors:
             for label, _value in anchors:
                 st.markdown(f"- {label}")
         else:
-            st.markdown("- Very little is holding this person here.")
+            st.markdown(
+                "- Nothing in the model stands out as a reason "
+                "for this person to stay.")
 
     st.markdown("**People like them**")
     st.markdown(
