@@ -77,7 +77,60 @@ def survival_takeaway(df) -> str:
     comparison (overtime): how much of each group is still here
     five years in, and whether the page's own log-rank check calls
     the gap real.
+
+    An uploaded file may carry no overtime column: the
+    takeaway then comes from the first split the file DOES
+    support, in the same shape — and when the file supports
+    no split at all, it says so plainly.
     """
+    if "OverTime" not in df.columns:
+        splits = _available_splits(df)
+        if not splits:
+            return (
+                "This file doesn't include any of the columns "
+                "this page splits people by — overtime, "
+                "satisfaction, job level, gender or age — so "
+                "no comparison can be drawn from it.")
+        label = splits[0]
+        col, label_map = _GROUP_OPTIONS[label]
+        curves = km_curves(df, col, label_map)
+        vals = [
+            (c["label"].split(" (n=")[0],
+             _step_value(c["x"], c["y"], 5) * 100)
+            for c in curves
+        ]
+        hi = max(vals, key=lambda t: t[1])
+        lo = min(vals, key=lambda t: t[1])
+        groups = sorted(df[col].dropna().unique())
+        if len(groups) == 2:
+            res = logrank_test(
+                df[df[col] == groups[0]]["SurvivalTime"],
+                df[df[col] == groups[1]]["SurvivalTime"],
+                event_observed_A=df[df[col] == groups[0]][
+                    "EventObserved"],
+                event_observed_B=df[df[col] == groups[1]][
+                    "EventObserved"],
+            )
+            p = float(res.p_value)
+        else:
+            res = multivariate_logrank_test(
+                df["SurvivalTime"].to_numpy(),
+                df[col].to_numpy(),
+                df["EventObserved"].to_numpy(),
+            )
+            p = float(res.p_value)
+        verdict = (
+            "the check on this page says that gap is real"
+            if p < 0.05
+            else "the check on this page says a gap that size "
+                 "could be down to chance"
+        )
+        return (
+            f"Split by {label.lower()}: five years in, about "
+            f"{lo[1]:.0f}% of {lo[0]} are still here, against "
+            f"{hi[1]:.0f}% of {hi[0]} — and {verdict}. Use the "
+            f"comparison below to split people other ways."
+        )
     curves = km_curves(df, "OverTime", {0: "No Overtime", 1: "Overtime"})
     no_ot = next(c for c in curves
                  if c["label"].startswith("No Overtime"))
@@ -132,7 +185,7 @@ def render_survival_curves(frames: dict) -> None:
 
     st.markdown(
         "**Survival curves** (the technical name for the lines on this "
-        "chart, from a method called Kaplan-Meier) show the share of "
+        "chart, from a method called Kaplan-Meier) show the percentage of "
         "employees still with the company as the years pass. A line that "
         "drops faster means people in that group leave sooner. The "
         "**log-rank test** is a check that asks whether the gap between "
@@ -140,6 +193,13 @@ def render_survival_curves(frames: dict) -> None:
         "*p < 0.05* is the usual cut-off for \"yes, this gap is real.\""
     )
     st.info(survival_takeaway(df))
+
+    if not _available_splits(df):
+        # No split can be drawn from this data (an uploaded
+        # file with none of the split columns): the takeaway
+        # above already says so; there is nothing below it to
+        # render.
+        return
 
     st.markdown(
         "Each split comes from a column in the data — pick one "
@@ -291,7 +351,7 @@ def _km_option_series(curves: list[dict], t: float) -> list[dict]:
                 "formatter": js_fn(
                     "function (p) { return p.seriesName + "
                     "'<br/>Year ' + p.value[0] + "
-                    "'<br/>Share still here: ' + "
+                    "'<br/>Percentage still here: ' + "
                     "Math.round(p.value[1] * 100) + '%'; }"
                 ),
             },
@@ -401,7 +461,7 @@ def _km_echarts_options(curves: list[dict]) -> dict:
                 "type": "value",
                 "min": 0,
                 "max": 1,
-                "name": "Share still at the company",
+                "name": "Percentage still at the company",
                 "axisLabel": {
                     "fontSize": 12,
                     "formatter": js_fn(
@@ -459,6 +519,9 @@ def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) ->
     # now sits as text above the chart so the chart's own big
     # "After N years" title never covers it.
     st.markdown(f"**{title}**")
+    st.markdown(
+        "Hover over a line to find out the percentage still "
+        "here at each year.")
     # v11: rendered through a self-sizing HTML frame, not st_echarts
     # — this tab's content mounts while hidden, and streamlit-echarts
     # sized its iframe from that hidden container and never recovered

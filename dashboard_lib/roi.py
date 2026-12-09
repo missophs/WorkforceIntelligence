@@ -108,8 +108,9 @@ def roi_takeaway(risk: pd.DataFrame, df: pd.DataFrame) -> str:
         f"At the starting settings — acting on the "
         f"{len(cohort_full):,} people in the High and Moderate "
         f"risk groups — the program is expected to stop about "
-        f"{avoided:.0f} of the {base_leavers:.0f} expected "
-        f"leavers, and to save about **${net:,.0f}** after what "
+        f"{avoided:.0f} of the {base_leavers:.0f} people "
+        f"expected to leave, and to save about **${net:,.0f}** "
+        f"after what "
         f"it costs, a return of **{roi_pct:+.0f}%** on the spend. "
         f"Change the settings below and every number moves with "
         f"them."
@@ -635,7 +636,7 @@ def _render_kpi_row(
         _kpi_card(
             "Expected to leave with the program",
             f"{expected_leavers_post:.1f}",
-            sub=f"{avoided:.1f} fewer leavers",
+            sub=f"{avoided:.1f} fewer people leaving",
             sub_color="#1B5E20",
         )
     with c4:
@@ -845,6 +846,8 @@ def _render_cost_chart(
 ) -> None:
     """Side-by-side: cost of doing nothing vs cost after the program."""
     st.subheader("Where the money goes")
+    st.markdown(
+        "Hover over a bar to find out what each part costs.")
 
     echarts_html(
         _cost_chart_echarts_options(
@@ -928,6 +931,9 @@ def _render_sensitivity(
         net = saved - spend
         rois.append((net / spend * 100) if spend > 0 else 0.0)
 
+    st.markdown(
+        "Hover over the line to find out the return at each "
+        "level of how well the program works.")
     # Interactive ECharts line (hover reads out the ROI at any
     # effectiveness), with the break-even line drawn and named
     # on the chart — replaces a static figure; the sweep values
