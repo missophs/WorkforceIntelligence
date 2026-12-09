@@ -149,11 +149,16 @@ def resolve_employee(question: str,
     misspelling of every name token; a single first or last name
     matches only when it belongs to exactly one person. Returns
     ``(row_index, [])`` or ``(None, closest_names)``.
+
+    Only people still at the company resolve (Dec 9 fix round,
+    E1): person-level surfaces cover current employees, so a
+    name belonging to someone who has left gets the plain
+    can't-find answer, with the closest current names offered.
     """
     qn = _norm(question)
     q_tokens = qn.split()
     q_set = set(q_tokens)
-    names = df["Name"].astype(str)
+    names = df.loc[df["Attrition"] == 0, "Name"].astype(str)
     normed = {int(i): _norm(n) for i, n in names.items()}
     for i, nn in normed.items():
         toks = nn.split()
@@ -163,16 +168,22 @@ def resolve_employee(question: str,
         toks = nn.split()
         if toks and all(_fuzzy_token_in(t, q_set) for t in toks):
             return i, []
-    # A single name token, only when it identifies one person.
-    for pos, field in ((-1, "last"), (0, "first")):
-        owners: dict[str, list[int]] = {}
-        for i, nn in normed.items():
-            toks = nn.split()
-            if toks:
-                owners.setdefault(toks[pos], []).append(i)
-        for token in q_tokens:
-            if token in owners and len(owners[token]) == 1:
-                return owners[token][0], []
+    # A single name token, only when it identifies one person —
+    # and never when the question gave a full two-token name
+    # that matched nobody: "Tell me about Dmitri Vaughn" must
+    # not resolve to a different Vaughn who happens to still
+    # work here.
+    _tail_tokens = _norm(_name_tail(question)).split()
+    if len(_tail_tokens) < 2:
+        for pos, field in ((-1, "last"), (0, "first")):
+            owners: dict[str, list[int]] = {}
+            for i, nn in normed.items():
+                toks = nn.split()
+                if toks:
+                    owners.setdefault(toks[pos], []).append(i)
+            for token in q_tokens:
+                if token in owners and len(owners[token]) == 1:
+                    return owners[token][0], []
     tail = _name_tail(question)
     by_norm = {nn: int(i) for i, nn in normed.items()}
     close = difflib.get_close_matches(
@@ -204,7 +215,10 @@ def suggested_questions(frames: dict, role: str) -> list[str]:
     top_dept = skyline_data(df, risk)[0]["name"]
     questions = [f"Why is {top_dept} losing people?"]
     if role == "hr":
-        top_id = int(risk["AttritionProb1Yr"].idxmax())
+        # The riskiest person still here (E1) — the chip must
+        # never name someone who has already left.
+        current = risk[risk["Attrition"] == 0]
+        top_id = int(current["AttritionProb1Yr"].idxmax())
         questions.append("Who needs attention first?")
         questions.append(
             f"Tell me about {df.loc[top_id, 'Name']}")
@@ -298,19 +312,21 @@ def _attention_answer(frames: dict, role: str) -> str:
                 f"replacement money at risk, {count} people in the "
                 f"High Risk group.")
         return "\n".join(lines)
-    top = risk.sort_values("AttritionProb1Yr", ascending=False).head(5)
+    # Current employees only (E1): the list is who to act on,
+    # so it never names someone who has already left.
+    current = risk[risk["Attrition"] == 0]
+    top = current.sort_values(
+        "AttritionProb1Yr", ascending=False).head(5)
     lines = ["These are the people to look at first — the highest "
-             "chances of leaving in the company:"]
+             "chances of leaving among the people still here:"]
     for emp_id, row in top.iterrows():
         emp_id = int(emp_id)
-        status = ("Already left the company"
-                  if int(row["Attrition"]) else "Still here")
         lines.append(
             f"- **{df.loc[emp_id, 'Name']}** "
             f"(#{emp_id:04d}, "
             f"{decode_onehot(df.loc[emp_id], 'Department')}) — "
             f"{float(row['AttritionProb1Yr']) * 100:.1f}% chance of "
-            f"leaving within a year, {row['RiskTier']}. {status}.")
+            f"leaving within a year, {row['RiskTier']}.")
     return "\n".join(lines)
 
 
@@ -1067,8 +1083,12 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
 
     if role == "hr":
         # Attention list + full detail for the 25 riskiest people,
-        # plus a compact index of everyone for name resolution.
-        ranked = risk.sort_values("AttritionProb1Yr", ascending=False)
+        # plus a compact index for name resolution — current
+        # employees only (E1): people who have left are not on
+        # any person-level surface, the chat included.
+        current = risk[risk["Attrition"] == 0]
+        ranked = current.sort_values(
+            "AttritionProb1Yr", ascending=False)
         pack["attention"] = [
             {
                 "name": str(df.loc[eid, "Name"]),
@@ -1094,7 +1114,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
                 "pct": float(risk.loc[eid, "AttritionProb1Yr"]) * 100,
                 "left": bool(int(risk.loc[eid, "Attrition"])),
             }
-            for eid in df.index
+            for eid in current.index
         ]
     else:
         # Department-level attention, exactly as _attention_answer

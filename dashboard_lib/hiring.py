@@ -21,11 +21,33 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from .config import CHART_HIGHLIGHT, PALETTE
-from .ui import echarts_html, js_fn
+from .ui import echarts_document, echarts_html, js_fn
 
 STAGES = ["Applied", "Screened", "Interviewed", "Offer", "Hired"]
+
+# The label blank or missing sources are grouped under (Dec 9
+# fix round, I3): a candidate whose source was never recorded
+# still counts, under their own honest label.
+SOURCE_NOT_RECORDED = "Source not recorded"
+
+
+def source_labels(hiring: pd.DataFrame) -> pd.Series:
+    """Each candidate's source, with blanks grouped.
+
+    A source that is missing, empty or only spaces becomes
+    "Source not recorded"; every recorded source keeps its own
+    name. Used by the takeaway, the sources chart and the
+    sources table alike, so the three can never disagree.
+    """
+    src = hiring["Source"]
+    cleaned = src.where(
+        src.notna() & (src.astype(str).str.strip() != ""),
+        SOURCE_NOT_RECORDED,
+    )
+    return cleaned.astype(str)
 
 
 def hiring_takeaway(hiring: pd.DataFrame) -> str:
@@ -41,7 +63,8 @@ def hiring_takeaway(hiring: pd.DataFrame) -> str:
     hires = int(counts["Hired"])
     yield_pct = hires / total * 100 if total else 0.0
     by_source = (
-        hiring.groupby("Source")
+        hiring.assign(Source=source_labels(hiring))
+        .groupby("Source")
         .agg(
             applicants=("Source", "size"),
             hires=("StageReached",
@@ -166,7 +189,14 @@ def _funnel_echarts_options(counts: pd.Series) -> dict:
         "series": [{
             "type": "bar",
             "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
-            "data": [int(v) for v in counts.values],
+            # Each datum carries its own click detail line
+            # (Dec 9, I1) alongside the count.
+            "data": [
+                {"value": int(c),
+                 "detail": _funnel_detail_text(str(s), int(c),
+                                               total)}
+                for s, c in counts.items()
+            ],
             "barWidth": "58%",
             "itemStyle": {"color": PALETTE[0]},
             "label": {
@@ -180,6 +210,42 @@ def _funnel_echarts_options(counts: pd.Series) -> dict:
             },
         }],
     }
+
+
+def _funnel_detail_text(stage: str, count: int, total: int) -> str:
+    """The line a funnel-bar click pins under the chart: the
+    stage's candidates and their share of everyone who
+    applied."""
+    share = count / total * 100 if total else 0.0
+    return (
+        f"{stage}: {count:,} candidates reached this stage — "
+        f"{share:.1f}% of everyone who applied."
+    )
+
+
+def _funnel_echarts_document(counts: pd.Series, height_px: int,
+                               detail_id: str) -> str:
+    """The funnel chart's document, plus its pinned detail
+    line (Dec 9 fix round, I1): clicking a stage bar writes
+    that stage's numbers into the div under the chart — the
+    same click-to-pin pattern as the Overview's charts."""
+    options = _funnel_echarts_options(counts)
+    doc = echarts_document(options, height_px)
+    detail = (
+        f'<div id="{detail_id}" style="font-family: '
+        f"'Source Sans Pro', sans-serif; font-size: 14px; "
+        f'color: #31333F; padding: 6px 4px 2px 4px;">'
+        f"Click each bar to look at it.</div>"
+        f"<script>\n"
+        f"  chart.on('click', function (p) {{\n"
+        f"    if (p.data && p.data.detail) {{\n"
+        f"      document.getElementById(\"{detail_id}\")"
+        f".textContent = p.data.detail;\n"
+        f"    }}\n"
+        f"  }});\n"
+        f"</script>\n"
+    )
+    return doc.replace("</body>", detail + "</body>")
 
 
 def _render_funnel_totals(hiring: pd.DataFrame) -> None:
@@ -204,7 +270,15 @@ def _render_funnel_totals(hiring: pd.DataFrame) -> None:
     table["Candidates"] = table["Candidates"].astype(int).map("{:,}".format)
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-    echarts_html(_funnel_echarts_options(counts), 320)
+    st.markdown("Click each bar to look at it.")
+    st.markdown(
+        "The count beside each bar is how many candidates "
+        "reached that stage; the percentage is their share of "
+        "everyone who applied."
+    )
+    components.html(
+        _funnel_echarts_document(counts, 320, "hi-funnel-detail"),
+        height=360)
 
     hires = int(counts["Hired"])
     st.caption(
@@ -216,6 +290,62 @@ def _render_funnel_totals(hiring: pd.DataFrame) -> None:
     )
 
 
+def _sources_echarts_options(agg: pd.DataFrame) -> dict:
+    """Applicants by source as an interactive bar chart.
+
+    One horizontal bar per source (most applicants at the
+    top), the count printed at the end of every bar and a
+    hover tooltip with the hires and yield. Blank sources are
+    already grouped under "Source not recorded" by
+    :func:`source_labels` before the aggregation reaches here.
+    """
+    chart_agg = agg.sort_values("applicants", ascending=True)
+    return {
+        "tooltip": {
+            "trigger": "item",
+            "formatter": js_fn(
+                "function (p) { return p.name + ': ' + "
+                "Number(p.value).toLocaleString('en-US') + "
+                "' applicants'; }"),
+        },
+        "grid": {
+            "left": "3%", "right": "8%", "top": 24, "bottom": 40,
+            "containLabel": True,
+        },
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "name": "Applicants from this source",
+            "nameLocation": "middle",
+            "nameGap": 28,
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 13},
+        },
+        "yAxis": {
+            "type": "category",
+            "data": [str(s) for s in chart_agg["Source"]],
+            "axisLabel": {"fontSize": 12, "color": "#31333F"},
+            "axisTick": {"show": False},
+        },
+        "series": [{
+            "type": "bar",
+            "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
+            "data": [int(v) for v in chart_agg["applicants"]],
+            "barWidth": "58%",
+            "itemStyle": {"color": PALETTE[0]},
+            "label": {
+                "show": True,
+                "position": "right",
+                "fontSize": 12,
+                "color": "#333333",
+                "formatter": js_fn(
+                    "function (p) { return Number(p.value)"
+                    ".toLocaleString('en-US'); }"),
+            },
+        }],
+    }
+
+
 def _render_by_source(hiring: pd.DataFrame) -> None:
     """Per-source applicants, hires, yield, and average time-to-hire."""
     st.subheader("Where candidates come from")
@@ -225,9 +355,14 @@ def _render_by_source(hiring: pd.DataFrame) -> None:
         "from a hired person's application to their start decision — "
         "it is only counted for people who were hired."
     )
+    st.markdown(
+        "Where a source wasn't recorded, it shows as "
+        "'Source not recorded'."
+    )
 
     agg = (
-        hiring.groupby("Source")
+        hiring.assign(Source=source_labels(hiring))
+        .groupby("Source")
         .agg(
             applicants=("Source", "size"),
             hires=("StageReached", lambda s: int((s == "Hired").sum())),
@@ -237,6 +372,8 @@ def _render_by_source(hiring: pd.DataFrame) -> None:
     )
     agg["yield"] = agg["hires"] / agg["applicants"]
     agg = agg.sort_values("yield", ascending=False)
+
+    echarts_html(_sources_echarts_options(agg), 300)
 
     table = pd.DataFrame(
         {

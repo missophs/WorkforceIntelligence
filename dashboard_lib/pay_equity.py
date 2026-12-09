@@ -4,10 +4,11 @@ Pay gets a full audit of its own in the separate Pay Equity &
 Compensation Intelligence app, so this page deliberately keeps
 only the summary:
 
-  1. The headline cost-to-fix figures — what it would cost to lift
-     everyone paid below the middle of their band up to that
-     middle, how many people that covers, and the cost as a share
-     of the whole pay bill.
+  1. Where people sit against their pay band — how many are
+     paid below the middle of their band, as a leaving-risk
+     signal. (What fixing pay would cost is NOT here: that
+     lives in the Pay Equity app, and Melissa called the
+     duplicate redundant — Dec 9 fix round, H.)
   2. A short section on pay's role as a reason people leave —
      because in this app, that is why pay is here at all.
   3. A pointer to the full audit, worded exactly as agreed, at the
@@ -71,7 +72,7 @@ def render_pay_equity(frames: dict) -> None:
         "1.00, with most people inside their band."
     )
 
-    _render_cost_to_fix(df)
+    _render_band_position(df)
 
     st.divider()
     _render_pay_and_leaving()
@@ -97,37 +98,30 @@ def render_pay_equity(frames: dict) -> None:
 # Sections
 # ---------------------------------------------------------------------------
 
-def _render_cost_to_fix(df: pd.DataFrame) -> None:
-    """The headline figures: what it would cost to fix pay.
+def _render_band_position(df: pd.DataFrame) -> None:
+    """Where people sit against their pay band — the
+    leaving-risk signal this page keeps (Dec 9 fix round, H).
 
-    For each person paid below the middle of their band (compa-ratio
-    under 1.00), the yearly cost of the fix is the monthly gap to the
-    band's middle times 12. The total is also shown as a share of the
-    company's whole yearly pay bill, so the board can judge its size.
+    The share of people paid below the middle of their band
+    (compa-ratio under 1.00). No dollars: what it would cost
+    to fix pay is worked out in the Pay Equity app, and
+    showing it here as well was redundant.
     """
-    st.subheader("What would it cost to fix pay?")
-    st.caption(
-        "This is the yearly cost of raising everyone who is paid "
-        "**below the middle of their pay band** (compa-ratio under "
-        "1.00) up to exactly that middle — no one is moved above the "
-        "middle, and no one's pay is cut. It is the standard first "
-        "number in a pay-equity fix plan."
-    )
-
+    st.subheader("Where people sit against their pay band")
     numbers = pay_fix_numbers(df)
-    cost = numbers["cost"]
-    pct = numbers["pct_of_payroll"]
+    people = numbers["people"]
+    total = len(df)
+    share = people / total * 100 if total else 0.0
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Yearly cost to fix pay", f"${cost:,.0f}")
-    c2.metric("People lifted to the middle", f"{numbers['people']:,}")
-    c3.metric("Share of the total pay bill", f"{pct:.1f}%")
-    st.caption(
-        "Read against the Overview page: fixing pay for everyone "
-        "below the middle costs a small share of the pay bill, while "
-        "replacing the people who leave costs far more — and low pay "
-        "is one of the strongest reasons people leave (see the "
-        "Why People Leave page)."
+    c1, c2 = st.columns(2)
+    c1.metric("People paid below the middle of their band",
+              f"{people:,}")
+    c2.metric("Share of everyone", f"{share:.1f}%")
+    st.markdown(
+        "Sitting below the middle of the band is one of the "
+        "facts the models weigh when they judge who is likely "
+        "to leave — the section below says more about pay as a "
+        "reason people leave."
     )
 
 

@@ -121,17 +121,31 @@ def render_roi_calculator(frames: dict) -> None:
     risk = frames["risk"]
     df = frames["df"]
 
+    # The short explainer, FIRST (Dec 9 fix round, J1): what a
+    # program is, what the reader sets, and the starting
+    # guesses stated as guesses — in plain bullets, before any
+    # controls.
     st.markdown(
-        "Work out whether a program to keep at-risk employees is worth "
-        "the money. Pick which risk groups to act on, set your best "
-        "guesses for how well the program works and what it costs, and "
-        "the calculator compares the cost of doing nothing with the cost "
-        "of acting. The risk groups are the fair Cox model's bands (the "
-        "model that predicts *when* someone will leave, built without "
-        "using gender, age or race) — see the Why People Leave tab for the "
-        "cut-offs. "
-        "All figures are yearly amounts in US dollars."
+        "**What this page does, in short:**\n\n"
+        "- A \"program\" here means anything done to keep "
+        "people — pay reviews, coaching for managers, stay "
+        "interviews, training.\n"
+        "- You set what the program costs for each person and "
+        "how much it cuts leaving; the page works out whether "
+        "acting pays for itself, in yearly US dollars.\n"
+        "- It starts with these guesses: the program cuts each "
+        "person's chance of leaving by 30%, costs $2,000 per "
+        "person per year, and losing someone costs one year of "
+        "their pay — the middle of the half-a-year to two-years "
+        "range published HR research gives. Change any of them "
+        "and every number moves."
     )
+
+    # The benefits planning figures sit with the explainer, as
+    # an Assumptions block (Dec 9 fix round, J3) — not at the
+    # foot of the page.
+    _render_benefits_assumptions()
+
     st.info(roi_takeaway(risk, df))
 
     # ---- Formula reference ---------------------------------------------
@@ -142,18 +156,6 @@ def render_roi_calculator(frames: dict) -> None:
 
     # ---- Inputs ---------------------------------------------------------
     cohort, effectiveness, cost_per_emp, replacement_mult = _render_inputs(risk)
-
-    st.caption(
-        "Where these starting figures come from: the group is "
-        "everyone in the risk groups picked above, the program "
-        "starts out cutting each person's chance of leaving by 30% "
-        "at a cost of $2,000 per person, and losing someone is "
-        "costed at one year of their pay — the middle of the "
-        "half-a-year to two-years range that published HR research "
-        "gives — and every result on this page is worked out from "
-        "those starting points and each person's own pay and chance "
-        "of leaving."
-    )
 
     if cohort.empty:
         st.warning(
@@ -204,6 +206,9 @@ def render_roi_calculator(frames: dict) -> None:
         (cohort_full["AttritionProb1Yr"] * (1 - effectiveness)).sum()
     )
 
+    # ---- The headline result, big, at the top of the results --
+    _render_net_saving_banner(net_savings)
+
     # ---- KPI row --------------------------------------------------------
     _render_kpi_row(
         cohort_size=len(cohort_full),
@@ -237,12 +242,23 @@ def render_roi_calculator(frames: dict) -> None:
     st.divider()
 
     # ---- Sensitivity ---------------------------------------------------
-    _render_sensitivity(cohort_full, cost_per_emp, replacement_mult)
+    _render_sensitivity(cohort_full, cost_per_emp, replacement_mult,
+                        effectiveness, net_savings)
 
     st.divider()
 
-    # ---- Benefits -------------------------------------------------------
-    _render_benefits_panel(len(cohort_full))
+    # ---- Benefits, for this group -----------------------------------
+    # The planning figures themselves live in the Assumptions
+    # block at the top of the page (J3); what remains here is
+    # the one line that depends on the group picked above.
+    _total_benefits = benefits_cohort_cost(len(cohort_full))
+    st.markdown(
+        f"For the {len(cohort_full):,} people in the group "
+        f"above, health coverage alone comes to about "
+        f"**${_total_benefits:,.0f}** a year, at the planning "
+        "figures in the Assumptions block at the top of this "
+        "page."
+    )
 
     # ---- Assumptions footer --------------------------------------------
     st.caption(
@@ -365,24 +381,24 @@ def _render_formula_reference() -> None:
         )
 
 
-def _render_benefits_panel(cohort_size: int) -> None:
-    """What health coverage adds on top of salary, by coverage tier.
+def _render_benefits_assumptions() -> None:
+    """The benefits planning figures, as an Assumptions block
+    in the explainer area (Dec 9 fix round, J3).
 
     Context for the money on this page: the calculator works in
     salaries and program costs, but a person's real cost to the
-    company also carries their health coverage. The four tiers and
-    the typical mix are planning assumptions (see the note in
-    the code at BENEFITS_TIERS); the blended average and the group
-    total are worked out from them, and the group total follows
-    the group picked above. Nothing here feeds the calculator's
+    company also carries their health coverage. The four tiers
+    and the typical mix are planning assumptions (see the note
+    in the code at BENEFITS_TIERS); the blended average is
+    worked out from them. Nothing here feeds the calculator's
     own sums.
     """
-    st.subheader("What benefits add")
-    st.caption(
-        "Salary is not the whole cost of a person. This is what "
-        "health coverage adds on top, per employee per year — "
-        "planning assumptions used in this app, set in line with the going "
-        "rates for employer health coverage."
+    st.subheader("Assumptions — what benefits add")
+    st.markdown(
+        "Benefit costs are not in your file — these are "
+        "standard planning figures (what employers typically "
+        "pay per person for each kind of coverage) that the "
+        "app uses until a company puts in its own."
     )
     table = pd.DataFrame(
         {
@@ -396,12 +412,40 @@ def _render_benefits_panel(cohort_size: int) -> None:
         }
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
-    total = benefits_cohort_cost(cohort_size)
     st.markdown(
         "With that typical mix, the average comes to about "
-        "**$13,250** per employee per year. For the "
-        f"{cohort_size:,} people in the group above, health "
-        f"coverage alone comes to about **${total:,.0f}** a year."
+        "**$13,250** per employee per year."
+    )
+
+
+def _render_net_saving_banner(net_savings: float) -> None:
+    """The headline result, impossible to miss (Dec 9 fix
+    round, J2): the net saving, big, at the top of the results.
+    It re-renders with the controls, so it always shows the
+    current settings' figure. The words carry the verdict —
+    the colour only backs them up."""
+    positive = net_savings > 0
+    verdict = ("the program pays for itself"
+               if positive else "the program loses money")
+    color = "#1B5E20" if positive else "#B71C1C"
+    st.html(
+        f"""<style>
+  .roi-net {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
+              border: 1px solid #C9D4E4; border-left: 6px solid #1F6FD6;
+              border-radius: 12px; background: #EFF4FB;
+              padding: 14px 18px; margin: 6px 0 12px 0; }}
+  .roi-net-label {{ font-size: 1rem; color: #3C4048;
+                    line-height: 1.35; }}
+  .roi-net-value {{ display: block; font-size: clamp(30px, 3vw, 44px);
+                    font-weight: 700; color: {color};
+                    letter-spacing: -0.01em; line-height: 1.15; }}
+  .roi-net-sub {{ font-size: 0.95rem; color: #3C4048; }}
+</style>
+<div class="roi-net">
+  <div class="roi-net-label">Money saved after program costs</div>
+  <span class="roi-net-value">${net_savings:,.0f}</span>
+  <div class="roi-net-sub">Net saving per year — {verdict}.</div>
+</div>"""
     )
 
 
@@ -824,10 +868,39 @@ def _render_cost_chart(
     )
 
 
+def _sensitivity_marker(levels, rois, effectiveness,
+                        net_savings):
+    """The "You are here" pin for the sensitivity chart (Dec 9
+    fix round, J2): the sweep point nearest the reader's
+    current effectiveness setting, labelled with what that
+    setting saves."""
+    idx = min(range(len(levels)),
+              key=lambda i: abs(levels[i] - effectiveness))
+    return {
+        "symbol": "pin",
+        "symbolSize": 54,
+        "itemStyle": {"color": CHART_HIGHLIGHT},
+        "label": {
+            "show": True,
+            "position": "top",
+            "distance": 8,
+            "fontSize": 12,
+            "fontWeight": "bold",
+            "color": "#10243E",
+            "formatter": (
+                "You are here — saves about "
+                f"${net_savings:,.0f}"),
+        },
+        "data": [{"coord": [idx, round(rois[idx], 1)]}],
+    }
+
+
 def _render_sensitivity(
     cohort_full: pd.DataFrame,
     cost_per_emp: float,
     replacement_mult: float,
+    effectiveness: float = 0.30,
+    net_savings: float = 0.0,
 ) -> None:
     """How does ROI move if the effectiveness assumption is wrong?"""
     st.subheader("What if we are wrong about how well it works?")
@@ -907,6 +980,11 @@ def _render_sensitivity(
                 "symbolSize": 7,
                 "lineStyle": {"width": 3, "color": CHART_ACCENT},
                 "itemStyle": {"color": CHART_ACCENT},
+                # The current setting, marked and labelled
+                # (Dec 9 fix round, J2): where the reader's own
+                # slider sits on this sweep, and what it saves.
+                "markPoint": _sensitivity_marker(
+                    levels, rois, effectiveness, net_savings),
                 "markLine": {
                     "symbol": "none",
                     "silent": True,
