@@ -1407,34 +1407,100 @@ def current_upload() -> tuple[dict | None, str | None]:
     return parsed, name
 
 
-def year_select_options(parsed: dict | None) -> list[str]:
-    """The Year picker's options: "All years" alone until a
-    file is in, then "All years" plus the file's years (from
-    its Year left column, via the trend the file's numbers
-    carry)."""
+ALL_YEARS_OPTION = "All years together"
+"""The Year picker's whole-period option. The words explain
+themselves — "All years together" says what the choice
+shows, where the old bare option left a first-time reader
+guessing (Melissa, Dec 9, 2026)."""
+
+
+def records_years_line(years: list[int]) -> str:
+    """The sidebar's line above the Year dropdown: what the
+    years in the dropdown ARE — the years of people records
+    the dashboard holds (Melissa, Dec 9, 2026). Built from
+    the active dataset's own years, never hard-coded, so it
+    always matches the data on screen. No year information
+    → a line that still explains, claiming no years."""
+    years = sorted({int(y) for y in years})
+    if not years:
+        return ("This dashboard holds the people records "
+                "loaded into it.")
+    if len(years) == 1:
+        return (f"This dashboard holds people records for "
+                f"one year, {years[0]}.")
+    return (f"This dashboard holds people records for "
+            f"{_num_word(len(years))} years, {years[0]} to "
+            f"{years[-1]}.")
+
+
+def picker_years(parsed: dict | None,
+                 frames: dict | None = None) -> list[int]:
+    """The active dataset's years, for the sidebar's years
+    line: the uploaded file's years when a file is in (the
+    same trend years the dropdown offers), otherwise the
+    loaded company's leaver years from its frame — the
+    derivation :func:`leaver_period_clause` uses. A file
+    with no year column gives no years, and the line falls
+    back to its no-years wording rather than borrowing the
+    built-in company's years."""
     if parsed and parsed.get("ok"):
-        return ["All years"] + [
+        return year_options(parsed["numbers"])
+    if frames:
+        df = frames.get("df")
+        if (df is not None and "ExitYear" in df.columns
+                and "Attrition" in df.columns):
+            return sorted({
+                int(y) for y in df.loc[
+                    df["Attrition"] == 1, "ExitYear"]
+                .dropna().unique()})
+    return []
+
+
+def year_select_options(parsed: dict | None) -> list[str]:
+    """The Year picker's options: "All years together" alone
+    until a file is in, then "All years together" plus the
+    file's years (from its Year left column, via the trend
+    the file's numbers carry)."""
+    if parsed and parsed.get("ok"):
+        return [ALL_YEARS_OPTION] + [
             str(y) for y in year_options(parsed["numbers"])]
-    return ["All years"]
+    return [ALL_YEARS_OPTION]
 
 
-def render_year_picker(parsed: dict | None) -> None:
+def render_year_picker(parsed: dict | None,
+                       frames: dict | None = None) -> None:
     """The Year dropdown — in the sidebar, so it sits with
     the app's other controls. It drives the Overview only
     (hero, headline cards, range, trend hold), through the
     same ``overview_year`` session state the page reads. A
     stored year the current options don't offer — the file
-    changed — falls back to "All years" here, before the
-    widget renders, so the widget never holds a value
-    outside its options."""
+    changed — falls back to "All years together" here,
+    before the widget renders, so the widget never holds a
+    value outside its options.
+
+    The control explains itself where it sits (Melissa,
+    Dec 9, 2026): a line above the dropdown first says what
+    the years are — the years of people records the
+    dashboard holds, from the active dataset itself — then
+    the label asks which of those years to see, the
+    whole-period option says what it shows, and the caption
+    says what a pick does, that it touches the Overview
+    only, and where a reader's own file goes in."""
     options = year_select_options(parsed)
     if st.session_state.get("overview_year") not in options:
-        st.session_state["overview_year"] = "All years"
+        st.session_state["overview_year"] = ALL_YEARS_OPTION
     with st.sidebar:
-        st.selectbox("Year", options, key="overview_year")
+        st.caption(records_years_line(picker_years(parsed, frames)))
+        st.selectbox(
+            "Which year's numbers do you want to see?",
+            options, key="overview_year")
         st.caption(
-            "Pick a year to see that year's numbers on the "
-            "Overview. All years shows the totals.")
+            "Pick one year to see that year's numbers on "
+            "the Overview; All years together shows the "
+            "totals for the whole period. This only changes "
+            "the Overview \u2014 the other pages always use all "
+            "the years. To see your own company's numbers, "
+            "drop your file in on the Overview page.")
 
 
 def render_board_view(frames: dict, role: str = "hr",
@@ -1467,16 +1533,17 @@ def render_board_view(frames: dict, role: str = "hr",
     # sidebar (render_year_picker, called by the entry point
     # before this page renders); this page only reads the
     # stored choice. A year the file doesn't have falls back
-    # to "All years" in the local choice — the widget's own
-    # stored value is corrected before it next renders.
+    # to "All years together" in the local choice — the
+    # widget's own stored value is corrected before it next
+    # renders.
     sel_year = None
     yf = None
     if file_mode:
         options = year_select_options(parsed)
         choice = st.session_state.get("overview_year")
         if choice not in options:
-            choice = "All years"
-        sel_year = None if choice == "All years" else int(choice)
+            choice = ALL_YEARS_OPTION
+        sel_year = None if choice == ALL_YEARS_OPTION else int(choice)
         yf = (year_figures(fn, sel_year)
               if sel_year is not None else None)
 
