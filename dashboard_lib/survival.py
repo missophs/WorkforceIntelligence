@@ -106,6 +106,25 @@ def survival_takeaway(df) -> str:
     )
 
 
+def _available_splits(df) -> list[str]:
+    """The split choices that can actually be drawn (Dec 9 fix
+    round, F2): a split is offered only when every group it
+    would draw has people in it — an empty group would draw a
+    meaningless line, so the split is not offered at all."""
+    available = []
+    for label, (col, _map) in _GROUP_OPTIONS.items():
+        # A split that rests on a column the data doesn't hold
+        # at all (a ratings column, say, at a company that
+        # collects no ratings) is not offered — same rule as
+        # an empty group.
+        if col not in df.columns:
+            continue
+        counts = df[col].dropna().value_counts()
+        if len(counts) >= 2 and int(counts.min()) >= 1:
+            available.append(label)
+    return available
+
+
 def render_survival_curves(frames: dict) -> None:
     """Render the Survival Curves tab."""
     df = frames["df"]
@@ -122,8 +141,14 @@ def render_survival_curves(frames: dict) -> None:
     )
     st.info(survival_takeaway(df))
 
+    st.markdown(
+        "Each split comes from a column in the data — pick one "
+        "to compare two groups. A split that rests on ratings, "
+        "like satisfaction, is only offered when the data "
+        "holds those ratings."
+    )
     choice = st.selectbox(
-        "Compare two groups of people", list(_GROUP_OPTIONS.keys()))
+        "Compare two groups of people", _available_splits(df))
     st.caption(_SPLIT_EXPLAINERS[choice])
     group_col, label_map = _GROUP_OPTIONS[choice]
 
@@ -349,7 +374,13 @@ def _km_echarts_options(curves: list[dict]) -> dict:
                 "data": labels,
                 "top": 4,
                 "right": "3%",
-                "textStyle": {"fontSize": 11},
+                # Full words, never cut off (Dec 9 fix round,
+                # F3): a long group label wraps onto a second
+                # line instead of ending in an ellipsis.
+                "textStyle": {
+                    "fontSize": 11, "width": 280,
+                    "overflow": "break",
+                },
             },
             "xAxis": {
                 "type": "value",

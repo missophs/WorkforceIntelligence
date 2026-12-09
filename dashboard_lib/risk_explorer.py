@@ -20,15 +20,24 @@ import re
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from .artifacts import build_shap_explainer
 from .best_fix import render_best_fix
+from .board import skyline_data
 from .config import CHART_ACCENT, CHART_GRID, SURVIVAL_XMAX_YEARS
 from .exit_story import render_exit_story
-from .reasons import _reason_for, group_shap_reasons, panel_reasons
+from .reasons import (
+    PROTECTED_KEYS,
+    PUSH_EXCLUDED_KEYS,
+    _reason_for,
+    group_shap_reasons,
+    panel_reasons,
+)
 from .recommendations import build_recommendations
 from .ui import (
     decode_onehot,
+    echarts_document,
     echarts_html,
     js_fn,
     tier_badge,
@@ -93,8 +102,20 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
         "The **chart of reasons** comes from a different model — the "
         "LASSO model (the one that predicts *who* will leave) — explained "
         "in plain terms by the explainer called SHAP. Use the filters on "
-        "the left to narrow down the list of employees."
+        "the left to narrow down the list of employees. Everyone in "
+        "the list is still at the company — people who have already "
+        "left are not shown here."
     )
+
+    # The page's top-level choice (Dec 9 fix round, E9): one
+    # person at a time, or a whole department at a time.
+    view = st.radio(
+        "Look at", ["One person", "One department"],
+        horizontal=True, key="risk_view")
+
+    if view == "One department":
+        _render_department_view(frames, models)
+        return
 
     # Tier thresholds are repeated here (and not just on the Why People Leave tab)
     # because managers tend to land directly on the Risk Explorer when they
@@ -117,7 +138,14 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     emp_row = df.iloc[emp_id]
     emp_risk = risk.loc[emp_id]
 
-    _render_employee_header(emp_id, emp_row, emp_risk)
+    # The person's survival forecast, computed once: the header's
+    # "time until they might leave" and the survival chart below
+    # both read from this same curve.
+    emp_cox = cox_fair.iloc[[emp_id]].drop(
+        columns=["SurvivalTime", "EventObserved"])
+    sf = cph_fair.predict_survival_function(emp_cox)
+
+    _render_employee_header(frames, emp_id, emp_row, emp_risk, sf)
 
     st.divider()
 
@@ -135,16 +163,13 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     # "What's pushing them out" then "What's holding them here" —
     # then the recommendations, the Exit Story and the Best-Fix
     # Finder, in the relative order they have always had.
-    _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row)
+    _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row, sf)
 
     st.divider()
     _render_shap_panel(shap_series, emp_row)
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
-
-    st.divider()
-    _render_talking_points(shap_series, emp_row)
 
     # The Exit Story re-tells this same employee's facts as a narrative —
     # it reuses the selection, the row, and the SHAP series computed
@@ -192,10 +217,20 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
 
     with st.sidebar:
         st.markdown("### Risk Explorer filters")
+        st.markdown(
+            "Use these to narrow the list — pick a risk group, a "
+            "department, or a kind of person, and the list below "
+            "shows only them. They start set to everyone."
+        )
         tier_filter = st.multiselect(
             "Risk tier",
             options=["High Risk", "Moderate Risk", "Low Risk"],
             default=["High Risk", "Moderate Risk", "Low Risk"],
+        )
+        st.caption(
+            "High Risk means a chance of leaving within 1 year "
+            "above 35%; Moderate is above 15% up to 35%; Low is "
+            "15% or below."
         )
         dept_filter = st.multiselect(
             "Department",
@@ -243,8 +278,12 @@ def _filter_candidates(
     risk: pd.DataFrame, df: pd.DataFrame, filters: dict
 ) -> pd.DataFrame:
     """Apply tier + department + gender + age + overtime + tenure filters, then sort."""
-    # Start with the tier filter on the risk frame.
-    mask = risk["RiskTier"].isin(filters["tiers"])
+    # Current employees only (Dec 9 fix round, E1): anyone who
+    # has already left is never in the picker, whatever the
+    # filters say.
+    mask = risk["Attrition"] == 0
+    # Then the tier filter on the risk frame.
+    mask &= risk["RiskTier"].isin(filters["tiers"])
 
     # Department is encoded one-hot in df; accept rows where any selected
     # department column is 1.
@@ -308,49 +347,129 @@ def _employee_selector(candidates: pd.DataFrame, df: pd.DataFrame) -> int:
     return int(re.search(r"\(#(\d+)\)", choice).group(1))
 
 
-def _render_employee_header(emp_id: int, emp_row: pd.Series,
-                            emp_risk: pd.Series) -> None:
-    """Name line, four-column KPI header + a single-line attribute summary."""
+def _ordinal(n: int) -> str:
+    """1 → "1st", 2 → "2nd", 3 → "3rd", 4 → "4th", …"""
+    n = int(n)
+    if 10 <= n % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _median_survival_years(sf) -> float | None:
+    """When this person's forecast chance of still being here
+    first drops to half, read off their survival curve — the
+    first curve time (within the app's 20-year window) whose
+    value is at or below 0.5, or ``None`` when the curve stays
+    above half throughout the window."""
+    for x, y in zip(sf.index, sf.iloc[:, 0]):
+        x, y = float(x), float(y)
+        if x > SURVIVAL_XMAX_YEARS:
+            break
+        if y <= 0.5:
+            return x
+    return None
+
+
+def _median_text(median_years: float | None) -> str:
+    """The median survival time in plain words."""
+    if median_years is None:
+        return "Over 20 years"
+    if median_years < 1:
+        return "Under 1 year"
+    if median_years == 1:
+        return "About 1 year"
+    return f"About {median_years:.0f} years"
+
+
+def person_header_figures(frames: dict, emp_id: int, sf) -> dict:
+    """The four headline figures for one person's header (Dec 9
+    fix round, E5): risk tier, chance of leaving within 1 year,
+    time until they might leave (the median of their own
+    survival curve), and their risk rank among the people still
+    here — ranked by the same 1-year chance, highest first.
+    Kept separate from rendering so the figures can be pinned
+    directly."""
+    risk = frames["risk"]
+    emp_risk = risk.loc[emp_id]
+    prob = float(emp_risk["AttritionProb1Yr"])
+    current = risk[risk["Attrition"] == 0]
+    rank = int((current["AttritionProb1Yr"] > prob).sum()) + 1
+    median = _median_survival_years(sf)
+    return {
+        "tier": str(emp_risk["RiskTier"]),
+        "prob_pct": prob * 100,
+        "median_years": median,
+        "median_text": _median_text(median),
+        "rank": rank,
+        "n_current": int(len(current)),
+    }
+
+
+def _header_card(label: str, value_html: str,
+                 sub: str | None = None) -> None:
+    """One of the person header's four figures, as a card in the
+    app's card language. The value wraps — it is never clipped
+    or ellipsised (Dec 9 fix round, E5/L): st.metric cut the
+    long values off in these quarter-width columns."""
+    import html as _html
+
+    sub_html = (
+        f"<div class='re-head-sub'>{_html.escape(sub)}</div>"
+        if sub else ""
+    )
+    st.html(
+        f"""<style>
+  .re-head {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
+              border: 1px solid #C9D4E4; border-radius: 12px;
+              background: #FFFFFF; padding: 12px 14px; }}
+  .re-head-label {{ font-size: 0.875rem; color: #3C4048;
+                    line-height: 1.35; margin-bottom: 0.25rem; }}
+  .re-head-value {{ display: block; width: 100%;
+                    font-size: clamp(18px, 1.6vw, 26px); font-weight: 600;
+                    letter-spacing: -0.01em; line-height: 1.2; }}
+  .re-head-sub {{ font-size: 0.875rem; color: #3C4048;
+                  margin-top: 0.15rem; line-height: 1.35; }}
+</style>
+<div class="re-head">
+  <div class="re-head-label">{_html.escape(label)}</div>
+  <div class="re-head-value">{value_html}</div>
+  {sub_html}
+</div>"""
+    )
+
+
+def _render_employee_header(frames: dict, emp_id: int,
+                            emp_row: pd.Series,
+                            emp_risk: pd.Series, sf) -> None:
+    """Name line, the four headline figures as full-text cards,
+    and the one-line attribute summary (Dec 9 fix round, E5:
+    nothing truncated, and the detail line no longer carries
+    Performance rating)."""
     st.markdown(
         "### " + _employee_option_label(
             emp_id, str(emp_row["Name"]), emp_risk["RiskTier"],
             float(emp_risk["AttritionProb1Yr"]), emp_risk["Attrition"])
     )
+    figures = person_header_figures(frames, emp_id, sf)
     header = st.columns([1, 1, 1, 1])
-    header[0].markdown(
-        f"**Risk tier**<br>{tier_badge(emp_risk['RiskTier'])}",
-        unsafe_allow_html=True,
-    )
-    header[1].metric(
-        "Chance of leaving within 1 year", f"{emp_risk['AttritionProb1Yr'] * 100:.1f}%"
-    )
-    header[2].metric(
-        "What actually happened", _outcome_text(emp_risk["Attrition"])
-    )
-    # Tenure here is ``YearsAtCompany`` (renamed ``SurvivalTime`` for the
-    # survival-analysis pipeline). The dataset stores it as a whole number of
-    # years, so a fresh hire reads as ``0`` — which looks like a missing-data
-    # bug at first glance. Tag it with "new hire" so the reader understands
-    # the model is flagging a brand-new employee, not a malformed row.
-    tenure_yrs = float(emp_row["SurvivalTime"])
-    if tenure_yrs < 1:
-        tenure_value = "<1"
-        tenure_delta = "new hire"
-    else:
-        tenure_value = f"{tenure_yrs:.0f}"
-        tenure_delta = None
-
-    header[3].metric(
-        "Time at company (yrs)",
-        tenure_value,
-        delta=tenure_delta,
-        delta_color="off",
-        help=(
-            "Years at the company. The data uses whole years, so <1 means "
-            "an employee in their first year — people in their first year "
-            "make up much of the High Risk group (see headline finding #2)."
-        ),
-    )
+    with header[0]:
+        _header_card("Risk tier", tier_badge(figures["tier"]))
+    with header[1]:
+        _header_card(
+            "Chance of leaving within 1 year",
+            f"{figures['prob_pct']:.1f}%")
+    with header[2]:
+        _header_card(
+            "Time until they might leave", figures["median_text"],
+            sub="when their chance of still being here drops "
+                "to half")
+    with header[3]:
+        _header_card(
+            "Risk rank", _ordinal(figures["rank"]),
+            sub=f"of {figures['n_current']:,} people still "
+                "here, highest risk first")
 
     st.markdown(
         f"**Department:** {decode_onehot(emp_row, 'Department')}  •  "
@@ -360,7 +479,6 @@ def _render_employee_header(emp_id: int, emp_row: pd.Series,
         f"(rated {int(emp_row['ManagerQuality'])} of 4)  •  "
         f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}  •  "
         f"**Benefits rating:** {int(emp_row['BenefitsSatisfaction'])} of 4  •  "
-        f"**Performance rating:** {int(emp_row['PerformanceRating'])} of 4  •  "
         f"**Monthly income:** \\${emp_row['MonthlyIncome']:,.0f}"
     )
 
@@ -513,7 +631,7 @@ def _survival_echarts_options(sf, stayed_years: float) -> dict:
                             "fontSize": 12,
                             "fontWeight": "bold",
                             "formatter": (
-                                "How long they actually stayed "
+                                "Time here so far "
                                 f"= {stayed:.0f}y"
                             ),
                         },
@@ -552,19 +670,23 @@ def _survival_chance_at(sf, years: float) -> float:
     return value
 
 
-def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
-    """Cox-predicted individual survival curve, with their observed tenure overlaid."""
+def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
+                           sf=None) -> None:
+    """Cox-predicted individual survival curve, with their time
+    here so far overlaid."""
     st.subheader("How likely is this person to still be here, year by year?")
     st.caption(
         "This line is the model's forecast of this employee's chance of "
         "still being with the company as the years pass. (Its technical "
         "name is a survival curve.) The red dashed line marks how long "
-        "they *actually* stayed — a simple way to check whether the "
+        "they have been here so far — a simple way to check whether the "
         "model's forecast looks sensible."
     )
 
-    emp_cox = cox_fair.iloc[[emp_id]].drop(columns=["SurvivalTime", "EventObserved"])
-    sf = cph_fair.predict_survival_function(emp_cox)
+    if sf is None:
+        emp_cox = cox_fair.iloc[[emp_id]].drop(
+            columns=["SurvivalTime", "EventObserved"])
+        sf = cph_fair.predict_survival_function(emp_cox)
 
     # Animated ECharts through the app's self-sizing document
     # helper (ui.echarts_html — the established pattern from the
@@ -573,18 +695,26 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
     # guarantees the chart measures a real container and draws.
     echarts_html(
         _survival_echarts_options(sf, emp_row["SurvivalTime"]), 420)
+    # The legend, in plain words, under the chart (Dec 9 fix
+    # round, E6): which line is the person's own forecast and
+    # which is the marker.
+    st.markdown(
+        "The blue line is this person's own forecast — their "
+        "chance of still being here as the years pass. The red "
+        "dashed line marks how long they have been here so far."
+    )
     # The same forecast in words, so the chart's key values are
     # on the page as text, not only as a drawn line: the chances
     # at 1, 5 and 10 years, read off the same step curve the
-    # chart draws, and how long the person actually stayed.
+    # chart draws, and how long the person has been here.
     st.markdown(
         f"In words: the model gives this person about a "
         f"**{_survival_chance_at(sf, 1) * 100:.0f}%** chance of "
         f"still being here after 1 year, "
         f"**{_survival_chance_at(sf, 5) * 100:.0f}%** after 5 years "
         f"and **{_survival_chance_at(sf, 10) * 100:.0f}%** after "
-        f"10 years. They actually stayed "
-        f"**{float(emp_row['SurvivalTime']):.0f} years**."
+        f"10 years. They have been here "
+        f"**{float(emp_row['SurvivalTime']):.0f} years** so far."
     )
 
 
@@ -609,46 +739,64 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row) -> None:
 # _reasons_panel_echarts_options).
 # ---------------------------------------------------------------------------
 
-def _reasons_panel_echarts_options(contrib: pd.DataFrame,
-                                     color: str) -> dict:
-    """ECharts options for one reasons panel (push or holding).
+# Plain one-line definitions of the reasons, for the detail
+# line a bar click pins under the vertical reasons charts
+# (Dec 9 fix round, E7): what the reason is, in words anyone
+# can follow. Keyed by the group keys of dashboard_lib.reasons.
+_REASON_DEFINITIONS = {
+    "Their manager": (
+        "How good their manager is, with how long they have "
+        "worked together counted in."),
+    "MonthlyIncome": "What they are paid each month.",
+    "OverTime": "Whether they regularly work overtime.",
+    "BenefitsSatisfaction": "How they rate their benefits package.",
+    "YearsSinceLastPromotion": "How long since their last promotion.",
+    "YearsAtCompany": "How long they have been in this job.",
+    "TotalWorkingYears": (
+        "How many years they have worked in total, here and "
+        "before."),
+    "WorkLifeBalance": "How they rate their work-life balance.",
+    "AppreciationScore": "How appreciated they feel at work.",
+    "CultureScore": "How they rate the workplace culture.",
+    "TeamScore": (
+        "How they rate the people they work with day to day."),
+    "TrainingTimesLastYear": "How much training they had last year.",
+    "PercentSalaryHike": "The size of their last pay rise.",
+    "JobLevel": "Their job level — how senior their job is.",
+    "DistanceFromHome": "How far they live from work.",
+    "Education": "Their education level.",
+    "StockOptionLevel": "Whether they hold stock options.",
+    "Department": "The department they work in.",
+    "JobRole": "The job they do.",
+    "BusinessTravel": "How much their job takes them travelling.",
+}
 
-    ``contrib`` is one panel frame from
-    :func:`dashboard_lib.reasons.panel_reasons` — the same grouped
-    SHAP values the old static chart plotted, in panel order
-    (strongest first); the category axis is inverted so the
-    strongest reason still lands on top. Only the rendering
-    changed. The bars grow to their lengths on load and again
-    when the person changes (``animationDuration`` +
-    ``animationDurationUpdate``).
 
-    Direct labels, no chart junk: the plain reason name is the
-    axis label, and the person's own value for that reason sits
-    at the end of every bar as its label ("1 of 4" on the
-    "Their manager" bar) — never colour alone. The hover tooltip
-    spells the bar out in full: the reason name with the person's
-    own value ("Their manager — 1 of 4") plus the exact SHAP
-    value. ``color`` carries the panel's existing colour
-    semantics — the red family for pushes toward leaving, the
-    blue family for holds — and the axis is widened both ways
-    (the old chart's ±1.5× rule) so the end labels always have
-    room and the two panels share a comparable scale. Kept
-    separate from rendering so the options can be unit-checked
-    directly.
+def _reason_detail(name: str, value: str, key: str) -> str:
+    """The line a reasons-bar click pins: the reason, this
+    person's own value for it, and what the reason is."""
+    definition = _REASON_DEFINITIONS.get(
+        key, "One of the facts the model weighs here.")
+    head = f"{name} — {value}" if str(value) else str(name)
+    return f"{head}. {definition}"
+
+
+def _vertical_reasons_options(bars: list[dict], color: str,
+                                axis_name: str) -> dict:
+    """ECharts options for a VERTICAL reasons chart (Dec 9 fix
+    round, E7).
+
+    ``bars`` are plain dicts — ``name`` (the plain reason name),
+    ``value`` (the bar's height, always positive: pushes plot
+    their SHAP value, holds plot its size), ``personValue``
+    (the fact printed on top of the bar) and ``detail`` (the
+    line a click pins under the chart). The bars grow on load
+    and again when the person changes (``animationDuration`` +
+    ``animationDurationUpdate``). Category labels are angled
+    so every reason name shows in full — never cut off.
+    Kept separate from rendering so the options can be
+    unit-checked directly.
     """
-    names = [str(n) for n in contrib["name"]]
-    data = [
-        {
-            "value": float(r.shap),
-            "personValue": str(r.value),
-        }
-        for r in contrib.itertuples()
-    ]
-    lim = float(contrib["shap"].abs().max()) if len(contrib) else 1.0
-    # Every bar in a panel pulls the same way (push > 0, hold < 0),
-    # so the person's-value labels all sit at the same end: past
-    # the bar end, away from zero.
-    label_position = "left" if data and data[0]["value"] < 0 else "right"
     return {
         "animation": True,
         "animationDuration": REASONS_ANIM_MS,
@@ -658,76 +806,88 @@ def _reasons_panel_echarts_options(contrib: pd.DataFrame,
         "grid": {
             "left": "3%",
             "right": "4%",
-            "top": 24,
-            "bottom": 56,
+            "top": 34,
+            "bottom": 88,
             "containLabel": True,
         },
         "tooltip": {
             "trigger": "item",
             "formatter": js_fn(
-                "function (p) { var pv = p.data.personValue; "
-                "var head = pv ? p.name + ' — ' + pv : p.name; "
-                "var v = Number(p.value); return head + '<br/>' + "
-                "'Push from the explainer (SHAP): ' + "
-                "(v >= 0 ? '+' : '') + v.toFixed(2); }"
+                "function (p) { return p.data.detail || p.name; }"
             ),
         },
         "xAxis": {
-            "type": "value",
-            "min": -lim * 1.5,
-            "max": lim * 1.5,
-            "name": "How strongly each reason pushes (the explainer, SHAP)",
-            "nameLocation": "middle",
-            "nameGap": 30,
-            "axisLabel": {"fontSize": 12},
-            "nameTextStyle": {"fontSize": 14},
-            "splitLine": {"lineStyle": {"color": CHART_GRID}},
+            "type": "category",
+            "data": [str(b["name"]) for b in bars],
+            "axisLabel": {
+                "fontSize": 11,
+                "color": "#333333",
+                "interval": 0,
+                "rotate": 28,
+            },
+            "axisTick": {"show": False},
         },
         "yAxis": {
-            "type": "category",
-            "inverse": True,
-            "data": names,
-            "axisLabel": {"fontSize": 12, "color": "#333333"},
-            "axisTick": {"show": False},
+            "type": "value",
+            "min": 0,
+            "name": axis_name,
+            "axisLabel": {"fontSize": 12},
+            "nameTextStyle": {"fontSize": 13},
+            "splitLine": {"lineStyle": {"color": CHART_GRID}},
         },
         "series": [{
             "type": "bar",
-            "data": data,
+            "data": [
+                {
+                    "value": float(b["value"]),
+                    "personValue": str(b.get("personValue", "")),
+                    "detail": str(b.get("detail", "")),
+                    "itemStyle": {"color": color},
+                }
+                for b in bars
+            ],
             "barWidth": "58%",
             "emphasis": {"itemStyle": {
                 "borderColor": "#10243E", "borderWidth": 2}},
-            "itemStyle": {"color": color},
             "label": {
                 "show": True,
-                "position": label_position,
-                "fontSize": 12,
+                "position": "top",
+                "fontSize": 11,
                 "color": "#333333",
                 "formatter": js_fn(
                     "function (p) { return p.data.personValue "
                     "|| ''; }"
                 ),
             },
-            "markLine": {
-                "silent": True,
-                "symbol": "none",
-                "label": {"show": False},
-                "lineStyle": {"color": "#333333", "width": 1},
-                "data": [{"xAxis": 0}],
-            },
         }],
     }
 
 
-# Shorter alias, following the "<thing>_echarts_options" naming
-# used across the app for these builders.
-_panel_echarts_options = _reasons_panel_echarts_options
-
-
-def _reasons_panel_height(n_bars: int) -> int:
-    """Pixel height for a reasons panel: room for every bar, its
-    end label and the axis name (the old static figure allowed
-    ~0.62in per bar plus its axis)."""
-    return int(max(230, 62 * int(n_bars) + 110))
+def _vertical_reasons_document(bars: list[dict], color: str,
+                                 axis_name: str, height_px: int,
+                                 detail_id: str) -> str:
+    """The self-contained document for a vertical reasons
+    chart, plus its pinned detail line: clicking a bar writes
+    that bar's ``detail`` text into the div under the chart
+    (the same pattern as the Overview's segment charts)."""
+    doc = echarts_document(
+        _vertical_reasons_options(bars, color, axis_name),
+        height_px)
+    detail = (
+        f'<div id="{detail_id}" style="font-family: '
+        f"'Source Sans Pro', sans-serif; font-size: 14px; "
+        f'color: #31333F; padding: 6px 4px 2px 4px;">'
+        f"Click a bar to find out more about that reason.</div>"
+        f"<script>\n"
+        f"  chart.on('click', function (p) {{\n"
+        f"    if (p.data && p.data.detail) {{\n"
+        f"      document.getElementById(\"{detail_id}\")"
+        f".textContent = p.data.detail;\n"
+        f"    }}\n"
+        f"  }});\n"
+        f"</script>\n"
+    )
+    return doc.replace("</body>", detail + "</body>")
 
 
 def _panel_in_words(contrib: pd.DataFrame) -> str:
@@ -743,28 +903,65 @@ def _panel_in_words(contrib: pd.DataFrame) -> str:
     return "In words: " + "; ".join(bits) + "."
 
 
+def _panel_bars(contrib: pd.DataFrame,
+                  holds: bool = False) -> list[dict]:
+    """One panel frame as vertical-chart bars: pushes plot
+    their SHAP value; holds plot its size (their pull is
+    negative). Each bar carries the person's own fact and the
+    detail line its click pins."""
+    bars = []
+    for r in contrib.itertuples():
+        shap = float(r.shap)
+        bars.append({
+            "name": str(r.name),
+            "value": abs(shap) if holds else shap,
+            "personValue": str(r.value),
+            "detail": _reason_detail(
+                str(r.name), str(r.value), str(r.key)),
+        })
+    return bars
+
+
+HOLDING_PROVENANCE_LINE = (
+    "Some of these reasons rest on ratings held in the data — "
+    "their manager, their team, the culture, how appreciated "
+    "they feel — the kind of scores that come from employee "
+    "surveys. If a company doesn't collect ratings like those, "
+    "those reasons simply aren't used — the app never makes "
+    "them up."
+)
+
+
 def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
-    """The two reasons panels for the selected employee.
+    """The person's reasons as two VERTICAL bar charts (Dec 9
+    fix round, E7): "What's pushing them out" in red and
+    "What's holding them here" in blue, clearly separated and
+    labelled, under the one heading "Why this person might
+    leave". Clicking a bar pins a plain detail line under its
+    chart — what the reason is, with this person's value.
 
     Grouped reasons (see dashboard_lib.reasons) split by the
-    direction of their pull: the strongest pushes toward leaving
-    in red, up to six; the holding side in blue shows only the
-    stay factors (Melissa's list — see reasons.HOLDING_ALLOWED_KEYS),
-    up to six, and is empty when no stay factor is pulling this
-    person to stay. The person's own fact sits at the end of
-    every bar.
+    direction of their pull: the strongest pushes toward
+    leaving, up to six; the holding side shows only the stay
+    factors (Melissa's list — see
+    reasons.HOLDING_ALLOWED_KEYS), up to six, and is empty when
+    no stay factor is pulling this person to stay.
     """
-    st.subheader("The reasons behind this person's risk")
+    st.subheader("Why this person might leave")
+    st.markdown("Click a bar to find out more about that reason.")
 
     grouped = group_shap_reasons(shap_series, emp_row)
     push, hold = panel_reasons(grouped)
 
     st.markdown("**What's pushing them out**")
     if len(push):
-        # Panel order is strongest first; the inverted category
-        # axis keeps the strongest bar on top.
-        echarts_html(_reasons_panel_echarts_options(push, "#F44336"),
-                     _reasons_panel_height(len(push)))
+        components.html(
+            _vertical_reasons_document(
+                _panel_bars(push), "#F44336",
+                "How strongly each reason pushes toward leaving "
+                "(the explainer, SHAP)",
+                340, "re-push-detail"),
+            height=380)
         st.markdown(_panel_in_words(push))
     else:
         st.markdown("Nothing in the model is pushing this person "
@@ -772,15 +969,22 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
 
     st.markdown("**What's holding them here**")
     if len(hold):
-        echarts_html(_reasons_panel_echarts_options(hold, "#2196F3"),
-                     _reasons_panel_height(len(hold)))
+        components.html(
+            _vertical_reasons_document(
+                _panel_bars(hold, holds=True), "#2196F3",
+                "How strongly each reason holds them here "
+                "(the explainer, SHAP)",
+                340, "re-hold-detail"),
+            height=380)
         st.markdown(_panel_in_words(hold))
     else:
         st.markdown("Very little is holding this person here.")
 
+    st.caption(HOLDING_PROVENANCE_LINE)
+
     st.caption(
         "Each bar is one real-world reason, and the person's own fact "
-        "sits at the end of the bar — their actual pay, their actual "
+        "sits on top of the bar — their actual pay, their actual "
         "time here, and so on. Their manager is a single reason: how "
         "good the manager is and how long they have worked together, "
         "added into one bar. The holding side only ever shows the "
@@ -796,104 +1000,11 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
     )
 
 
-# Openers for the stay conversation, by the person's top push
-# reason (the group keys of dashboard_lib.reasons). Each one is
-# something a manager can actually say first — plain words, no
-# numbers, no model language.
-_TALKING_OPENERS = {
-    "Their manager": (
-        "Start with a simple check-in: ask how the work is really "
-        "going, and what would make the next month easier — then "
-        "listen more than you talk."),
-    "MonthlyIncome": (
-        "Raise pay plainly and early: say you are looking at how "
-        "their pay compares, and tell them when they will hear "
-        "back."),
-    "OverTime": (
-        "Talk about the extra hours: ask which of them feel worth "
-        "it, and agree one thing that can stop, move, or be "
-        "shared."),
-    "BenefitsSatisfaction": (
-        "Ask about the benefits they actually use, and say you "
-        "will check what can be improved in their package."),
-    "YearsSinceLastPromotion": (
-        "Talk about their next step: ask what role they want "
-        "next, and name one thing that would get them closer to "
-        "it."),
-    "YearsAtCompany": (
-        "They are still new here: ask what has surprised them so "
-        "far, and what they still need to do the job well."),
-    "TotalWorkingYears": (
-        "Ask about their experience: what they have done before "
-        "that this job is not using yet."),
-    "WorkLifeBalance": (
-        "Ask how work is fitting around the rest of their life, "
-        "and agree one change that protects their time."),
-    "AppreciationScore": (
-        "Say thank you properly: name one specific thing they did "
-        "well recently, and what it meant."),
-    "CultureScore": (
-        "Ask how the workplace feels from where they sit, and "
-        "what one change would make it better."),
-    "TeamScore": (
-        "Ask how the team feels from where they sit, and what "
-        "one change would make it better to work in."),
-    "TrainingTimesLastYear": (
-        "Ask what they would like to learn next, and offer one "
-        "real option — a course, a project, or time with someone "
-        "senior."),
-}
+# The stay-conversation section that used to sit under the
+# recommendations was removed in the Dec 9 fix round (E2,
+# Melissa's direction: managers aren't using it). The
+# recommendations above stay.
 
-
-def talking_points(shap_series: pd.Series,
-                   emp_row: pd.Series) -> list[str]:
-    """Three stay-conversation talking points for one person,
-    generated from their own computed reasons: an opener aimed
-    at their strongest push reason, a point built on their
-    strongest holding factor, and a closing step. Template text
-    over the same grouped reasons the panels above draw — no
-    new numbers."""
-    grouped = group_shap_reasons(shap_series, emp_row)
-    push, hold = panel_reasons(grouped)
-    points: list[str] = []
-    if len(push):
-        top = push.iloc[0]
-        key, name = str(top["key"]), str(top["name"])
-        points.append(
-            _TALKING_OPENERS.get(key)
-            or f"Open with their biggest reason — {name.lower()}: "
-               f"ask how it is affecting them, and what would help "
-               f"most.")
-    else:
-        points.append(
-            "Start with a simple check-in: ask how the work is "
-            "really going, and what would make the next month "
-            "easier — then listen more than you talk.")
-    if len(hold):
-        hold_name = str(hold.iloc[0]["name"])
-        points.append(
-            f"Build on what is holding them here — "
-            f"{hold_name.lower()}: ask what is working well about "
-            f"it, and how the two of you can protect it.")
-    else:
-        points.append(
-            "Very little is holding them here right now — ask, "
-            "plainly, what one change would make them want to "
-            "stay.")
-    points.append(
-        "End by agreeing one small next step together, and a "
-        "date to talk again — then do what you said you would.")
-    return points
-
-
-def _render_talking_points(shap_series: pd.Series,
-                           emp_row: pd.Series) -> None:
-    """"What to say to them" — the stay conversation, under the
-    recommendations."""
-    st.subheader("What to say to them")
-    st.markdown("\n".join(
-        f"- {point}" for point in talking_points(shap_series,
-                                                 emp_row)))
 
 
 def _render_recommendations(
@@ -941,3 +1052,211 @@ def _render_recommendations(
             f"{rec['detail']}",
             unsafe_allow_html=True,
         )
+
+
+# ---------------------------------------------------------------------------
+# Department view (Dec 9 fix round, E9)
+#
+# The same Risk Explorer, one department at a time: who is still
+# there, how many are High Risk, how many leavers the model
+# expects and the replacement money at risk (the app's usual
+# maths — each person's chance of leaving × a year of their pay,
+# added up), the department's top push reasons (its average
+# reason weights, as clickable vertical bars like the person's),
+# and its manager-quality split.
+# ---------------------------------------------------------------------------
+
+# Reason keys that never appear in the department view: the
+# protected characteristics (never reasons, anywhere), the
+# panel-excluded keys, and "Department" itself — everyone in
+# this view shares it, so it cannot say anything about the
+# department's own pushes.
+_DEPT_REASON_EXCLUDED = (
+    PROTECTED_KEYS + PUSH_EXCLUDED_KEYS
+    + ("StockOptionLevel", "Department",
+       # The same bars the drivers chart drops (D6): total
+       # years worked and the performance rating never read
+       # as a department's reasons either.
+       "TotalWorkingYears", "PerformanceRating")
+)
+
+
+def department_figures(frames: dict, dept_name: str) -> dict:
+    """One department's headline figures, from the frames.
+
+    The headcount, High Risk count, expected leavers and
+    dollars at risk cover the people still here (this page is
+    about who might leave); the manager split counts everyone
+    who has been in the department, so each rating's share who
+    left can be worked out. Dollars use the app's standard
+    rule: chance of leaving × a year of pay, summed.
+    """
+    from .board import _department_labels
+
+    df, risk = frames["df"], frames["risk"]
+    labels = _department_labels(df)
+    mask = (labels == dept_name).to_numpy()
+    sub_df, sub_risk = df[mask], risk[mask]
+    current = sub_risk["Attrition"] == 0
+    cur_df = sub_df[current.to_numpy()]
+    cur_risk = sub_risk[current]
+    annual = cur_df["MonthlyIncome"].to_numpy(dtype=float) * 12
+    prob = cur_risk["AttritionProb1Yr"].to_numpy(dtype=float)
+
+    split = []
+    for quality in (1, 2, 3, 4):
+        m = sub_df["ManagerQuality"] == quality
+        n = int(m.sum())
+        if not n:
+            continue
+        split.append({
+            "quality": quality,
+            "people": n,
+            "share_pct": n / len(sub_df) * 100,
+            "left_pct": float(sub_df.loc[m, "Attrition"].mean()) * 100,
+        })
+    return {
+        "headcount": int(len(cur_df)),
+        "high_risk": int((cur_risk["RiskTier"] == "High Risk").sum()),
+        "expected_leavers": float(prob.sum()),
+        "dollars_at_risk": float((prob * annual).sum()),
+        "manager_split": split,
+    }
+
+
+def department_reason_weights(frames: dict, models: dict,
+                              dept_name: str,
+                              top_n: int = 6) -> pd.DataFrame:
+    """A department's top push reasons: for each reason, the
+    average push toward leaving across the department's people
+    still here — each person contributes their reason's push
+    when it pushes them (and nothing when it holds them) —
+    grouped into real-world reasons exactly as the person's
+    panels group them. Protected characteristics and the
+    panel-excluded keys never appear. Returns ``key`` /
+    ``name`` / ``weight`` rows, strongest first.
+    """
+    from .board import _department_labels
+
+    df = frames["df"]
+    X_full = frames["X_full"]
+    labels = _department_labels(df)
+    mask = (labels == dept_name).to_numpy()
+    dept_rows = df[mask]
+    current_ids = [
+        int(i) for i in dept_rows.index
+        if int(frames["risk"].loc[i, "Attrition"]) == 0
+    ]
+    if not current_ids:
+        return pd.DataFrame(columns=["key", "name", "weight"])
+    scaler = models["scaler"]
+    X_scaled = scaler.transform(X_full)
+    explainer = build_shap_explainer(
+        str(frames["tenant"]["id"]), models["lasso"], X_scaled)
+    positions = [int(df.index.get_loc(i)) for i in current_ids]
+    shap_values = explainer.shap_values(X_scaled[positions])
+    totals: dict[str, float] = {}
+    names: dict[str, str] = {}
+    for j, emp_id in enumerate(current_ids):
+        grouped = group_shap_reasons(
+            pd.Series(shap_values[j], index=X_full.columns),
+            df.loc[emp_id])
+        for r in grouped.itertuples():
+            key = str(r.key)
+            if key in _DEPT_REASON_EXCLUDED:
+                continue
+            names[key] = str(r.name)
+            totals[key] = totals.get(key, 0.0) + max(float(r.shap), 0.0)
+    rows = [
+        {"key": key, "name": names[key],
+         "weight": total / len(current_ids)}
+        for key, total in totals.items()
+        if total > 0
+    ]
+    rows.sort(key=lambda r: -r["weight"])
+    return pd.DataFrame(rows[:top_n])
+
+
+def _render_department_view(frames: dict, models: dict) -> None:
+    """The department view: pick a department, see its people
+    still here, its risk, its top push reasons and its
+    manager-quality split."""
+    df, risk = frames["df"], frames["risk"]
+    dept_cols = [c for c in df.columns if c.startswith("Department_")]
+    dept_options = sorted(
+        c.replace("Department_", "") for c in dept_cols)
+    # The default department is the one carrying the most
+    # replacement money at risk — the app's own "start here"
+    # department, the same one the chat suggests first.
+    default_dept = skyline_data(df, risk)[0]["name"]
+    dept = st.selectbox(
+        "Select a department", dept_options,
+        index=dept_options.index(default_dept))
+
+    figures = department_figures(frames, dept)
+    st.markdown(
+        "This view covers the people still here in the "
+        "department. The manager split further down counts "
+        "everyone who has been in the department, so the "
+        "leaving shares can be worked out."
+    )
+    cards = st.columns([1, 1, 1, 1])
+    with cards[0]:
+        _header_card("People still here",
+                     f"{figures['headcount']:,}")
+    with cards[1]:
+        _header_card("In the High Risk group",
+                     f"{figures['high_risk']:,}")
+    with cards[2]:
+        _header_card("Expected leavers, next 12 months",
+                     f"About {figures['expected_leavers']:.1f}")
+    with cards[3]:
+        _header_card("Replacement money at risk",
+                     f"${figures['dollars_at_risk']:,.0f}")
+
+    st.subheader(f"Top reasons people in {dept} might leave")
+    st.markdown("Click a bar to find out more about that reason.")
+    weights = department_reason_weights(frames, models, dept)
+    if len(weights):
+        bars = [
+            {
+                "name": str(r.name),
+                "value": float(r.weight),
+                "personValue": f"{float(r.weight):.2f}",
+                "detail": (
+                    f"{r.name} — across the people still here in "
+                    f"{dept}, this reason's average push toward "
+                    "leaving is "
+                    f"{float(r.weight):.2f}."),
+            }
+            for r in weights.itertuples()
+        ]
+        components.html(
+            _vertical_reasons_document(
+                bars, "#F44336",
+                "Average push toward leaving (the explainer, SHAP)",
+                340, "re-dept-detail"),
+            height=380)
+    else:
+        st.markdown(
+            "Nothing in the model is pushing this department's "
+            "people toward leaving.")
+
+    st.subheader("Managers in this department")
+    st.markdown(
+        "How the department's people are spread across the "
+        "manager ratings — and, of everyone who has been under "
+        "each rating, the share who left. People leave "
+        "managers: the rating split is the first place to look."
+    )
+    split = figures["manager_split"]
+    table = pd.DataFrame({
+        "Manager rating": [
+            f"{s['quality']} of 4" for s in split],
+        "People": [f"{s['people']:,}" for s in split],
+        "Share of the department": [
+            f"{s['share_pct']:.1f}%" for s in split],
+        "Share who left": [
+            f"{s['left_pct']:.1f}%" for s in split],
+    })
+    st.dataframe(table, hide_index=True, use_container_width=True)

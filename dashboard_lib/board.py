@@ -804,9 +804,16 @@ FILE_COLUMNS = [
     "Years at company", "Left", "Year left", "Gender", "Age",
     "Race",
 ]
+# Only these five are required (Melissa, Dec 9 fix round): a
+# company's file may not carry every column, so everything else
+# is optional — used when present, and any section that needs a
+# missing one simply does not render (no error, no placeholder).
 FILE_REQUIRED_COLUMNS = [
-    "Name", "Department", "Manager", "Job level", "Monthly pay",
-    "Years at company", "Left",
+    "Name", "Department", "Monthly pay", "Years at company",
+    "Left",
+]
+FILE_OPTIONAL_COLUMNS = [
+    c for c in FILE_COLUMNS if c not in FILE_REQUIRED_COLUMNS
 ]
 
 _EXAMPLE_DEPARTMENTS = [
@@ -1219,6 +1226,9 @@ def render_year_picker(parsed: dict | None) -> None:
         st.session_state["overview_year"] = "All years"
     with st.sidebar:
         st.selectbox("Year", options, key="overview_year")
+        st.caption(
+            "Pick a year to see that year's numbers on the "
+            "Overview. All years shows the totals.")
 
 
 def render_board_view(frames: dict, role: str = "hr",
@@ -1459,9 +1469,13 @@ def _render_input_block(parsed: dict | None,
     dropped in. The wording is product instruction, not
     presenter talk."""
     st.markdown(
-        "Your file needs these columns — one row per person:")
+        "Your file must have these columns — one row per person:")
     st.dataframe(
-        pd.DataFrame({"Column": FILE_COLUMNS}),
+        pd.DataFrame({"Column": FILE_REQUIRED_COLUMNS}),
+        hide_index=True, use_container_width=True)
+    st.markdown("If you have them, these too:")
+    st.dataframe(
+        pd.DataFrame({"Column": FILE_OPTIONAL_COLUMNS}),
         hide_index=True, use_container_width=True)
     st.caption(
         "Export this file from your HR system "
@@ -1477,7 +1491,7 @@ def _render_input_block(parsed: dict | None,
                 "it looks empty, or it isn't a spreadsheet the "
                 "app can open. Nothing was worked out from it. "
                 "Drop in a .csv or .xlsx file with the columns "
-                "in the table above instead.")
+                "listed above instead.")
         else:
             st.warning(
                 "**Your file:** this file is missing the columns "

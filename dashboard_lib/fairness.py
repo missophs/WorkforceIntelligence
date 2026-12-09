@@ -28,7 +28,7 @@ from .config import (
     DISPARITY_FLAG,
     PALETTE,
 )
-from .ui import echarts_multi_html, js_fn
+from .ui import echarts_multi_html, group_heading, js_fn
 
 
 # Protected groupings we audit. Kept at module level so the summary section
@@ -197,6 +197,25 @@ def render_fairness_audit(frames: dict) -> None:
     st.markdown(
         "This page checks whether the predictions treat groups fairly. Whether pay itself is fair is checked in Pay Equity & Compensation Intelligence."
     )
+
+    # How this audit works (Dec 9 fix round, G): where the
+    # groups come from and what each of the three checks
+    # compares, in plain words, before any numbers.
+    st.subheader("How this audit works")
+    st.markdown(
+        "The groups come from columns in the people data: "
+        "gender, age bracket and race. The audit runs three "
+        "checks on each one:\n\n"
+        "- **Equal treatment** — the model gives every group a "
+        "similar average chance of leaving, so no group is "
+        "singled out.\n"
+        "- **Predictions match reality** — inside each risk "
+        "group, what the model predicted for a group matches "
+        "the share of its people who actually left.\n"
+        "- **Equal accuracy** — the model ranks people by risk "
+        "just as well for one group as for another."
+    )
+
     st.info(fairness_takeaway(risk))
 
     _render_audit_summary(risk)
@@ -284,8 +303,9 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
             else "✅ within threshold"
         )
 
+        group_heading(label)
         st.markdown(
-            f"**{label}** — disparity ratio (highest group's average "
+            f"Disparity ratio (highest group's average "
             f"predicted chance ÷ lowest group's): "
             f"`{disparity:.3f}` {verdict}"
         )
@@ -541,8 +561,9 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
             "🚩 gap > 0.05" if gap > C_INDEX_GAP_FLAG else "✅ gap ≤ 0.05"
         )
 
+        group_heading(label)
         st.markdown(
-            f"**{label}** — accuracy score (C-index) for everyone: `{c_all:.3f}` • "
+            f"Accuracy score (C-index) for everyone: `{c_all:.3f}` • "
             f"gap between groups: `{gap:.4f}` {verdict}"
         )
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)

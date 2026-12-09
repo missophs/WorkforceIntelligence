@@ -11,6 +11,8 @@ Lands the user with:
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -100,7 +102,7 @@ def render_overview(frames: dict, models: dict) -> None:
         "exactly how those groups are set."
     )
 
-    st.info(overview_takeaway(df))
+    _render_takeaway_card(overview_takeaway(df))
 
     _render_headline_findings(frames["findings"])
 
@@ -132,17 +134,100 @@ def render_overview(frames: dict, models: dict) -> None:
 # Sections
 # ---------------------------------------------------------------------------
 
+def _split_sentences(text: str) -> list[str]:
+    """Split a paragraph into its sentences.
+
+    Splits only on sentence-ending punctuation followed by a
+    capital (or a bold opener), so decimals, percentages and
+    semicolon-joined clauses stay inside their sentence. (The
+    same rule the Overview's summary cards use.)
+    """
+    parts = re.split(
+        r"(?:(?<=[.!?]\*\*)|(?<=[.!?]))\s+(?=[A-Z*])", text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _card_parts(text: str) -> tuple[str, str]:
+    """One clickable card's (headline, body): the first sentence
+    is the headline line the card shows; the rest is the
+    supporting text the click reveals. Sentences are moved,
+    never rewritten."""
+    sentences = _split_sentences(text)
+    if not sentences:
+        return text.strip(), ""
+    return sentences[0], " ".join(sentences[1:])
+
+
+def findings_points(findings_text: str) -> list[tuple[str, str]]:
+    """The headline findings as clickable-card parts.
+
+    The findings text is a bold heading line plus numbered
+    points; each point becomes one ``(headline, body)`` pair —
+    its first (bold) sentence as the headline, the remaining
+    sentences as the supporting figures behind the click.
+    """
+    if not findings_text:
+        return []
+    body = re.sub(r"(?m)^\*\*Headline findings\*\*\s*$", "",
+                  findings_text).strip()
+    chunks = re.split(r"(?m)^\d+\.\s+", body)
+    points = []
+    for chunk in chunks:
+        chunk = chunk.strip()
+        if chunk:
+            points.append(_card_parts(chunk))
+    return points
+
+
+def _render_takeaway_card(takeaway: str) -> None:
+    """The page's opening summary as a clickable card (Dec 9
+    fix round, D1): the first sentence shows; the click reveals
+    the supporting sentences. No wall-of-text paragraphs."""
+    headline, body = _card_parts(takeaway)
+    with st.expander(headline):
+        if body:
+            st.markdown(body)
+
+
+STAY_SCORES_LINE = (
+    "These scores come from the ratings in the data — feeling "
+    "appreciated, culture, and team."
+)
+
+
+def finding_card_body(headline: str, body: str) -> str:
+    """One findings card's expanded text. The stay-scores card
+    (the finding built from the survey-style ratings) carries
+    one extra plain line saying where its scores come from;
+    every other card's body is the finding's own sentences,
+    untouched."""
+    if "stay scores" in f"{headline} {body}".lower():
+        return f"{body}\n\n{STAY_SCORES_LINE}" if body \
+            else STAY_SCORES_LINE
+    return body
+
+
 def _render_headline_findings(findings_text: str) -> None:
-    """Four-bullet summary of the analysis — the "if you only read one thing" box.
+    """The headline findings as clickable cards (Dec 9 fix
+    round, D1) — one card per numbered finding, its headline
+    line showing and its supporting figures behind the click.
 
     The text is per-tenant: the build writes each company's own
     findings (from its own numbers) to ``findings.txt`` in that
     tenant's artifact folder, and the loader puts it in
     ``frames["findings"]``. It only changes when the underlying
-    modelling changes, not per-session.
+    modelling changes, not per-session. Sentences are moved,
+    not rewritten.
     """
-    if findings_text:
-        st.info(findings_text)
+    points = findings_points(findings_text)
+    if not points:
+        return
+    st.subheader("Headline findings")
+    for headline, body in points:
+        with st.expander(headline):
+            body = finding_card_body(headline, body)
+            if body:
+                st.markdown(body)
 
 
 def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
@@ -192,6 +277,15 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
         "shown further down this page."
     )
 
+    # The plain explainer, directly above the table (Dec 9 fix
+    # round, D2): how the tiers are set, in one breath.
+    st.markdown(
+        "The model gives each person a percentage chance of "
+        "leaving within a year. **Above 35%** is High Risk, "
+        "**above 15% up to 35%** is Moderate Risk, and **15% or "
+        "below** is Low Risk."
+    )
+
     # Aggregate per tier. Using a fixed reindex keeps the table in High → Low
     # order regardless of the alphabetical sort the groupby would default to.
     summary = (
@@ -210,7 +304,7 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     table = pd.DataFrame(
         {
             "Tier": summary.index,
-            "Cut-off (chance of leaving within 1 year)": [
+            "Chance of leaving within 1 year": [
                 threshold_lookup[t] for t in summary.index
             ],
             "Employees": summary["count"].astype(int).map("{:,}".format),
@@ -264,9 +358,14 @@ def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
     return agg.reset_index(drop=True)
 
 
-def _segment_detail_text(name: str, share_pct: float, people: int) -> str:
-    """The line a bar click pins under a segment chart."""
-    return f"{name} — {share_pct:.1f}% left · {people:,} people"
+def _segment_detail_text(name: str, share_pct: float, people: int,
+                         left: int) -> str:
+    """The line a bar click pins under a segment chart: the
+    group's size, how many of them left, and the share."""
+    return (
+        f"{name} — {people:,} people in this group; "
+        f"{left:,} of them left ({share_pct:.1f}%)"
+    )
 
 
 def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
@@ -291,16 +390,18 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
     names = [str(g) for g in agg["group"]]
     shares = [round(float(m) * 100, 1) for m in agg["mean"]]
     counts = [int(n) for n in agg["size"]]
+    lefts = [int(round(float(m) * int(n)))
+             for m, n in zip(agg["mean"], agg["size"])]
     max_share = max(shares) if shares else 0.0
     data = [
         {
             "value": share,
             "groupName": name,
             "people": count,
-            "detail": _segment_detail_text(name, share, count),
+            "detail": _segment_detail_text(name, share, count, left),
             "itemStyle": {"color": CHART_ACCENT},
         }
-        for name, share, count in zip(names, shares, counts)
+        for name, share, count, left in zip(names, shares, counts, lefts)
     ]
     return {
         "animation": True,
@@ -409,7 +510,7 @@ def _segment_echarts_document(options: dict, height_px: int,
         f'<div id="{detail_id}" style="font-family: '
         f"'Source Sans Pro', sans-serif; font-size: 14px; "
         f'color: #31333F; padding: 6px 4px 2px 4px;">'
-        f"Click a bar to pin its figures here.</div>"
+        f"Click a bar to find out how many people left.</div>"
         f"<script>\n"
         f"  chart.on('click', function (p) {{\n"
         f"    if (p.data && p.data.detail) {{\n"
@@ -435,12 +536,11 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     """
     st.subheader("Where is attrition concentrated?")
     st.caption(
-        "All years in the data, 2021–2025. Each bar is the share of "
-        "employees in that group who have left; the number to the "
-        "left of each bar is how many people are in that group. "
-        "Start with the groups that have both a high bar and a "
-        "large count. Click a bar to pin its figures under the "
-        "chart."
+        "All years in the data, 2021–2025. Worked out from the "
+        "data: for each group, the share of its people who have "
+        "left. Start with the groups that have both a high bar "
+        "and a large count. Click a bar to find out how many "
+        "people left."
     )
 
     for prefix, title, detail_id in [
@@ -450,6 +550,11 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         agg = segment_breakdown(df, prefix)
         if agg.empty:
             continue
+        st.markdown(
+            "The number beside each bar is how many people are "
+            "in that group; the percentage is the share of them "
+            "who left."
+        )
         # Height grows with the number of groups so bar labels
         # stay readable, as the static figures' height did.
         height_px = int(max(280, 36 * len(agg) + 70))
@@ -641,6 +746,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
+        st.markdown("Click a bar to pin its figures.")
         # v15: the race is a 3D scene now (Melissa's scope: 3D only
         # for the big bar charts) — bars3d.race_html renders the
         # same cumulative frame through a self-sizing HTML frame,
@@ -692,12 +798,18 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     )
     table = pd.concat([table, total_row], ignore_index=True)
 
-    st.caption("Here's a snapshot of above.")
-    st.dataframe(table, hide_index=True, use_container_width=True)
-    st.caption(
-        "Turnover here means the share of that department's people who "
-        f"left, across all {tenant['n_departments']} departments."
-    )
+    # The snapshot table starts hidden (Dec 9 fix round, D4):
+    # the chart comes first; the table is there on demand,
+    # behind a plain control that says what it opens.
+    with st.expander(
+            "Click here to see a snapshot of department sizes "
+            "and who left"):
+        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.caption(
+            "Turnover here means the share of that department's "
+            "people who left, across all "
+            f"{tenant['n_departments']} departments."
+        )
 
 
 def _render_leaving_early(df: pd.DataFrame) -> None:
@@ -761,6 +873,16 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     agg["share_two"] = agg["first_two"] / agg["left"] * 100
     agg = agg.sort_values("share_two", ascending=False)
 
+    st.markdown(
+        "**How to read this table:** *People who left* is "
+        "everyone in that department who has left. *Left in "
+        "first year* is how many of them left before finishing "
+        "a year here. *Left within two years* is how many left "
+        "before finishing two years. *Share of leavers who left "
+        "within two years* is that two-year count as a share of "
+        "the department's leavers — 50% would mean half of the "
+        "people who left went within two years."
+    )
     table = pd.DataFrame(
         {
             "Department": agg["Department"],
@@ -772,7 +894,10 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
             ),
         }
     )
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    # A static table, not a dataframe grid (Dec 9 fix round,
+    # D5): the grid clipped the long headers and cells behind
+    # ellipses; a table wraps every word in full.
+    st.table(table)
     st.caption(
         "Sorted with the department whose leavers are most concentrated "
         "in the first two years at the top — those are the departments "
@@ -810,10 +935,11 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
     """Who left, by group: % who left by gender and by race."""
     st.subheader("Who left, by group")
     st.caption(
-        "The share of each group who actually left. These are real "
-        "outcomes in the data — the Fairness Audit page separately "
-        "checks whether the model's *predictions* treat every "
-        "group fairly."
+        "The share of each group who actually left. Worked out "
+        "from the data: for each group, the share of its people "
+        "who have left. These are real outcomes in the data — "
+        "the Fairness Audit page separately checks whether the "
+        "model's *predictions* treat every group fairly."
     )
     table = group_leaving_table(df)
     display = table.copy()
@@ -829,8 +955,15 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
 # protected characteristics (which reasons.panel_reasons and the
 # Ask-the-Data reasons answer likewise never present as reasons):
 # age and stock options are not shown as overall drivers here, by
-# direction, even though the grouping produces them.
-_GLOBAL_EXCLUDED_KEYS = PROTECTED_KEYS + ("StockOptionLevel",)
+# direction, even though the grouping produces them. The Dec 9
+# fix round (D6) also removes "Total years worked", "Companies
+# worked at before" and "Performance rating" from this chart —
+# they are facts about a person's past, not reasons this chart
+# presents as pushes toward leaving.
+_GLOBAL_EXCLUDED_KEYS = PROTECTED_KEYS + (
+    "StockOptionLevel", "TotalWorkingYears", "NumCompaniesWorked",
+    "PerformanceRating",
+)
 
 
 def _global_reason_name(key: str) -> str:
@@ -904,7 +1037,8 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
         "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
-            "text": "Top 15 reasons people leave, across the whole workforce",
+            "text": (f"Top {len(importance)} reasons people leave, "
+                     "across the whole workforce"),
             "left": "3%",
             "top": 0,
             "textStyle": {
@@ -966,6 +1100,20 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
     }
 
 
+DRIVERS_PROVENANCE = (
+    "The model weighs every reason across everyone who left "
+    "and everyone who stayed — a longer bar is a stronger "
+    "push toward leaving. Nobody was asked why they might "
+    "leave: the app works the reasons out from patterns in "
+    "the data. Some reasons use ratings the company holds "
+    "about each person (their manager, their benefits, their "
+    "team, how appreciated they feel) — the kind of scores "
+    "that come from employee surveys. If a company doesn't "
+    "collect ratings like those, those reasons simply aren't "
+    "used — the app never makes them up."
+)
+
+
 def _render_global_feature_importance(frames: dict, models: dict) -> None:
     """Global feature importance as grouped mean-|SHAP| across the
     test set.
@@ -992,6 +1140,12 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
     height_px = int(max(320, 34 * len(importance) + 90))
     echarts_html(
         _global_importance_echarts_options(importance), height_px)
+    st.markdown(DRIVERS_PROVENANCE)
+    st.markdown(
+        "**What the words mean:** *Their team* is the people "
+        "someone works with day to day — different from their "
+        "department, which is the bigger unit."
+    )
 
 
 def _render_classifier_metrics(frames: dict, models: dict) -> None:
@@ -1032,6 +1186,6 @@ def _render_classifier_metrics(frames: dict, models: dict) -> None:
     m5.metric("AUROC", f"{roc_auc_score(y_test, y_prob):.3f}")
 
     st.caption(
-        f"Tested on the unseen 20% of employees "
-        f"(n={len(y_test)} employees, {int(y_test.sum())} of whom left)."
+        f"Tested on {len(y_test)} employees the model had never "
+        f"seen — {int(y_test.sum())} of them actually left."
     )
