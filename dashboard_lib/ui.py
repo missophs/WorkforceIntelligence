@@ -74,6 +74,16 @@ def tier_threshold_rows() -> list[tuple[str, str]]:
     ]
 
 
+def group_heading(text: str) -> None:
+    """A group heading inside a section (Dec 9 fix round, B1):
+    app blue, bold, ruled underneath — the second level of the
+    app's one heading treatment (section headings wear the navy
+    band; see the app-wide CSS in dashboard.py). ``text`` is
+    plain text and is escaped here."""
+    st.html(
+        f"<div class='wi-group-head'>{_html.escape(text)}</div>")
+
+
 def tier_badge(tier: str) -> str:
     """Return an inline HTML pill coloured by risk tier.
 
