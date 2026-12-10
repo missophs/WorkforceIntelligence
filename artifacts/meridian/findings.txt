@@ -1,7 +1,7 @@
 **Headline findings**
 
-1. **People leave managers — and the other big things the people who chose to leave had in common are ones a company can change.** Nobody was asked why they left. This is counted from the records: people whose manager had already lost the most people chose to leave at 29%, against 4% for people whose manager had lost the fewest. The manager number is not a rating — it is how many of that manager's other people actually chose to leave.
+1. **People leave managers — and the other big things the people who left voluntarily had in common are ones a company can change.** Nobody was asked why they left. This is counted from the records: people whose manager had already lost the most people left voluntarily at 29%, against 4% for people whose manager had lost the fewest. The manager number is not a rating — it is how many of that manager's other people actually left voluntarily.
 
-2. **The first two years are the danger zone.** 51% of the people who chose to leave went within their first two years, so money spent on onboarding and early support does the most good.
+2. **The first two years are the danger zone.** 51% of the people who left voluntarily went within their first two years, so money spent on onboarding and early support does the most good.
 
 3. **The fair model loses nothing.** Leaving gender, age and race out of the when-will-they-leave model did not hurt how well it ranks people by risk (0.78 for the fair model against 0.79 for the full model, on a scale where 0.5 is guessing and 1.0 is perfect) — so the app uses the fair model as the standard one.
