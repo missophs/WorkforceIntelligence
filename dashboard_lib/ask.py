@@ -36,11 +36,13 @@ import pandas as pd
 import streamlit as st
 
 from . import upload_model
-from .best_fix import GATE_TOLERANCE, _apply_lever, applicable_levers, evaluate_levers
+from .best_fix import (GATE_TOLERANCE, _apply_lever, cox_person_fix,
+                       applicable_levers, evaluate_levers,
+                       next_benefits_tier,
+                       stronger_manager_rate)
 from .board import _department_labels, board_numbers, leaver_period_clause, skyline_data, what_changed, yearly_turnover
 from .fairness import _CHECK_NAMES, audit_summary_rows
 from .features import raw_row_to_X, reconstruct_raw_row
-from .hiring import _stage_counts, hiring_takeaway
 from .pay_equity import pay_fix_numbers
 from .overview import grouped_global_importance
 from .reasons import (
@@ -255,16 +257,18 @@ def _dept_checks(df: pd.DataFrame, sub: pd.DataFrame) -> list:
     The pay-band check always runs (the band columns are built
     from the file's own pay for an upload)."""
     checks = []
-    if "ManagerQuality" in df:
+    if "ManagerLeaveRate" in df and "ManagerTeamSize" in df:
+        def _mgr_pct(frame):
+            big = frame["ManagerTeamSize"] - 1 >= 5
+            return float((big & (frame["ManagerLeaveRate"] >= 0.25)).mean()) * 100
         checks.append((
-            "have a manager rated 1 of 4 (the lowest rating)",
-            float((sub["ManagerQuality"] == 1).mean()) * 100,
-            float((df["ManagerQuality"] == 1).mean()) * 100))
-    if "OverTime" in df:
+            "have a manager who had already lost many people",
+            _mgr_pct(sub), _mgr_pct(df)))
+    if "BenefitsCost" in df:
         checks.append((
-            "work regular overtime",
-            float((sub["OverTime"] == 1).mean()) * 100,
-            float((df["OverTime"] == 1).mean()) * 100))
+            "are at the lowest benefits step",
+            float((sub["BenefitsCost"] <= 7800).mean()) * 100,
+            float((df["BenefitsCost"] <= 7800).mean()) * 100))
     checks.append((
         "are paid below the middle of their pay band",
         float((sub["CompaRatio"] < 1.0).mean()) * 100,
@@ -284,7 +288,7 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
     company_pct = float(df["Attrition"].mean()) * 100
     money = {d["name"]: d["dollars"]
              for d in skyline_data(df, risk)}[dept_name]
-    expected = float(sub_risk["AttritionProb1Yr"].sum())
+    expected = float(sub_risk.loc[sub["Attrition"] == 0, "AttritionProb1Yr"].sum())
 
     drivers = []
     checks = _dept_checks(df, sub)
@@ -306,8 +310,8 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
     return (
         f"**{dept_name}** has lost {left} of its {n} people — "
         f"{pct:.1f}%, against {company_pct:.1f}% across the "
-        f"company. The model expects about {expected:.0f} more "
-        f"people to leave there in the next 12 months, putting "
+        f"company. About {expected:.0f} more people there are "
+        f"expected to choose to leave in the next 12 months, putting "
         f"about **${money:,.0f}** of replacement cost at risk. "
         f"{driver_text}"
     )
@@ -328,31 +332,33 @@ def _attention_answer(frames: dict, role: str) -> str:
     if role != "hr":
         n = _active_board_numbers(frames)
         labels = _department_labels(df)
-        high = (risk["RiskTier"] == "High Risk").to_numpy()
+        high = ((risk["RiskTier"] == "High Risk")
+                & (risk["Attrition"] == 0)).to_numpy()
         lines = [ROLE_RESTRICTION_LINE,
                  "At department level, attention belongs here first:"]
         for dept_name, money in n["top_risk_departments"].items():
             count = int((high & (labels == dept_name).to_numpy()).sum())
             lines.append(
                 f"- **{dept_name}** — ${float(money):,.0f} of "
-                f"replacement money at risk, {count} people in the "
+                f"replacement money at risk, {count} "
+                f"{'person' if count == 1 else 'people'} in the "
                 f"High Risk group.")
         return "\n".join(lines)
-    # Current employees only (E1): the list is who to act on,
-    # so it never names someone who has already left.
+    # Current employees only: the list is who to act on, so it
+    # never names someone who has already left.
     current = risk[risk["Attrition"] == 0]
     top = current.sort_values(
         "AttritionProb1Yr", ascending=False).head(5)
     lines = ["These are the people to look at first — the highest "
-             "chances of leaving among the people still here:"]
+             "chance of choosing to leave within a year:"]
     for emp_id, row in top.iterrows():
-        emp_id = int(emp_id)
         lines.append(
             f"- **{df.loc[emp_id, 'Name']}** "
-            f"(#{emp_id:04d}, "
-            f"{decode_onehot(df.loc[emp_id], 'Department')}) — "
-            f"{float(row['AttritionProb1Yr']) * 100:.1f}% chance of "
-            f"leaving within a year, {row['RiskTier']}.")
+            f"(#{int(emp_id):04d}) — "
+            f"{decode_onehot(df.loc[emp_id], 'Department')}: "
+            f"{float(row['AttritionProb1Yr']) * 100:.1f}% chance "
+            f"of choosing to leave within a year, "
+            f"{row['RiskTier']}.")
     return "\n".join(lines)
 
 
@@ -370,28 +376,18 @@ def _employee_parts(frames: dict, models: dict, emp_id: int) -> dict:
     shap_series = _compute_shap(
         models, frames["X_full"], emp_id, str(frames["tenant"]["id"]))
     push, hold = panel_reasons(group_shap_reasons(shap_series, emp_row))
-    if frames.get("upload_mode"):
-        # No raw record exists to rebuild for an uploaded file:
-        # the fix is scored natively on the file's own model.
-        fix_line = upload_model.person_fix_line(frames, models, emp_id)
+    result = cox_person_fix(frames, models, emp_id)
+    if result["rows"]:
+        best = result["rows"][0]
+        fix_line = (
+            f"Best first fix: **{best['fix']}** — their chance "
+            f"of choosing to leave within a year is "
+            f"{best['before'] * 100:.1f}% now and "
+            f"{best['after'] * 100:.1f}% after that one change.")
     else:
-        result = evaluate_levers(models, frames["X_full"], emp_id, emp_row)
-        if result["gate_delta"] > GATE_TOLERANCE:
-            fix_line = (
-                "The Best-Fix Finder can't give a trustworthy fix for "
-                "this person — its check score did not match — so I "
-                "won't quote one.")
-        elif result["rows"]:
-            best = result["rows"][0]
-            fix_line = (
-                f"Best first fix: **{best['fix']}** — the model puts "
-                f"their leaving score at {best['before'] * 100:.1f}% "
-                f"now and {best['after'] * 100:.1f}% after that one "
-                f"change.")
-        else:
-            fix_line = (
-                "None of the five standard single fixes applies to "
-                "this person.")
+        fix_line = (
+            "None of the four standard single fixes applies to "
+            "this person.")
     job_role = decode_onehot(emp_row, "JobRole")
     return {
         "name": str(emp_row["Name"]),
@@ -419,7 +415,7 @@ def _employee_answer(frames: dict, models: dict, emp_id: int) -> str:
     lines = [
         f"**{p['name']}** (#{p['id']:04d}) — "
         f"{place}. "
-        f"{p['tier']}: a {p['prob_pct']:.1f}% chance of leaving "
+        f"{p['tier']}: a {p['prob_pct']:.1f}% chance of choosing to leave "
         f"within a year, and this person {status}."
     ]
     if p["push_labels"]:
@@ -427,7 +423,7 @@ def _employee_answer(frames: dict, models: dict, emp_id: int) -> str:
             "What's pushing them out: "
             + "; ".join(p["push_labels"]) + ".")
     else:
-        lines.append("Nothing in the model is pushing this person "
+        lines.append("Nothing in the records is pushing this person "
                      "toward leaving.")
     # The stay side is published research, not this person's
     # scores (Addition 6): the same line for every person.
@@ -467,7 +463,7 @@ def _changed_answer(frames: dict) -> str:
     else:
         direction = "stayed much the same"
     head = (
-        f"Across the five years, turnover has {direction} — from "
+        f"Across the years in the data, the percentage who left has {direction} — from "
         f"{float(first['Turnover']):.1f}% in {int(first['Year'])} "
         f"to {float(last['Turnover']):.1f}% in {int(last['Year'])}. "
     )
@@ -486,31 +482,27 @@ _LEVER_KEYWORDS = [
     ("benefits", ("benefit",)),
     ("pay", ("pay", "salary")),
     ("overtime", ("overtime",)),
-    ("promotion", ("promot",)),
 ]
 
 _LEVER_GROUP_TEXT = {
-    "manager": "everyone whose manager is rated 1 of 4 (the lowest rating)",
-    "benefits": "everyone whose benefits are below the top level",
-    "pay": "everyone paid below the middle of their pay band",
-    "overtime": "everyone who works regular overtime",
-    "promotion": "everyone who has been waiting for a promotion",
+    "manager": "everyone still here whose manager had already lost many people",
+    "benefits": "everyone still here below the top benefits step",
+    "pay": "everyone still here paid below the middle of their pay band",
+    "overtime": "everyone still here who works regular overtime",
 }
 
 _LEVER_CHANGE_TEXT = {
-    "manager": "moved to a top-rated manager",
-    "benefits": "given a benefits package one level better",
+    "manager": "moved to a manager whose people stay",
+    "benefits": "moved one benefits step up",
     "pay": "raised to the middle of their pay band",
     "overtime": "taken off regular overtime",
-    "promotion": "promoted now (time since last promotion back to zero)",
 }
 
 _LEVER_NOT_APPLICABLE = {
     "pay": "their pay is already at or above the middle of their band",
-    "benefits": "their benefits are already at the top level",
+    "benefits": "their benefits are already at the top step",
     "overtime": "they do not work regular overtime",
-    "promotion": "they have only just been promoted",
-    "manager": "their manager is already top-rated",
+    "manager": "their manager's people already stay, or the team is too small to count",
 }
 
 
@@ -527,66 +519,17 @@ def _detect_lever(qn: str) -> str | None:
 
 def _company_lever_effect(frames: dict, models: dict,
                           lever: str) -> dict | None:
-    """Re-score a whole group under one lever, the Best-Fix way.
-
-    The group is everyone the lever applies to (for managers, the
-    "worst managers" group: everyone whose manager is rated 1 of
-    4). Each person's raw record is rebuilt and changed with
-    :func:`best_fix._apply_lever` — the finder's own edit — then
-    the batch is engineered by the build pipeline's
-    :func:`features.raw_row_to_X` and scored with the same LASSO
-    model and scaler the finder uses. People whose rebuilt
-    baseline fails the finder's own ±0.02 check gate are left out,
-    exactly as the finder refuses to quote for them.
-    """
-    if frames.get("upload_mode"):
-        # An uploaded file has no raw records to rebuild: the
-        # same levers are scored on the file's own model.
-        return upload_model.company_lever_effect(
-            frames, models, lever)
-    df, X_full = frames["df"], frames["X_full"]
-    if lever == "manager":
-        mask = df["ManagerQuality"] == 1
-    elif lever == "benefits":
-        mask = df["BenefitsSatisfaction"] < 4
-    elif lever == "pay":
-        mask = df["CompaRatio"] < 1.0
-    elif lever == "overtime":
-        mask = df["OverTime"] == 1
-    elif lever == "promotion":
-        mask = df["YearsSinceLastPromotion"] > 0
-    else:
-        return None
-    positions = np.flatnonzero(mask.to_numpy())
-    if not len(positions):
-        return None
-    x_columns = list(X_full.columns)
-    raws_base, raws_after = [], []
-    for pos in positions:
-        emp_row = df.iloc[int(pos)]
-        raw = reconstruct_raw_row(emp_row)
-        raws_base.append(raw)
-        raws_after.append(_apply_lever(raw, lever, emp_row))
-    scaler, lasso = models["scaler"], models["lasso"]
-    base = lasso.predict_proba(scaler.transform(
-        raw_row_to_X(pd.concat(raws_base, ignore_index=True),
-                     x_columns)))[:, 1]
-    after = lasso.predict_proba(scaler.transform(
-        raw_row_to_X(pd.concat(raws_after, ignore_index=True),
-                     x_columns)))[:, 1]
-    direct = lasso.predict_proba(
-        scaler.transform(X_full.iloc[positions]))[:, 1]
-    ok = np.abs(base - direct) <= GATE_TOLERANCE
-    if not ok.any():
-        return None
-    delta = base[ok] - after[ok]
-    annual = (df["MonthlyIncome"].to_numpy(dtype=float)[positions][ok]
-              * 12)
-    return {
-        "people": int(ok.sum()),
-        "avoided": float(delta.sum()),
-        "dollars": float((delta * annual).sum()),
-    }
+    """The same lever figures the What we can do to save it
+    page shows: people still here re-scored with one fact
+    changed, on the one-year chance. Chat and page can never
+    quote different numbers for the same lever."""
+    from .roi import lever_figures
+    for row in lever_figures(frames, models)["levers"]:
+        if row["key"] == lever:
+            return {"people": row["people"],
+                    "avoided": row["fewer_leavers"],
+                    "dollars": row["dollars"]}
+    return None
 
 
 def _looks_like_name(tail: str) -> bool:
@@ -613,17 +556,12 @@ def _what_if_answer(frames: dict, models: dict, role: str,
                 "\"What if we fix the worst managers?\"")
         return _person_what_if(frames, models, emp_id, lever)
     lever = lever or "manager"
-    if frames.get("upload_mode") and lever == "promotion":
-        return (
-            "That change can't be tested from this file: it "
-            "doesn't include how long people have waited for a "
-            "promotion, so there is nothing to re-score.")
     effect = _company_lever_effect(frames, models, lever)
     if effect is None:
         return (
-            "That change doesn't apply to anyone here, or the "
-            "model's check scores did not line up well enough to "
-            "quote a figure I trust.")
+            "That change doesn't apply to anyone still here, "
+            "or the check scores did not line up well enough "
+            "to quote a figure I trust.")
     avoided = effect["avoided"]
     if avoided >= 0:
         outcome = (f"about **{avoided:.0f} fewer people leaving** "
@@ -637,8 +575,8 @@ def _what_if_answer(frames: dict, models: dict, role: str,
                    f"replacement costs")
     return (
         f"If {_LEVER_GROUP_TEXT[lever]} ({effect['people']:,} "
-        f"people) were {_LEVER_CHANGE_TEXT[lever]}, the model "
-        f"expects {outcome}. That is the model's estimate, worked "
+        f"people) were {_LEVER_CHANGE_TEXT[lever]}, expect "
+        f"{outcome}. That is an estimate, worked "
         f"out by re-scoring each of those people with just that "
         f"one change — not a promise."
     )
@@ -646,28 +584,23 @@ def _what_if_answer(frames: dict, models: dict, role: str,
 
 def _person_what_if(frames: dict, models: dict, emp_id: int,
                     lever: str | None) -> str:
-    if frames.get("upload_mode"):
-        return upload_model.person_what_if(
-            frames, models, emp_id, lever)
     df = frames["df"]
     emp_row = df.loc[emp_id]
     name = str(emp_row["Name"])
-    result = evaluate_levers(models, frames["X_full"], emp_id, emp_row)
-    if result["gate_delta"] > GATE_TOLERANCE:
-        return (
-            f"The Best-Fix Finder can't give a trustworthy fix "
-            f"for {name} — its check score did not match — so I "
-            f"won't quote one.")
+    result = cox_person_fix(frames, models, emp_id)
     if not result["rows"]:
-        return (f"None of the five standard single fixes applies "
+        return (f"None of the four standard single fixes applies "
                 f"to {name}.")
-    labels = dict(applicable_levers(emp_row))
+    emp2 = emp_row.copy()
+    emp2["_manager_target"] = stronger_manager_rate(df)
+    labels = dict(applicable_levers(emp2))
     if lever is None:
         best = result["rows"][0]
         return (
             f"For {name}, the single change that would help most "
-            f"is: **{best['fix']}** — their leaving score would "
-            f"move from {best['before'] * 100:.1f}% to "
+            f"is: **{best['fix']}** — their chance of choosing "
+            f"to leave within a year would move from "
+            f"{best['before'] * 100:.1f}% to "
             f"{best['after'] * 100:.1f}%.")
     if lever not in labels:
         return (f"That change doesn't apply to {name}: "
@@ -675,10 +608,11 @@ def _person_what_if(frames: dict, models: dict, emp_id: int,
     row = next(r for r in result["rows"]
                if r["fix"] == labels[lever])
     return (
-        f"For {name}, \"{labels[lever].lower()}\" would move "
-        f"their leaving score from {row['before'] * 100:.1f}% to "
+        f'For {name}, "{labels[lever].lower()}" would move '
+        f"their chance of choosing to leave within a year from "
+        f"{row['before'] * 100:.1f}% to "
         f"{row['after'] * 100:.1f}%. The single change that "
-        f"would help them most is \"{result['rows'][0]['fix']}\"."
+        f'would help them most is "{result["rows"][0]["fix"]}".'
     )
 
 
@@ -697,6 +631,9 @@ def _totals_sentence(frames: dict, n: dict) -> str:
         base = f"{n['n_leavers']} people in this file have left"
     else:
         base = f"{n['n_leavers']} people have left"
+    if n.get("n_voluntary") or n.get("n_involuntary"):
+        base += (f" — {n['n_voluntary']} chose to leave and "
+                 f"{n['n_involuntary']} were let go")
     if n["n_latest_year"]:
         year = (n["latest_year"] if frames.get("upload_mode")
                 else 2025)
@@ -711,9 +648,9 @@ def _cost_answer(frames: dict) -> str:
     return (
         f"People who left have cost about "
         f"**${n['total_cost']:,.0f}** in replacement costs — "
-        f"{_totals_sentence(frames, n)} Looking ahead, the "
-        f"model expects about {n['forecast_leavers']:.0f} "
-        f"people to leave in the next 12 months, putting about "
+        f"{_totals_sentence(frames, n)} Looking ahead, about "
+        f"{n['forecast_leavers']:.0f} people still here are "
+        f"expected to choose to leave in the next 12 months, putting about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement cost "
         f"at risk."
     )
@@ -750,7 +687,7 @@ def _fairness_answer(frames: dict) -> str:
         (row["Protected characteristic"], plain)
         for row in rows
         for column, plain in _CHECK_NAMES
-        if row[column] == "FLAG"
+        if row[column] == "Flag"
     ]
     passed = total - len(flagged)
     head = (
@@ -775,31 +712,14 @@ def _fairness_answer(frames: dict) -> str:
 
 
 def _pay_answer(frames: dict) -> str:
-    """(h) Pay — the summary figures + the pointer to the full audit."""
     numbers = pay_fix_numbers(frames["df"])
     return (
-        f"Fixing pay — lifting everyone paid below the middle of "
-        f"their pay band up to that middle — would cost about "
-        f"**${numbers['cost']:,.0f}** a year, covering "
-        f"{numbers['people']:,} people. That is "
-        f"{numbers['pct_of_payroll']:.1f}% of the total pay bill."
-        f"\n\n{PAY_POINTER}"
-    )
+        f"**{numbers['people']:,} people still here** are "
+        f"paid below the middle of their pay band. Pay "
+        f"below the band middle is one of the facts the "
+        f"people who chose to leave had in common."
+        f"\n\n{PAY_POINTER}")
 
-
-def _hiring_answer(frames: dict) -> str:
-    """(i) Hiring — the funnel numbers."""
-    hiring = frames["hiring"]
-    counts = _stage_counts(hiring)
-    stages = ", ".join(
-        f"{int(counts[s]):,} {label}"
-        for s, label in [("Applied", "applied"),
-                         ("Screened", "were screened"),
-                         ("Interviewed", "were interviewed"),
-                         ("Offer", "got an offer"),
-                         ("Hired", "were hired")])
-    takeaway = hiring_takeaway(hiring)
-    return f"{takeaway}\n\nStage by stage: {stages}."
 
 
 def _stay_answer(frames: dict) -> str:
@@ -866,31 +786,39 @@ def _reasons_answer(frames: dict, models: dict) -> str:
     # Past-pattern phrasing (Addition 8): these are patterns
     # among the people who left, not predictions.
     return (
-        f"The biggest things the people who left had in "
-        f"common, across the whole workforce, are: "
-        f"{listing}.{closing}"
+        f"Nobody was asked why they left. The biggest "
+        f"things the people who chose to leave had in "
+        f"common, worked out from patterns in the records, "
+        f"are: {listing}.{closing} There are no ratings "
+        f"and no survey scores behind these — every fact "
+        f"is a hard record."
     )
 
 
 def _benefits_answer(frames: dict) -> str:
-    """(l) Benefits — the coverage-tier costs from the ROI page."""
+    df = frames["df"]
+    if "BenefitsCost" in df:
+        current = df[df["Attrition"] != 1]
+        avg = float(current["BenefitsCost"].mean())
+        low = int((current["BenefitsCost"] <= 7800).sum())
+        return (
+            f"Benefits cost is in dollars a year in the "
+            f"records — no rating. People still here "
+            f"average **${avg:,.0f}** a year, and {low:,} "
+            f"are at the lowest step ($7,800). The steps "
+            f"are $7,800, $14,200, $15,600 and $19,500.")
     blended = round(benefits_blended_cost(), -1)
-    tiers = "; ".join(
-        f"{name} ${cost:,.0f} ({share * 100:.0f}% of employees)"
-        for name, cost, share in BENEFITS_TIERS)
     return (
-        f"Health coverage adds about **${blended:,.0f}** per "
-        f"employee per year on average, on top of salary. By "
-        f"coverage: {tiers}. Those are the planning assumptions "
-        f"used in this app, set out on the ROI Calculator page."
-    )
-
+        f"This file doesn't include benefits cost. The "
+        f"steps used in the loaded records run from "
+        f"$7,800 to $19,500 a year, averaging about "
+        f"${blended:,.0f}.")
 
 # ---------------------------------------------------------------------------
 # The answerer — intent patterns over the families above
 # ---------------------------------------------------------------------------
 
-_WHAT_IF_VERBS = ("fix", "improve", "raise", "stop", "promote",
+_WHAT_IF_VERBS = ("fix", "improve", "raise", "stop",
                   "move", "change", "give")
 
 
@@ -987,11 +915,12 @@ def answer_question(question: str, frames: dict, models: dict,
             or "equity" in q_tokens or "salary" in q_tokens):
         return _pay_answer(frames)
 
-    # (i) Hiring.
+    # Hiring/candidates are talent acquisition, not this app.
     if ("hir" in qn or "applicant" in qn or "candidate" in qn
             or "funnel" in q_tokens or "recruit" in qn):
-        return _hiring_answer(frames)
-
+        return ("That is talent acquisition — this app "
+                "covers who left, who might leave next, and "
+                "what that costs.")
     # (j) How long people stay / leaving early.
     if ("how long" in qn or "stay" in q_tokens or "early" in q_tokens
             or "tenure" in q_tokens or "first year" in qn
@@ -1060,6 +989,8 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
                         else int(yearly.iloc[-1]["Year"])),
         "n_latest_year": int(n["n_latest_year"]),
         "latest_year_cost": float(n["latest_year_cost"]),
+        "n_voluntary": int(n.get("n_voluntary", 0)),
+        "n_involuntary": int(n.get("n_involuntary", 0)),
         "forecast_leavers": float(n["forecast_leavers"]),
         "dollars_at_risk": float(n["dollars_at_risk"]),
     }
@@ -1098,7 +1029,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
             "people": int(len(sub)),
             "left": left,
             "pct": (left / len(sub) * 100) if len(sub) else 0.0,
-            "expected": float(sub_risk["AttritionProb1Yr"].sum()),
+            "expected": float(sub_risk.loc[sub["Attrition"] == 0, "AttritionProb1Yr"].sum()),
             "money": float(money_by_dept[dept_name]),
             "driver_text": driver_text,
         })
@@ -1131,8 +1062,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
 
     # Company-wide what-ifs, precomputed per lever.
     whatif = {}
-    for lever in ("manager", "benefits", "pay", "overtime",
-                  "promotion"):
+    for lever in ("manager", "benefits", "pay", "overtime"):
         effect = _company_lever_effect(frames, models, lever)
         whatif[lever] = (None if effect is None else {
             "group_text": _LEVER_GROUP_TEXT[lever],
@@ -1150,7 +1080,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
          "check": plain}
         for row in rows
         for column, plain in _CHECK_NAMES
-        if row[column] == "FLAG"
+        if row[column] == "Flag"
     ]
     pack["fairness"] = {
         "total": len(_CHECK_NAMES) * len(rows),
@@ -1170,19 +1100,6 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
         "people": int(pay["people"]),
         "pct": float(pay["pct_of_payroll"]),
         "pointer": PAY_POINTER,
-    }
-
-    # Hiring funnel.
-    counts = _stage_counts(frames["hiring"])
-    pack["hiring"] = {
-        "takeaway": hiring_takeaway(frames["hiring"]),
-        "stages": [
-            ["applied", int(counts["Applied"])],
-            ["were screened", int(counts["Screened"])],
-            ["were interviewed", int(counts["Interviewed"])],
-            ["got an offer", int(counts["Offer"])],
-            ["were hired", int(counts["Hired"])],
-        ],
     }
 
     # Staying / leaving early (the _stay_answer definitions:
@@ -1265,7 +1182,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
     else:
         # Department-level attention, exactly as _attention_answer
         # computes it for non-HR roles.
-        high = (risk["RiskTier"] == "High Risk").to_numpy()
+        high = ((risk["RiskTier"] == "High Risk") & (risk["Attrition"] == 0)).to_numpy()
         pack["attention_departments"] = [
             {
                 "name": str(dept_name),
@@ -1296,7 +1213,7 @@ def render_ask_the_data(frames: dict, models: dict, role: str) -> None:
     history: list[dict] = st.session_state.setdefault("ask_history", [])
 
     st.markdown(
-        "Ask a question about this company's numbers, in plain "
+        "Ask a question about these numbers, in plain "
         "words, and the app answers from the same figures shown on "
         "the other pages — worked out live from the figures. Tap a "
         "suggested question or type your own below."
@@ -1314,7 +1231,7 @@ def render_ask_the_data(frames: dict, models: dict, role: str) -> None:
                 chip, key=f"ask_chip_{tenant_id}_{role}_{i}"):
             pending = chip
 
-    typed = st.chat_input("Ask about this company's numbers…")
+    typed = st.chat_input("Ask about these numbers…")
     question = typed or pending
     if question:
         history.append({"role": "user", "content": question})

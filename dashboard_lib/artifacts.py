@@ -2,7 +2,7 @@
 
 Multi-tenant: every company ("tenant") has a sealed artifact folder,
 ``artifacts/<tenant_id>/`` — its own processed frame, its own trained
-models, its own hiring data, plus a ``tenant.json`` (display metadata)
+models, plus a ``tenant.json`` (display metadata)
 and a ``findings.txt`` (that tenant's headline-findings text). All
 loaders take the tenant id and are wrapped in Streamlit cache
 decorators keyed by it, so heavy work (parquet reads, joblib
@@ -76,10 +76,6 @@ def load_frames(tenant_id: str = DEFAULT_TENANT_ID) -> dict[str, object]:
         "risk": pl.read_parquet(art / "risk_scores.parquet").to_pandas(),
         # Log-rank test summary across every stratification studied.
         "logrank": pl.read_parquet(art / "logrank_results.parquet").to_pandas(),
-        # Hiring funnel: one row per candidate, and one row per job
-        # posting. Generated alongside the workforce data by build_bigco.py.
-        "hiring": pd.read_parquet(art / "hiring_funnel.parquet"),
-        "postings": pd.read_parquet(art / "hiring_postings.parquet"),
         # Tenant display metadata + this tenant's headline-findings
         # text (Overview tab). Both are written by the build, per
         # tenant, so no number or company name is shared across tenants.

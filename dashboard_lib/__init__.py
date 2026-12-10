@@ -22,6 +22,5 @@ readable in isolation:
     survival          — "Survival Curves" tab
     fairness          — "Fairness Audit" tab
     pay_equity        — "Pay & Equity" tab
-    hiring            — "Hiring Funnel" tab
     roi               — "ROI Calculator" tab
 """

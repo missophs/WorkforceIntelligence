@@ -36,7 +36,8 @@ from .bars3d import trend_html
 from .config import CHART_ACCENT, CHART_GRID
 from .skyline import prepare_buildings, skyline_html
 from .ui import (
-    count_up_metric, echarts_timeline, info_card, js_fn, noticed_box,
+    count_up_metric, direction_line, echarts_timeline, info_card,
+    js_fn, noticed_box,
 )
 
 REPLACEMENT_MULTIPLIER = 1.0
@@ -119,16 +120,18 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     exit_year = df["ExitYear"].to_numpy(dtype=float)
     prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
     tier = risk["RiskTier"].to_numpy()
-    rating = df["PerformanceRating"].to_numpy()
 
     total_cost = float((annual[is_leaver] * REPLACEMENT_MULTIPLIER).sum())
     latest_mask = is_leaver & (exit_year == LATEST_YEAR)
     latest_cost = float(
         (annual[latest_mask] * REPLACEMENT_MULTIPLIER).sum())
 
-    forecast_leavers = float(prob.sum())
+    # Forecast counts people still here only.
+    current = ~is_leaver
+    forecast_leavers = float(prob[current].sum())
     dollars_at_risk = float(
-        (prob * annual * REPLACEMENT_MULTIPLIER).sum())
+        (prob[current] * annual[current]
+         * REPLACEMENT_MULTIPLIER).sum())
     # The same sums at the research range's ends — half and
     # twice a year's pay — computed from the same salary data.
     total_cost_low = float(
@@ -136,9 +139,11 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     total_cost_high = float(
         (annual[is_leaver] * RANGE_HIGH_MULTIPLIER).sum())
     dollars_at_risk_low = float(
-        (prob * annual * RANGE_LOW_MULTIPLIER).sum())
+        (prob[current] * annual[current]
+         * RANGE_LOW_MULTIPLIER).sum())
     dollars_at_risk_high = float(
-        (prob * annual * RANGE_HIGH_MULTIPLIER).sum())
+        (prob[current] * annual[current]
+         * RANGE_HIGH_MULTIPLIER).sum())
     # The same forecast split by job level — identical inputs and
     # arithmetic, just grouped, so the level rows sum back to the
     # two headline figures exactly.
@@ -146,28 +151,30 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     forecast_by_level = (
         pd.DataFrame({
             "Level": level,
-            "People expected to leave": prob,
+            "People expected to leave": np.where(current, prob, 0.0),
             "Replacement money at risk": (
-                prob * annual * REPLACEMENT_MULTIPLIER),
+                np.where(current, prob, 0.0) * annual
+                * REPLACEMENT_MULTIPLIER),
         })
         .groupby("Level").sum()
         .reindex([1, 2, 3, 4, 5]).fillna(0.0)
     )
     risk_by_dept = (
         pd.DataFrame({"Department": dept,
-                      "at_risk": prob * annual * REPLACEMENT_MULTIPLIER})
+                      "at_risk": np.where(current, prob, 0.0)
+                      * annual * REPLACEMENT_MULTIPLIER})
         .groupby("Department")["at_risk"].sum()
         .sort_values(ascending=False)
     )
 
-    strong = rating == 4
+    strong = df["YearsAtCompany"].to_numpy(dtype=float) >= 5
     strong_share_all = float(strong.mean() * 100)
     strong_share_leavers = float(strong[is_leaver].mean() * 100)
     strong_leavers_tenure = (
         df.loc[is_leaver & strong, "YearsAtCompany"]
         .astype(float).mean()
     )
-    strong_high_risk = int((strong & (tier == "High Risk")).sum())
+    strong_high_risk = int((strong & current & (tier == "High Risk")).sum())
     strong_leavers_by_dept = (
         pd.DataFrame({"Department": dept[is_leaver & strong]})
         .value_counts("Department")
@@ -220,6 +227,11 @@ def board_numbers(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
         "total_cost_low": total_cost_low,
         "total_cost_high": total_cost_high,
         "n_leavers": int(is_leaver.sum()),
+        "n_voluntary": int((df.get("LeftKind", "") == "Voluntary").sum())
+        if "LeftKind" in df else 0,
+        "n_involuntary": int(
+            (df.get("LeftKind", "") == "Involuntary").sum())
+        if "LeftKind" in df else 0,
         "latest_year_cost": latest_cost,
         "n_latest_year": int(latest_mask.sum()),
         "forecast_leavers": forecast_leavers,
@@ -314,12 +326,14 @@ def what_changed(df: pd.DataFrame) -> dict:
             fall = entry
     rise_line = (
         f"**Biggest rise in leavers:** {rise['department']} — "
-        f"{rise['to']} people left in {last_year}, up from "
+        f"{rise['to']} {'person' if rise['to'] == 1 else 'people'} "
+        f"left in {last_year}, up from "
         f"{rise['from']} in {prev_year}."
         if rise is not None else None)
     fall_line = (
         f"**Biggest fall in leavers:** {fall['department']} — "
-        f"{fall['to']} people left in {last_year}, down from "
+        f"{fall['to']} {'person' if fall['to'] == 1 else 'people'} "
+        f"left in {last_year}, down from "
         f"{fall['from']} in {prev_year}."
         if fall is not None else None)
     return {
@@ -344,10 +358,15 @@ def skyline_data(df: pd.DataFrame, risk: pd.DataFrame) -> list[dict]:
     dept = _department_labels(df)
     annual = df["MonthlyIncome"].to_numpy(dtype=float) * 12
     prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
+    current = (df["Attrition"] != 1).to_numpy()
+    voluntary = ((df["Attrition"] == 1)
+                 & (df.get("LeftKind", "") == "Voluntary")) \
+        if "LeftKind" in df else (df["Attrition"] == 1)
     frame = pd.DataFrame({
         "Department": dept,
-        "at_risk": prob * annual * REPLACEMENT_MULTIPLIER,
-        "left": (df["Attrition"] == 1).astype(float),
+        "at_risk": np.where(current, prob, 0.0) * annual
+        * REPLACEMENT_MULTIPLIER,
+        "left": voluntary.astype(float),
     })
     agg = (frame.groupby("Department")
            .agg(dollars=("at_risk", "sum"), rate=("left", "mean"),
@@ -380,8 +399,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         trend_words = (f"turnover is **broadly flat** — about "
                        f"{first:.1f}% in {TREND_YEARS[0]} and {last:.1f}% "
                        f"in {TREND_YEARS[-1]}")
-    # How long the top performers who left had been at the company —
-    # losing someone hurts more when they carried years of know-how.
+    # How long the experienced people who left had been here.
     tenure_words = ""
     if n.get("strong_leavers_avg_tenure") is not None:
         tenure_words = (
@@ -389,18 +407,18 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
             f"{n['strong_leavers_avg_tenure']:.1f} years on average")
     if n["strong_share_leavers"] > n["strong_share_all"]:
         regretted_words = (
-            f"**the company is losing its best people faster than "
-            f"everyone else**: {n['strong_share_leavers']:.0f}% of the "
-            f"people who left were top performers (rated 4 of 4), "
-            f"against {n['strong_share_all']:.0f}% of the whole "
-            f"workforce{tenure_words}")
+            f"**experienced people are leaving faster than "
+            f"everyone else**: {n['strong_share_leavers']:.0f}% of "
+            f"the people who left had been here five years or "
+            f"more, against {n['strong_share_all']:.0f}% of the "
+            f"whole workforce{tenure_words}")
     else:
         regretted_words = (
-            f"top performers are **not** leaving faster than everyone "
-            f"else: {n['strong_share_leavers']:.0f}% of the people who "
-            f"left were rated 4 of 4, against "
-            f"{n['strong_share_all']:.0f}% of the whole workforce"
-            f"{tenure_words}")
+            f"experienced people are **not** leaving faster than "
+            f"everyone else: {n['strong_share_leavers']:.0f}% of "
+            f"the people who left had been here five years or "
+            f"more, against {n['strong_share_all']:.0f}% of the "
+            f"whole workforce{tenure_words}")
     top_dept = str(n["top_risk_departments"].index[0])
     top_money = float(n["top_risk_departments"].iloc[0])
     return (
@@ -410,8 +428,10 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"({TREND_YEARS[0]}–{TREND_YEARS[-1]}), including "
         f"**${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
-        f"alone. On trend, {trend_words}. On quality, {regretted_words}. "
-        f"Looking ahead, the fair model expects about "
+        f"alone. Of the people who left, {n.get('n_voluntary', 0)} "
+        f"chose to leave and {n.get('n_involuntary', 0)} were let go. "
+        f"On trend, {trend_words}. {regretted_words}. "
+        f"Looking ahead, about "
         f"**{n['forecast_leavers']:.0f} people to leave in the next "
         f"12 months**, "
         f"putting about **${n['dollars_at_risk']:,.0f}** of replacement "
@@ -458,7 +478,7 @@ def _split_sentences(text: str) -> list[str]:
 _SUMMARY_CARD_TITLES = (
     "The manager effect",
     "Other reasons a company can change",
-    "Losing our best people",
+    "Losing experienced people",
     "By department",
 )
 
@@ -486,6 +506,7 @@ def _summary_card_groups(findings_text: str) -> list[tuple[str, list[str]]]:
     point = _first_finding_point(findings_text)
     if not point:
         return []
+    return []  # one plain paragraph; no regrouped cards
     groups: dict[str, list[str]] = {t: [] for t in _SUMMARY_CARD_TITLES}
     manager, other, best, dept = _SUMMARY_CARD_TITLES
     for sentence in _split_sentences(point):
@@ -528,14 +549,17 @@ def what_to_do_first(n: dict) -> str:
         f"replacement money at risk sits there — more than in any "
         f"other department — so a retention effort pays back "
         f"fastest there.\n"
-        f"2. **Hold on to top performers.** "
-        f"{n['strong_leavers_n']} people rated 4 of 4 have already "
-        f"left, and {n['strong_high_risk']} more are in the High "
-        f"Risk group now.\n"
-        f"3. **Fix pay where it is furthest below band.** In "
-        f"{n['worst_below_dept']}, {n['worst_below_pct']:.1f}% of "
-        f"people are paid below their own pay band — the worst "
-        f"share in the company.\n\n"
+        f"2. **Hold on to experienced people.** "
+        f"{n['strong_leavers_n']} people with five years or more "
+        f"here have already left, and {n['strong_high_risk']} "
+        f"more experienced "
+        f"{'person is' if n['strong_high_risk'] == 1 else 'people are'} "
+        f"in the High Risk group now.\n"
+        f"3. **Fix pay where it is furthest below the band "
+        f"middle.** In {n['worst_below_dept']}, "
+        f"{n['worst_below_pct']:.1f}% of people are paid below "
+        f"the middle of their pay band — the highest percentage "
+        f"in the company.\n\n"
         f"And doing nothing has a price: about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement cost is "
         f"at risk over the next 12 months, from about "
@@ -561,6 +585,47 @@ INTRO_PARAGRAPH = (
     "reasons (the explainer is called SHAP), show when someone "
     "is likely to leave, and check the model treats every group "
     "fairly — before any action is taken."
+)
+
+HOW_THIS_WORKS = (
+    "**Where the information comes from.** One list of people "
+    "records: everyone who worked at the company during the "
+    "period, including the people who left, who stay on the "
+    "list marked as left, with the year they left and how "
+    "they left — voluntary (they chose to go) or involuntary "
+    "(the company ended it). Each row holds hard records a "
+    "company already has: department, job, level, monthly "
+    "pay, years at the company, who their manager is, "
+    "overtime, and benefits cost in dollars. There are no "
+    "ratings and no survey scores anywhere in this app, and "
+    "nobody is asked anything.\n\n"
+    "**Who might leave next.** The app learns from what "
+    "actually happened — everyone who chose to leave, "
+    "everyone who stayed, and what the leavers had in "
+    "common — then scores each person still here by how "
+    "closely they match that pattern. The percentage is "
+    "their chance of choosing to leave within one year. "
+    "Above 35% is High Risk, above 15% up to 35% is "
+    "Moderate, 15% or below is Low. The reasons under a "
+    "person are their own facts, biggest push first. Even "
+    "the manager number is counted: how many of that "
+    "manager's other people chose to leave. A score is a "
+    "pattern match, not a certainty.\n\n"
+    "**The money.** Replacing a person who leaves is costed "
+    "at one year of their pay, with the range from half to "
+    "twice a year's pay shown beside it. Money at risk adds "
+    "up, for everyone still here, their chance of leaving "
+    "times what replacing them would cost.\n\n"
+    "**The pages.** Why People Leave separates who already "
+    "left from who might leave next. Risk Explorer looks at "
+    "one person still here at a time. Survival Curves "
+    "compare when two groups tend to leave. Fairness Audit "
+    "checks the model treats every group fairly — gender, "
+    "age and race are never part of a person's score. Pay & "
+    "Equity shows where pay sits against the band middle "
+    "and links to the full pay audit. What we can do to "
+    "save it ranks the levers by the dollars each one "
+    "protects. Export takes the lists out as spreadsheets."
 )
 
 HERO_NAVY = "#10243E"
@@ -717,7 +782,8 @@ def early_warning(df: pd.DataFrame, risk: pd.DataFrame) -> dict:
     their first year — is the closest count), how many of them
     are in the High Risk group, and the three highest-risk
     names with their chances."""
-    is_new = (df["YearsAtCompany"] == 0).to_numpy()
+    is_new = ((df["YearsAtCompany"] == 0)
+              & (df["Attrition"] != 1)).to_numpy()
     prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
     tier = risk["RiskTier"].to_numpy()
     names = df["Name"].astype(str).to_numpy()
@@ -738,12 +804,19 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
     detailed sections use, kept short: this box is the summary
     layer, the sections below are the evidence."""
     bullets: list[str] = []
-    mq = df.groupby("ManagerQuality")["Attrition"].mean() * 100
-    if 1 in mq.index and 4 in mq.index:
-        bullets.append(
-            f"**People leave managers:** {mq.loc[1]:.0f}% of "
-            f"people with a 1-of-4 manager left, against "
-            f"{mq.loc[4]:.0f}% with a 4-of-4 manager.")
+    if "ManagerLeaveRate" in df and "ManagerTeamSize" in df:
+        big = df["ManagerTeamSize"] >= 6
+        rate = df["ManagerLeaveRate"]
+        vol = df.get("VoluntaryExit", df["Attrition"]).astype(float)
+        if big.sum() >= 20:
+            hi = vol[big & (rate >= rate[big].quantile(0.75))].mean() * 100
+            lo = vol[big & (rate <= rate[big].quantile(0.25))].mean() * 100
+            bullets.append(
+                f"**People leave managers:** people whose manager "
+                f"had already lost the most people chose to leave "
+                f"at {hi:.0f}%, against {lo:.0f}% for people whose "
+                f"manager had lost the fewest. That manager number "
+                f"is counted from the records, not a rating.")
     early = float(df.loc[df["YearsAtCompany"] <= 2,
                          "Attrition"].mean() * 100)
     rest = float(df.loc[df["YearsAtCompany"] > 2,
@@ -752,18 +825,11 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
         f"**People left early:** {early:.0f}% of people in "
         f"their first two years left, against {rest:.0f}% of "
         f"everyone else.")
-    if n["strong_share_leavers"] > n["strong_share_all"]:
-        bullets.append(
-            f"**Losing our best people:** top performers are "
-            f"{n['strong_share_leavers']:.0f}% of everyone who "
-            f"left, against {n['strong_share_all']:.0f}% of the "
-            f"workforce.")
-    else:
-        bullets.append(
-            f"**Top performers:** "
-            f"{n['strong_share_leavers']:.0f}% of the people who "
-            f"left were top performers, against "
-            f"{n['strong_share_all']:.0f}% of the workforce.")
+    bullets.append(
+        f"**Experienced people:** "
+        f"{n['strong_share_leavers']:.0f}% of the people who "
+        f"left had been here five years or more, against "
+        f"{n['strong_share_all']:.0f}% of the workforce.")
     if n["rising_dept"] is not None:
         bullets.append(
             f"**Fastest-rising turnover:** {n['rising_dept']} — "
@@ -771,10 +837,10 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             f"{TREND_YEARS[0]}.")
     if n["most_strong_losses_dept"] is not None:
         bullets.append(
-            f"**Most top performers lost:** "
+            f"**Most experienced people lost:** "
             f"{n['most_strong_losses_dept']} — "
-            f"{n['most_strong_losses_n']} people rated 4 of 4 "
-            f"left from there.")
+            f"{n['most_strong_losses_n']} people with five years "
+            f"or more here left from there.")
     bullets.append(
         f"**Pay furthest below band:** {n['worst_below_dept']} "
         f"— {n['worst_below_pct']:.1f}% of its people are paid "
@@ -807,20 +873,13 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
 # ---------------------------------------------------------------------------
 
 FILE_COLUMNS = [
-    "Name", "Department", "Manager", "Job level", "Monthly pay",
-    "Years at company", "Left", "Year left", "Gender", "Age",
-    "Race",
-    # The rating / overtime columns (Dec 9, the upload-drives-
-    # everything build): optional like the rest, each used by
-    # the model only when the file carries it.
-    "Manager rating", "Works overtime", "Benefits rating",
-    "Feeling appreciated", "Culture score", "Team score",
-    "Work-life balance score",
-    # How each leaver left (Dec 9, Addition 4B): voluntary /
-    # involuntary, parsed tolerantly — see left_kind. When the
-    # column is present the prediction model is trained on the
-    # voluntary leavers only; when it is absent, nothing about
-    # the split is shown or claimed.
+    "Name", "Department", "Manager", "Job role", "Job level",
+    "Monthly pay", "Years at company", "Left", "Year left",
+    "Gender", "Age", "Race", "Works overtime",
+    "Benefits cost",
+    # How each leaver left: voluntary / involuntary. The
+    # records loaded up will have it; predictions learn from
+    # the voluntary leavers only.
     "How they left",
 ]
 
@@ -961,40 +1020,23 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
             "Age": int(rng.randint(22, 63)),
             "Race": _EXAMPLE_RACES[i % len(_EXAMPLE_RACES)],
         })
-    frame = pd.DataFrame(
-        rows, columns=[c for c in FILE_COLUMNS
-                       if c not in _EXAMPLE_RATING_COLUMNS])
-    # The rating / overtime columns come from a SEPARATE seeded
-    # stream, conditioned on each person's Left status (leavers
-    # skew to 1–2 manager ratings, stayers to 3–4), so every
-    # existing column above — and every Overview figure the
-    # tests pin from them — stays exactly as it was.
+    frame = pd.DataFrame(rows)
     rng2 = np.random.RandomState(20261209)
     left = (frame["Left"] == "Yes").to_numpy()
     n = len(frame)
-
-    def _rating(p_left, p_stay):
-        return np.where(
-            left,
-            rng2.choice([1, 2, 3, 4], size=n, p=p_left),
-            rng2.choice([1, 2, 3, 4], size=n, p=p_stay))
-
-    frame["Manager rating"] = _rating(
-        [0.55, 0.30, 0.10, 0.05], [0.06, 0.24, 0.38, 0.32])
+    frame["Job role"] = [
+        {"Engineering": "Software Engineer", "Sales": "Sales Representative",
+         "Customer Support": "Support Representative",
+         "Operations": "Operations Analyst", "Finance": "Accountant",
+         "Human Resources": "HR Coordinator",
+         "Marketing": "Marketing Specialist",
+         "Warehouse": "Warehouse Associate"}[d]
+        for d in frame["Department"]]
     frame["Works overtime"] = np.where(
-        rng2.uniform(size=n) < np.where(left, 0.55, 0.30),
-        "Yes", "No")
-    frame["Benefits rating"] = _rating(
-        [0.30, 0.35, 0.25, 0.10], [0.08, 0.27, 0.40, 0.25])
-    frame["Work-life balance score"] = _rating(
-        [0.30, 0.35, 0.25, 0.10], [0.08, 0.27, 0.40, 0.25])
-    # How each leaver left (Dec 9, Addition 4B): about 4 in 5
-    # leavers voluntary, drawn from the same separate stream;
-    # people still here carry no value. (The feeling-score
-    # columns — Feeling appreciated, Culture score, Team
-    # score — came out of the demo files in Addition 6: the
-    # app does not rate how people feel. The upload spec still
-    # accepts them when a company's file carries them.)
+        rng2.uniform(size=n) < np.where(left, 0.55, 0.30), "Yes", "No")
+    frame["Benefits cost"] = rng2.choice(
+        [7800, 14200, 15600, 19500], size=n,
+        p=[0.42, 0.12, 0.18, 0.28])
     frame["How they left"] = np.where(
         left,
         np.where(rng2.uniform(size=n) < 0.80,
@@ -1003,20 +1045,7 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
     return frame[_EXAMPLE_COLUMNS]
 
 
-# The columns the rating stream above fills in (kept out of the
-# row dicts so the base generator's stream is untouched).
-_EXAMPLE_RATING_COLUMNS = [
-    "Manager rating", "Works overtime", "Benefits rating",
-    "Work-life balance score", "How they left",
-]
-
-# The columns the demo file carries: the full spec minus the
-# feeling-score columns removed in Addition 6.
-_EXAMPLE_COLUMNS = [
-    c for c in FILE_COLUMNS
-    if c not in ("Feeling appreciated", "Culture score",
-                 "Team score")
-]
+_EXAMPLE_COLUMNS = list(FILE_COLUMNS)
 
 
 def example_file_csv() -> bytes:
@@ -1120,19 +1149,28 @@ def file_numbers(frame: pd.DataFrame) -> dict:
     dollars_at_risk_high = float(
         rate * annual[stayers].sum() * RANGE_HIGH_MULTIPLIER)
 
+    if "How they left" in frame:
+        vol_left = left & (frame["How they left"].map(left_kind)
+                           == "Voluntary")
+    else:
+        vol_left = left
     dept_frame = pd.DataFrame({
         "Department": frame["Department"].astype(str),
         "annual": annual, "left": left.astype(float),
+        "vol_left": vol_left.astype(float),
     })
     departments = []
     for name, sub in dept_frame.groupby("Department"):
         d_left = int(sub["left"].sum())
         d_people = int(len(sub))
-        d_rate = d_left / d_people if d_people else 0.0
+        d_rate = (float(sub["vol_left"].sum()) / d_people
+                  if d_people else 0.0)
         d_stayers = sub.loc[sub["left"] == 0]
         departments.append({
             "name": str(name), "people": d_people,
-            "left": d_left, "rate": float(d_rate),
+            "left": d_left,
+            "vol_left": int(sub["vol_left"].sum()),
+            "rate": float(d_rate),
             "dollars": float(d_rate * d_stayers["annual"].sum()
                              * REPLACEMENT_MULTIPLIER),
         })
@@ -1527,17 +1565,17 @@ def render_year_picker(parsed: dict | None,
     if st.session_state.get("overview_year") not in options:
         st.session_state["overview_year"] = ALL_YEARS_OPTION
     with st.sidebar:
-        st.caption(records_years_line(picker_years(parsed, frames)))
+        st.markdown(records_years_line(picker_years(parsed, frames)))
         st.selectbox(
             "Which year's numbers do you want to see?",
             options, key="overview_year")
-        st.caption(
+        st.markdown(
             "Pick one year to see that year's numbers on "
             "the Overview; All years together shows the "
             "totals for the whole period. This only changes "
             "the Overview \u2014 the other pages always use all "
-            "the years. To see your own company's numbers, "
-            "drop your file in on the Overview page.")
+            "the years. To see numbers from a people file, "
+            "drop it in on the Overview page.")
 
 
 def render_board_view(frames: dict, role: str = "hr",
@@ -1603,6 +1641,15 @@ def render_board_view(frames: dict, role: str = "hr",
     # 2. The intro paragraph, in Melissa's exact words.
     st.markdown(INTRO_PARAGRAPH)
 
+    # 2b. The opening overview (Dec 10): where the information
+    # comes from and how every number is calculated, before
+    # anyone starts reading the pages. Method only — no
+    # headline figures before an upload.
+    with st.expander(
+            "How this works — where the numbers come from and "
+            "how they are calculated"):
+        st.markdown(HOW_THIS_WORKS)
+
     # 3. The way in — the reader's own file.
     _render_input_block(parsed, file_mode, upload_name)
 
@@ -1651,7 +1698,9 @@ def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
         f"**{ew['count']} people** are in their first year "
         f"here — the data counts whole years, so this is the "
         f"closest count to the first 90 days — and "
-        f"**{ew['high']} of them are in the High Risk group.**"
+        f"**{ew['high']} of them "
+        f"{'is' if ew['high'] == 1 else 'are'} in the High "
+        f"Risk group.**"
     ]
     if role == "hr" and ew["top"]:
         lines.append(
@@ -1710,7 +1759,7 @@ def _render_kpis(n: dict, yf: dict | None = None) -> None:
         count_up_metric(
             "People expected to leave, next 12 months",
             n["forecast_leavers"], "int",
-            "from the fair model's chances",
+            "people still here",
         )
     with c4:
         count_up_metric(
@@ -1812,8 +1861,8 @@ def _render_input_block(parsed: dict | None,
     # column lists, not headings.
     st.markdown(ONE_LIST_LINE)
     st.markdown(VOLUNTARY_KIND_LINE)
-    st.caption(
-        "Export this file from your HR system "
+    st.markdown(
+        "Export this file from an HR system "
         "(Workday, ADP, BambooHR).")
     st.file_uploader(
         "Upload your people file",
@@ -1854,18 +1903,19 @@ def _render_file_sections(parsed: dict,
     fn = parsed["numbers"]
     st.subheader("Where the money is at risk")
     st.markdown(
-        "Each building is a department in your file. Taller "
-        "means more money at risk if people leave. Orange marks "
-        "the department losing the biggest percentage of its "
-        "people. Click a building to see its figures."
+        "Each building is a department. Taller "
+        "means more money at risk if people choose to leave. "
+        "Orange marks the department losing the biggest "
+        "percentage of its people to choosing to leave."
     )
+    direction_line("Click a building to see its figures.")
     skyline_html(prepare_buildings(fn["departments"]))
     table = pd.DataFrame({
         "Department": [d["name"] for d in fn["departments"]],
         "People": [f"{d['people']:,}" for d in fn["departments"]],
         "People who left": [
             f"{d['left']:,}" for d in fn["departments"]],
-        "Percentage who left": [
+        "Percentage who chose to leave": [
             f"{d['rate'] * 100:.1f}%" for d in fn["departments"]],
         "Replacement money at risk": [
             f"${d['dollars']:,.0f}" for d in fn["departments"]],
@@ -1884,14 +1934,16 @@ def _render_file_sections(parsed: dict,
             "People who left": trend[
                 "Left during the year"].astype(int)
                 .map("{:,}".format),
-            "Turnover": trend["Turnover"].map("{:.1f}%".format),
+            "Percentage who left": trend["Turnover"].map("{:.1f}%".format),
         })
         st.dataframe(ttable, hide_index=True,
                      use_container_width=True)
-        st.caption(
+        st.markdown(
             "Worked out from the Year left column: everyone "
             "still here, plus everyone who left in that year or "
             "later, counts as employed that year.")
+        direction_line(
+            "Click a bar to see that year's figures.")
         trend_html(trend, fn["trend_costs"], sel_year)
 
 
@@ -1953,11 +2005,12 @@ def _render_what_changed(df: pd.DataFrame) -> None:
 def _render_forecast(n: dict) -> None:
     """Expected leavers and dollars at risk, with the top departments."""
     st.subheader("What is coming next — the next 12 months")
-    st.caption(
-        "The fair model gives every current employee a chance of "
-        "leaving within a year. Adding those chances up gives the "
-        "expected number of people leaving; weighting each chance "
-        "by that person's pay gives the replacement money at risk."
+    st.markdown(
+        "Every person still here has a percentage chance of "
+        "choosing to leave within a year. Adding those chances "
+        "up gives the expected number of people leaving; "
+        "weighting each chance by that person's pay gives the "
+        "replacement money at risk."
     )
     top = n["top_risk_departments"]
     table = pd.DataFrame(
@@ -1969,8 +2022,8 @@ def _render_forecast(n: dict) -> None:
         }
     )
     st.markdown(
-        f"The company should expect about "
-        f"**{n['forecast_leavers']:.0f} people to leave** in the "
+        f"Expect about "
+        f"**{n['forecast_leavers']:.0f} people still here to choose to leave** in the "
         f"next 12 months if nothing changes, putting about "
         f"**${n['dollars_at_risk']:,.0f}** at risk."
     )
@@ -2002,41 +2055,27 @@ def _render_forecast(n: dict) -> None:
 
 
 def _render_regretted_loss(n: dict) -> None:
-    """Are we losing our best people? Top performers (rating 4)."""
-    st.subheader("Are we losing our best people?")
-    st.caption(
-        "\"Strong performers\" here means a performance rating of 4 "
-        "out of 4 — the top rating. Losing them hurts most: they are "
-        "the hardest to replace and the easiest for other employers "
-        "to poach."
-    )
+    """Are we losing experienced people? Five years or more here."""
+    st.subheader("Are we losing experienced people?")
+    st.markdown(
+        "Experienced here means five years or more at the "
+        "company — a hard record, not a rating. Losing them "
+        "hurts most: they carry the know-how.")
     c1, c2, c3 = st.columns(3)
-    c1.metric(
-        "Top performers in the workforce",
-        f"{n['strong_share_all']:.0f}%",
-        "of everyone",
-    )
-    c2.metric(
-        "Top performers among the leavers",
-        f"{n['strong_share_leavers']:.0f}%",
-        f"{n['strong_leavers_n']} people left",
-    )
-    c3.metric(
-        "Top performers at High Risk now",
-        f"{n['strong_high_risk']}",
-        "still here, but flagged",
-    )
+    c1.metric("Experienced people in the workforce",
+              f"{n['strong_share_all']:.0f}%", "of everyone")
+    c2.metric("Experienced people among the leavers",
+              f"{n['strong_share_leavers']:.0f}%",
+              f"{n['strong_leavers_n']} people left")
+    c3.metric("Experienced people at High Risk now",
+              f"{n['strong_high_risk']}", "still here, but flagged")
     if len(n["strong_leavers_by_dept"]):
         top = n["strong_leavers_by_dept"].head(5)
-        table = pd.DataFrame(
-            {
-                "Department": top.index,
-                "Top performers who left": [
-                    f"{v:,}" for v in top.to_numpy()
-                ],
-            }
-        )
-        st.markdown("**Where the top performers were lost:**")
+        table = pd.DataFrame({
+            "Department": top.index,
+            "Experienced people who left": [
+                f"{v:,}" for v in top.to_numpy()]})
+        st.markdown("**Where the experienced people were lost:**")
         st.dataframe(table, hide_index=True, use_container_width=True)
 
 
@@ -2154,7 +2193,7 @@ def _render_trend(n: dict, hold_year: int | None = None) -> None:
                 "Employed during the year"].astype(int).map("{:,}".format),
             "People who left": trend[
                 "Left during the year"].astype(int).map("{:,}".format),
-            "Turnover": trend["Turnover"].map("{:.1f}%".format),
+            "Percentage who left": trend["Turnover"].map("{:.1f}%".format),
         }
     )
     st.dataframe(table, hide_index=True, use_container_width=True)
@@ -2165,6 +2204,7 @@ def _render_trend(n: dict, hold_year: int | None = None) -> None:
     # options builder above stays as the reference series the
     # figures tests assert the 3D payload against. The year's
     # replacement costs ride along for the click popup.
+    direction_line("Click a bar to see that year's figures.")
     trend_html(trend, n.get("trend_costs"), hold_year)
 
 
@@ -2181,10 +2221,10 @@ def _render_watchouts(n: dict) -> None:
         )
     if n["most_strong_losses_dept"] is not None:
         st.markdown(
-            f"- **Losing the most top performers:** "
+            f"- **Losing the most experienced people:** "
             f"{n['most_strong_losses_dept']} — "
-            f"{n['most_strong_losses_n']} people rated 4 of 4 left "
-            f"from this department."
+            f"{n['most_strong_losses_n']} people with five years "
+            f"or more here left from this department."
         )
     st.markdown(
         f"- **Pay furthest below band:** {n['worst_below_dept']} — "
