@@ -338,8 +338,41 @@ div[data-testid="stPills"] {
   padding-bottom: 8px;
   margin-bottom: 4px;
 }
-div[data-testid="stCaptionContainer"] p {
+/* One text colour (Dec 10 round, item 11; verification fix):
+   body, caption, alert and widget-label text are all #31333F.
+   Streamlit's defaults fight this in three places — captions
+   carry reduced opacity (the light-gray subtitle under the
+   title), info/success alerts tint their text blue/green (the
+   blue "How to use the dashboard" guide), and widget labels
+   fade — so each is pinned here. Links, blue sub-headings and
+   buttons keep their colours; the navy h3 band's white text is
+   pinned by its own rule below. */
+div[data-testid="stMarkdownContainer"] p,
+div[data-testid="stMarkdownContainer"] li {
   color: #31333F;
+}
+div[data-testid="stCaptionContainer"],
+div[data-testid="stCaptionContainer"] p {
+  color: #31333F !important;
+  opacity: 1 !important;
+}
+div[data-testid="stAlert"] p,
+div[data-testid="stAlert"] li,
+div[data-testid="stAlert"] strong {
+  color: #31333F !important;
+}
+div[data-testid="stWidgetLabel"] p,
+div[data-testid="stExpander"] summary p {
+  color: #31333F !important;
+  opacity: 1 !important;
+}
+/* Room at the foot of every page for the floating Ask Chat
+   button (fixed bottom-right, ~92px up, 80px tall): scrolled
+   to the end, the last lines sit clear of it instead of
+   hiding underneath. */
+div[data-testid="stMainBlockContainer"],
+.block-container {
+  padding-bottom: 220px;
 }
 div[data-testid="stPills"] button:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
@@ -355,10 +388,16 @@ div[data-testid="stButton"] button:hover {
    every page, instead of plain black text. st.subheader and
    markdown ### both render as h3; #### sub-headings take the
    app blue. */
+/* The padding is !important with a container-qualified
+   selector (Dec 10 verification): Streamlit's own heading
+   styles outrank a bare h3 rule and zero the horizontal
+   padding, which left the first letter flush against the
+   band's left edge even though this rule asked for 18px. */
+div[data-testid="stMarkdownContainer"] h3,
 h3 {
   background: #10243E;
   color: #FFFFFF !important;
-  padding: 10px 18px;
+  padding: 10px 18px !important;
   border-radius: 8px;
   font-size: 1.08rem !important;
   line-height: 1.35;
