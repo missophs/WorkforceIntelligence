@@ -27,8 +27,7 @@ small and easy to navigate:
         survival.py        — "Survival Curves" tab
         fairness.py        — "Fairness Audit" tab
         pay_equity.py      — "Pay & Equity" tab
-        hiring.py          — "Hiring Funnel" tab
-        roi.py             — "ROI Calculator" tab
+        roi.py             — "What we can do to save it" tab
         ask.py             — the chat widget's fact pack and
                              reference answerer (deterministic —
                              no language model, no API key)
@@ -60,7 +59,6 @@ from dashboard_lib.board import (
 )
 from dashboard_lib.export_page import render_export_page
 from dashboard_lib.fairness import render_fairness_audit
-from dashboard_lib.hiring import render_hiring_funnel
 from dashboard_lib.overview import render_overview
 from dashboard_lib.pay_equity import render_pay_equity
 from dashboard_lib.risk_explorer import render_risk_explorer
@@ -124,8 +122,8 @@ def _render_login_screen() -> None:
     """Login wall: shown instead of any data when login is on."""
     st.title("Workforce Intelligence")
     st.info(
-        "**This dashboard is private.** Please log in to see your "
-        "company's pages. You will be sent to the sign-in provider "
+        "**This dashboard is private.** Please log in to see the "
+        "pages. You will be sent to the sign-in provider "
         "and brought straight back here."
     )
     if hasattr(st, "login"):
@@ -217,9 +215,10 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
     return {
         "board": (
             "**Overview** — the one-page summary for the top of the "
-            "company: what people leaving costs, what is coming in the "
-            "next 12 months, whether the company is losing its best "
-            "people, the trend over the last five years, and three "
+            "company: what people leaving costs, how many chose to "
+            "leave and how many were let go, what is coming in the "
+            "next 12 months, whether experienced people are leaving, "
+            "the trend, and three "
             "watch-outs drawn automatically from the data. Just read "
             "it."
         ),
@@ -227,22 +226,19 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "**Why People Leave** — read the headline findings box first, then the "
             "four numbers at the top. Scroll down to see which departments "
             "and jobs lose the most people, how many leavers went early, "
-            "and what drives people to leave overall."
+            "and what the people who left had in common."
         ),
         "risk": (
-            "**Risk Explorer** — look at one employee at a time. First use "
-            "the filters in the **left sidebar**: *Risk tier* (High, Moderate, "
-            "or Low), *Department* (you can pick one or more "
-            "departments), *Gender (women / men)*, "
-            "*Age group*, "
-            "*Overtime*, *Years at company*, and "
-            "the sort order. Then pick a person from the **Select an "
-            "employee** list in the main area to see why they are at risk "
-            "and what to do about it — and, at the bottom, their Exit "
-            "Story and the Best-Fix Finder, which tests five single "
-            "changes (pay, benefits, overtime, promotion, a stronger "
-            "manager) and shows which one the model says would help "
-            "most."
+            "**Risk Explorer** — look at one person still here "
+            "at a time. The filters are at the top of that page: "
+            "risk group, department, and the other choices there. "
+            "Then pick a person to see their percentage chance of "
+            "choosing to leave within a year, the reasons from "
+            "their own facts, what to do, their story, and the "
+            "Best-Fix Finder, which tests four single changes "
+            "(pay to the band middle, the next benefits step, no "
+            "overtime, a manager whose people stay) and shows "
+            "which one would help most."
         ),
         "survival": (
             "**Survival Curves** — use the **Compare two groups of "
@@ -260,16 +256,13 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "sit below the middle of their pay band, why pay is part of why people left, "
             "and a link at the bottom to the full pay audit."
         ),
-        "hiring": (
-            "**Hiring Funnel** — how hiring works: follow candidates "
-            "from applying to being hired, see which sources send the "
-            "people who get hired, and how long filling a job takes."
-        ),
         "roi": (
-            "**ROI Calculator** — pick the risk groups to act on, then "
-            "move the sliders: how well the help works, what it costs per "
-            "person, and what it costs to replace someone who leaves. The "
-            "money result updates as you move them."
+            "**What we can do to save it** — the money at risk "
+            "if people leave, then the levers ranked by the "
+            "dollars each one protects: stronger managers, "
+            "first-two-years support, pay below the band middle, "
+            "overtime, and benefits. Each lever is worked out "
+            "by re-scoring the real people it touches."
         ),
         "export": (
             "**Export** — take the app's lists and summaries out "
@@ -346,7 +339,7 @@ div[data-testid="stPills"] {
   margin-bottom: 4px;
 }
 div[data-testid="stCaptionContainer"] p {
-  color: #4A4D57;
+  color: #31333F;
 }
 div[data-testid="stPills"] button:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
@@ -365,7 +358,7 @@ div[data-testid="stButton"] button:hover {
 h3 {
   background: #10243E;
   color: #FFFFFF !important;
-  padding: 9px 14px;
+  padding: 10px 18px;
   border-radius: 8px;
   font-size: 1.08rem !important;
   line-height: 1.35;
@@ -663,22 +656,16 @@ def main() -> None:
 
     visible = tabs_for_role(role)
 
-    # The ACTIVE DATASET (Dec 9, the upload-drives-everything
-    # build): by default the general dataset loaded above.
-    # When the reader has dropped in a valid people file, a
-    # dataset is built FROM THE FILE (cached by the file's
-    # hash) and every page, the chat and Export read from it
-    # instead — only the Hiring page keeps the general hiring
-    # records, because a people file holds no postings. "←
-    # Back" on the Overview clears the upload, and the whole
-    # app returns to the general dataset.
+    # The ACTIVE DATASET: by default the loaded records.
+    # When a valid people file is dropped in, a dataset is
+    # built FROM THE FILE (cached by the file's hash) and
+    # every page, the chat and Export read from it instead.
+    # "← Back" on the Overview clears the upload.
     active_frames, active_models = frames, models
     if file_mode:
         bundle = upload_dataset(parsed_upload["frame"])
         if bundle is not None:
             active_frames = dict(bundle["frames"])
-            active_frames["hiring"] = frames["hiring"]
-            active_frames["postings"] = frames["postings"]
             active_models = bundle["models"]
 
     st.markdown(_NAV_CSS, unsafe_allow_html=True)
@@ -745,7 +732,7 @@ def main() -> None:
         # file's counts with the plain line, never fake scores.
         # (Pay & Equity still renders from the file's own pay
         # bands below — band position needs no model — and
-        # Hiring and Export have their own counts handling.)
+        # Export has its own counts handling.)
         render_counts_page(active_frames)
     elif page == "overview":
         render_overview(active_frames, active_models)
@@ -757,10 +744,8 @@ def main() -> None:
         render_fairness_audit(active_frames)
     elif page == "pay_equity":
         render_pay_equity(active_frames)
-    elif page == "hiring":
-        render_hiring_funnel(active_frames)
     elif page == "roi":
-        render_roi_calculator(active_frames)
+        render_roi_calculator(active_frames, active_models)
     elif page == "export":
         render_export_page(active_frames, role)
     _render_page_footer(visible, page)
