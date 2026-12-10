@@ -15,7 +15,7 @@ from .features import BENEFITS_TIERS, MIN_MANAGER_OTHERS, raw_row_to_X, reconstr
 
 GATE_TOLERANCE = 0.02
 # A manager whose people stay: 4% of their other people
-# chose to leave. Callers may pass the workforce's own
+# left voluntarily. Callers may pass the workforce's own
 # stronger-manager rate instead.
 DEFAULT_MANAGER_TARGET = 0.04
 
@@ -109,7 +109,7 @@ def stronger_manager_rate(df: pd.DataFrame) -> float:
 
 def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
     """One person's four single changes, re-scored as the same
-    percentage chance of choosing to leave within one year the
+    percentage chance of leaving voluntarily within one year the
     rest of the app shows — never a different score. Works for
     the built-in records and an uploaded file alike."""
     df = frames["df"].reset_index(drop=True)
@@ -162,7 +162,7 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
         "changes, one at a time — pay to the band middle, "
         "the next benefits step, no regular overtime, a "
         "manager whose people stay — and works out their "
-        "chance of choosing to leave again after each one. "
+        "chance of leaving voluntarily again after each one. "
         "Nothing else about the person changes.")
     result = cox_person_fix(frames, models, emp_id)
     if result["gate_delta"] > GATE_TOLERANCE:
@@ -183,7 +183,7 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
         return
     table = pd.DataFrame({
         "One change, on its own": [r["fix"] for r in result["rows"]],
-        "Chance of choosing to leave now": [
+        "Chance of leaving voluntarily now": [
             f"{r['before'] * 100:.1f}%" for r in result["rows"]],
         "After the change": [
             f"{r['after'] * 100:.1f}%" for r in result["rows"]],

@@ -1,8 +1,8 @@
 """Exit Story — one person's facts, told plainly.
 
 Pressures and anchors come from the grouped reasons (hard
-records only): a manager whose other people chose to
-leave, overtime, pay against the band middle, benefits
+records only): a manager whose other people left
+voluntarily, overtime, pay against the band middle, benefits
 cost in dollars, years in the job. Nobody was asked
 anything; there are no ratings or feeling scores.
 """
@@ -120,7 +120,7 @@ def _pressure_clauses(emp_row, shap_series, peers):
         candidates.append((strength("YearsAtCompany"),
                            "they are still in their first two "
                            "years here — when people are most "
-                           "likely to choose to leave"))
+                           "likely to leave voluntarily"))
     candidates = [c for c in candidates if c[0] > 0] or candidates
     candidates.sort(key=lambda t: t[0], reverse=True)
     return [t for _, t in candidates[:3]]
@@ -161,7 +161,7 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers,
         f"{dept}, at job level {int(emp_row.get('JobLevel', 1))}. "
         f"They have been here for "
         f"{_years_or_less(emp_row.get('YearsAtCompany', 0))}, and "
-        f"their chance of choosing to leave within a year is "
+        f"their chance of leaving voluntarily within a year is "
         f"{float(emp_risk['AttritionProb1Yr']) * 100:.1f}% — "
         f"{emp_risk['RiskTier']}."]
     pressures = _pressure_clauses(emp_row, shap_series, peers)
@@ -181,7 +181,7 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers,
     tier = str(emp_risk["RiskTier"])
     if tier == "High Risk":
         sentences.append(
-            "Put together, choosing to leave looks like a "
+            "Put together, leaving voluntarily looks like a "
             "real, near-term possibility for this person.")
     elif tier == "Moderate Risk":
         sentences.append(
@@ -223,7 +223,7 @@ def render_exit_story(frames, emp_id, emp_row, emp_risk,
     st.markdown(
         f"- **Pay:** ${peers['income']:,.0f} a month — more "
         f"than {peers['pay_percentile']:.0f}% of these peers.\n"
-        f"- **Chance of choosing to leave within a year:** "
+        f"- **Chance of leaving voluntarily within a year:** "
         f"{peers['emp_prob_pct']:.1f}%, against an average of "
         f"{peers['peer_avg_prob_pct']:.1f}% for the group.\n"
         f"- **Benefits cost:** "

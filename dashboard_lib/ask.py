@@ -311,7 +311,7 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
         f"**{dept_name}** has lost {left} of its {n} people — "
         f"{pct:.1f}%, against {company_pct:.1f}% across the "
         f"company. About {expected:.0f} more people there are "
-        f"expected to choose to leave in the next 12 months, putting "
+        f"expected to leave voluntarily in the next 12 months, putting "
         f"about **${money:,.0f}** of replacement cost at risk. "
         f"{driver_text}"
     )
@@ -350,14 +350,14 @@ def _attention_answer(frames: dict, role: str) -> str:
     top = current.sort_values(
         "AttritionProb1Yr", ascending=False).head(5)
     lines = ["These are the people to look at first — the highest "
-             "chance of choosing to leave within a year:"]
+             "chance of leaving voluntarily within a year:"]
     for emp_id, row in top.iterrows():
         lines.append(
             f"- **{df.loc[emp_id, 'Name']}** "
             f"(#{int(emp_id):04d}) — "
             f"{decode_onehot(df.loc[emp_id], 'Department')}: "
             f"{float(row['AttritionProb1Yr']) * 100:.1f}% chance "
-            f"of choosing to leave within a year, "
+            f"of leaving voluntarily within a year, "
             f"{row['RiskTier']}.")
     return "\n".join(lines)
 
@@ -381,7 +381,7 @@ def _employee_parts(frames: dict, models: dict, emp_id: int) -> dict:
         best = result["rows"][0]
         fix_line = (
             f"Best first fix: **{best['fix']}** — their chance "
-            f"of choosing to leave within a year is "
+            f"of leaving voluntarily within a year is "
             f"{best['before'] * 100:.1f}% now and "
             f"{best['after'] * 100:.1f}% after that one change.")
     else:
@@ -415,7 +415,7 @@ def _employee_answer(frames: dict, models: dict, emp_id: int) -> str:
     lines = [
         f"**{p['name']}** (#{p['id']:04d}) — "
         f"{place}. "
-        f"{p['tier']}: a {p['prob_pct']:.1f}% chance of choosing to leave "
+        f"{p['tier']}: a {p['prob_pct']:.1f}% chance of leaving voluntarily "
         f"within a year, and this person {status}."
     ]
     if p["push_labels"]:
@@ -598,8 +598,8 @@ def _person_what_if(frames: dict, models: dict, emp_id: int,
         best = result["rows"][0]
         return (
             f"For {name}, the single change that would help most "
-            f"is: **{best['fix']}** — their chance of choosing "
-            f"to leave within a year would move from "
+            f"is: **{best['fix']}** — their chance of leaving "
+            f"voluntarily within a year would move from "
             f"{best['before'] * 100:.1f}% to "
             f"{best['after'] * 100:.1f}%.")
     if lever not in labels:
@@ -609,7 +609,7 @@ def _person_what_if(frames: dict, models: dict, emp_id: int,
                if r["fix"] == labels[lever])
     return (
         f'For {name}, "{labels[lever].lower()}" would move '
-        f"their chance of choosing to leave within a year from "
+        f"their chance of leaving voluntarily within a year from "
         f"{row['before'] * 100:.1f}% to "
         f"{row['after'] * 100:.1f}%. The single change that "
         f'would help them most is "{result["rows"][0]["fix"]}".'
@@ -632,8 +632,8 @@ def _totals_sentence(frames: dict, n: dict) -> str:
     else:
         base = f"{n['n_leavers']} people have left"
     if n.get("n_voluntary") or n.get("n_involuntary"):
-        base += (f" — {n['n_voluntary']} chose to leave and "
-                 f"{n['n_involuntary']} were let go")
+        base += (f" — {n['n_voluntary']} voluntary and "
+                 f"{n['n_involuntary']} involuntary")
     if n["n_latest_year"]:
         year = (n["latest_year"] if frames.get("upload_mode")
                 else 2025)
@@ -650,7 +650,7 @@ def _cost_answer(frames: dict) -> str:
         f"**${n['total_cost']:,.0f}** in replacement costs — "
         f"{_totals_sentence(frames, n)} Looking ahead, about "
         f"{n['forecast_leavers']:.0f} people still here are "
-        f"expected to choose to leave in the next 12 months, putting about "
+        f"expected to leave voluntarily in the next 12 months, putting about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement cost "
         f"at risk."
     )
@@ -717,7 +717,7 @@ def _pay_answer(frames: dict) -> str:
         f"**{numbers['people']:,} people still here** are "
         f"paid below the middle of their pay band. Pay "
         f"below the band middle is one of the facts the "
-        f"people who chose to leave had in common."
+        f"people who left voluntarily had in common."
         f"\n\n{PAY_POINTER}")
 
 
@@ -787,7 +787,7 @@ def _reasons_answer(frames: dict, models: dict) -> str:
     # among the people who left, not predictions.
     return (
         f"Nobody was asked why they left. The biggest "
-        f"things the people who chose to leave had in "
+        f"things the people who left voluntarily had in "
         f"common, worked out from patterns in the records, "
         f"are: {listing}.{closing} There are no ratings "
         f"and no survey scores behind these — every fact "

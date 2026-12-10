@@ -429,7 +429,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"**${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
         f"alone. Of the people who left, {n.get('n_voluntary', 0)} "
-        f"chose to leave and {n.get('n_involuntary', 0)} were let go. "
+        f"voluntary and {n.get('n_involuntary', 0)} involuntary. "
         f"On trend, {trend_words}. {regretted_words}. "
         f"Looking ahead, about "
         f"**{n['forecast_leavers']:.0f} people to leave in the next "
@@ -592,7 +592,7 @@ HOW_THIS_WORKS = (
     "records: everyone who worked at the company during the "
     "period, including the people who left, who stay on the "
     "list marked as left, with the year they left and how "
-    "they left — voluntary (they chose to go) or involuntary "
+    "they left — voluntary (they decided to go) or involuntary "
     "(the company ended it). Each row holds hard records a "
     "company already has: department, job, level, monthly "
     "pay, years at the company, who their manager is, "
@@ -600,16 +600,16 @@ HOW_THIS_WORKS = (
     "ratings and no survey scores anywhere in this app, and "
     "nobody is asked anything.\n\n"
     "**Who might leave next.** The app learns from what "
-    "actually happened — everyone who chose to leave, "
+    "actually happened — everyone who left voluntarily, "
     "everyone who stayed, and what the leavers had in "
     "common — then scores each person still here by how "
     "closely they match that pattern. The percentage is "
-    "their chance of choosing to leave within one year. "
+    "their chance of leaving voluntarily within one year. "
     "Above 35% is High Risk, above 15% up to 35% is "
     "Moderate, 15% or below is Low. The reasons under a "
     "person are their own facts, biggest push first. Even "
     "the manager number is counted: how many of that "
-    "manager's other people chose to leave. A score is a "
+    "manager's other people left voluntarily. A score is a "
     "pattern match, not a certainty.\n\n"
     "**The money.** Replacing a person who leaves is costed "
     "at one year of their pay, with the range from half to "
@@ -813,7 +813,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             lo = vol[big & (rate <= rate[big].quantile(0.25))].mean() * 100
             bullets.append(
                 f"**People leave managers:** people whose manager "
-                f"had already lost the most people chose to leave "
+                f"had already lost the most people left voluntarily "
                 f"at {hi:.0f}%, against {lo:.0f}% for people whose "
                 f"manager had lost the fewest. That manager number "
                 f"is counted from the records, not a rating.")
@@ -898,8 +898,8 @@ ONE_LIST_LINE = (
 # (Dec 9, Addition 4B).
 VOLUNTARY_KIND_LINE = (
     "If you know it, the 'How they left' column says how "
-    "each person who left went: voluntary means they chose "
-    "to go; involuntary means the company ended it."
+    "each person who left went: voluntary means they "
+    "decided to go; involuntary means the company ended it."
 )
 
 
@@ -1828,8 +1828,8 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
             line = f"{fn['n_leavers']} people left"
             if period:
                 line += f", {period}"
-            line += (f" — {split['voluntary']} chose to leave, "
-                     f"{split['involuntary']} were let go")
+            line += (f" — {split['voluntary']} voluntary, "
+                     f"{split['involuntary']} involuntary")
             if split["unrecorded"]:
                 line += (f", and {split['unrecorded']} have no "
                          "reason recorded")
@@ -1904,9 +1904,9 @@ def _render_file_sections(parsed: dict,
     st.subheader("Where the money is at risk")
     st.markdown(
         "Each building is a department. Taller "
-        "means more money at risk if people choose to leave. "
+        "means more money at risk if people leave voluntarily. "
         "Orange marks the department losing the biggest "
-        "percentage of its people to choosing to leave."
+        "percentage of its people to voluntary departures."
     )
     direction_line("Click a building to see its figures.")
     skyline_html(prepare_buildings(fn["departments"]))
@@ -1915,7 +1915,7 @@ def _render_file_sections(parsed: dict,
         "People": [f"{d['people']:,}" for d in fn["departments"]],
         "People who left": [
             f"{d['left']:,}" for d in fn["departments"]],
-        "Percentage who chose to leave": [
+        "Percentage who left voluntarily": [
             f"{d['rate'] * 100:.1f}%" for d in fn["departments"]],
         "Replacement money at risk": [
             f"${d['dollars']:,.0f}" for d in fn["departments"]],
@@ -2007,7 +2007,7 @@ def _render_forecast(n: dict) -> None:
     st.subheader("What is coming next — the next 12 months")
     st.markdown(
         "Every person still here has a percentage chance of "
-        "choosing to leave within a year. Adding those chances "
+        "leaving voluntarily within a year. Adding those chances "
         "up gives the expected number of people leaving; "
         "weighting each chance by that person's pay gives the "
         "replacement money at risk."
@@ -2023,7 +2023,7 @@ def _render_forecast(n: dict) -> None:
     )
     st.markdown(
         f"Expect about "
-        f"**{n['forecast_leavers']:.0f} people still here to choose to leave** in the "
+        f"**{n['forecast_leavers']:.0f} people still here to leave voluntarily** in the "
         f"next 12 months if nothing changes, putting about "
         f"**${n['dollars_at_risk']:,.0f}** at risk."
     )

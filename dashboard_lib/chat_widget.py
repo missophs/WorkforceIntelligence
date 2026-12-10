@@ -391,7 +391,7 @@ function attentionAnswer(){
   if(PACK.attention){
     const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
       pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
-      " chance of choosing to leave within a year, " + p.tier + ".");
+      " chance of leaving voluntarily within a year, " + p.tier + ".");
     return "**Start with the people at the top of the risk list.**\\n\\n" +
       lines.join("\\n");
   }
@@ -421,8 +421,8 @@ function costAnswer(){
     ? " people in this file have left" : " people have left");
   if(b.period_clause) totals += ", " + b.period_clause;
   if(b.n_voluntary || b.n_involuntary)
-    totals += " — " + b.n_voluntary + " chose to leave and " +
-      b.n_involuntary + " were let go";
+    totals += " — " + b.n_voluntary + " voluntary and " +
+      b.n_involuntary + " involuntary";
   if(b.n_latest_year > 0)
     totals += ", including " + b.n_latest_year + " in " +
       b.latest_year + " alone (" + money(b.latest_year_cost) + ")";
@@ -431,7 +431,7 @@ function costAnswer(){
     money(b.total_cost) + " in replacement costs** — " + totals +
     " Looking ahead, about " +
     Math.round(b.forecast_leavers) + " people still here are " +
-    "expected to choose to leave in the " +
+    "expected to leave voluntarily in the " +
     "next 12 months, putting about **" + money(b.dollars_at_risk) +
     "** of replacement cost at risk.";
 }
@@ -462,7 +462,7 @@ function payAnswer(){
   return "**" + p.people.toLocaleString("en-US") +
     " people still here are paid below the middle of " +
     "their pay band.** Pay below the band middle is one " +
-    "of the facts the people who chose to leave had in " +
+    "of the facts the people who left voluntarily had in " +
     "common.\\n\\n" + p.pointer;
 }
 
@@ -491,7 +491,7 @@ function reasonsAnswer(){
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
   const head = "**Nobody was asked why they left. The biggest " +
-    "things the people who chose to leave had in common, " +
+    "things the people who left voluntarily had in common, " +
     "worked out from patterns in the records, are: " +
     listing + ".** There are no ratings and no survey " +
     "scores behind these — every fact is a hard record.";
