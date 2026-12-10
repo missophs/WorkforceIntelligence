@@ -261,9 +261,62 @@ def _options_script(options: dict) -> str:
     not JSON: functions sit unquoted where ECharts expects them.
     """
     def _confine(node):
+        """Layout guard applied to every chart this helper draws.
+
+        Two live defects (Dec 10 verification) are fixed here, in
+        one place, so no chart can reintroduce them:
+
+        * Popups ran off the page edge. ``confine`` alone cannot
+          help when the tooltip text is one long unwrapped line
+          wider than the chart — the box must also wrap, capped
+          at 340px, so confinement has a box that fits.
+        * Y-axis titles were clipped on the left ("ercentage…").
+          ECharts' ``containLabel`` reserves room for tick labels
+          but not for the axis *name*, and a name at the default
+          end position extends left past the container edge.
+          Names therefore sit centred along their axis (rotated
+          on the y-axis) with a gap that clears the tick labels,
+          and the grid keeps enough margin outside the labels
+          for the name to live in.
+        """
         if isinstance(node, dict):
-            if "tooltip" in node and isinstance(node["tooltip"], dict):
-                node["tooltip"].setdefault("confine", True)
+            tooltip = node.get("tooltip")
+            if isinstance(tooltip, dict):
+                tooltip.setdefault("confine", True)
+                tooltip.setdefault(
+                    "extraCssText",
+                    "max-width:340px;white-space:normal;"
+                    "word-break:break-word;")
+            for axis_key, rotate, gap in (
+                    ("yAxis", 90, 52), ("xAxis", None, 34)):
+                axes = node.get(axis_key)
+                if isinstance(axes, dict):
+                    axes = [axes]
+                if isinstance(axes, list):
+                    for axis in axes:
+                        if isinstance(axis, dict) and axis.get("name"):
+                            axis["nameLocation"] = "middle"
+                            if rotate is not None:
+                                axis["nameRotate"] = rotate
+                            axis["nameGap"] = max(
+                                gap, int(axis.get("nameGap") or 0))
+            grid = node.get("grid")
+            if isinstance(grid, dict):
+                # Room left of the tick labels for the rotated
+                # y-axis name, and below the tick labels for the
+                # x-axis name. Percentage margins shrink with
+                # the container (the fairness mini-charts are
+                # half-width), so the floors are in pixels.
+                if isinstance(node.get("yAxis"), (dict, list)):
+                    left = grid.get("left")
+                    if not isinstance(left, (int, float)) \
+                            or left < 44:
+                        grid["left"] = 44
+                if isinstance(node.get("xAxis"), (dict, list)):
+                    bottom = grid.get("bottom")
+                    if not isinstance(bottom, (int, float)) \
+                            or bottom < 48:
+                        grid["bottom"] = 48
             for value in node.values():
                 _confine(value)
         elif isinstance(node, list):

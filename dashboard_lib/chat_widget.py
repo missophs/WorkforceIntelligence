@@ -86,7 +86,7 @@ _PLACEMENT_CSS = """
 
 _WIDGET_CSS = """
 :root{
-  --blue:#1F6FD6; --orange:#E8833A; --ink:#10243E; --muted:#44546A;
+  --blue:#1F6FD6; --orange:#E8833A; --ink:#31333F; --muted:#31333F;
   --line:#C9D4E4; --paper:#FFFFFF; --soft:#EFF4FB;
 }
 *{box-sizing:border-box;}

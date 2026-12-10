@@ -30,7 +30,7 @@ from .reasons import (
 )
 from .ui import (
     count_up_metric, direction_line, echarts_document, echarts_html,
-    echarts_timeline, js_fn, tier_threshold_rows,
+    echarts_timeline, group_heading, js_fn, tier_threshold_rows,
 )
 
 # Exit years present in the generated data (leavers carry an ExitYear;
@@ -543,6 +543,12 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
             agg = agg[agg["mean"] > 0].reset_index(drop=True)
         if agg.empty:
             continue
+        # Each chart carries its own heading directly above its
+        # one direction line (Dec 10 verification): without the
+        # heading, the job-role chart's line sat straight under
+        # the department chart and read as a duplicate line
+        # below that chart instead of the line for the next one.
+        group_heading(f"By {title.lower()}")
         direction_line(
             "Hover over a bar to find out how many people left.")
         # Height grows with the number of groups so bar labels

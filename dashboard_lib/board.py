@@ -2131,7 +2131,7 @@ def _trend_echarts_options(trend: pd.DataFrame) -> dict:
                     "show": True,
                     "position": "top",
                     "fontSize": 12,
-                    "color": "#333333",
+                    "color": "#31333F",
                     "formatter": js_fn(
                         "function (p) { return p.value == null ? '' : "
                         "p.value.toFixed(1) + '%'; }"
