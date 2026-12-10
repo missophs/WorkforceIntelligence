@@ -215,8 +215,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
     return {
         "board": (
             "**Overview** — the one-page summary for the top of the "
-            "company: what people leaving costs, how many chose to "
-            "leave and how many were let go, what is coming in the "
+            "company: what people leaving costs, how many "
+            "voluntary and how many involuntary, what is coming in the "
             "next 12 months, whether experienced people are leaving, "
             "the trend, and three "
             "watch-outs drawn automatically from the data. Just read "
@@ -233,7 +233,7 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "at a time. The filters are at the top of that page: "
             "risk group, department, and the other choices there. "
             "Then pick a person to see their percentage chance of "
-            "choosing to leave within a year, the reasons from "
+            "leaving voluntarily within a year, the reasons from "
             "their own facts, what to do, their story, and the "
             "Best-Fix Finder, which tests four single changes "
             "(pay to the band middle, the next benefits step, no "
