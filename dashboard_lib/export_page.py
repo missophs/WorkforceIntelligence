@@ -49,7 +49,7 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
             "Department": decode_onehot(emp, "Department"),
             "Manager": str(emp["ManagerName"]),
             "Manager counted leaving rate": manager_rate_text(emp),
-            "Chance of choosing to leave within 1 year": (
+            "Chance of leaving voluntarily within 1 year": (
                 f"{float(row['AttritionProb1Yr']) * 100:.1f}%"),
         }
         if has_role:
@@ -59,7 +59,7 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
     if has_role:
         columns.append("Role")
     columns += ["Manager", "Manager counted leaving rate",
-                "Chance of choosing to leave within 1 year"]
+                "Chance of leaving voluntarily within 1 year"]
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -71,8 +71,8 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
     return pd.DataFrame({
         "Department": [r["name"] for r in rows],
         "People": [r["people"] for r in rows],
-        "People who chose to leave": [r["left"] for r in rows],
-        "Percentage who chose to leave": [
+        "People who left voluntarily": [r["left"] for r in rows],
+        "Percentage who left voluntarily": [
             f"{r['rate'] * 100:.1f}%" for r in rows],
         "Replacement money at risk": [
             f"${r['dollars']:,.0f}" for r in rows],
@@ -86,7 +86,7 @@ def group_tables_frame(frames: dict) -> pd.DataFrame:
     out = table.copy()
     out["Percentage who left"] = out["Percentage who left"].map(
         "{:.1f}%".format)
-    for _split_col in ("Chose to leave", "Were let go"):
+    for _split_col in ("Voluntary", "Involuntary"):
         if _split_col in out:
             out[_split_col] = out[_split_col].map(
                 "{:,}".format)
@@ -142,13 +142,13 @@ def summary_document(frames: dict) -> str:
 <h1>Workforce Intelligence — one-page summary</h1>
 <p><span class="figure">{total:,}</span> people;
 <span class="figure">{left:,}</span> have left{_period_bit}
-({share:.1f}% of everyone) — {n.get('n_voluntary', 0):,} chose
-to leave and {n.get('n_involuntary', 0):,} were let go.</p>
+({share:.1f}% of everyone) — {n.get('n_voluntary', 0):,} voluntary
+and {n.get('n_involuntary', 0):,} involuntary.</p>
 <p>People who left have cost about
 <span class="figure">${n['total_cost']:,.0f}</span> in
 replacement costs. About
 <span class="figure">{n['forecast_leavers']:.0f} people still here</span>
-are expected to choose to leave
+are expected to leave voluntarily
 in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
@@ -290,7 +290,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         st.markdown(
             "Everyone still here who is in the High Risk group "
             "— name, department, role, manager, and their chance "
-            "of choosing to leave within 1 year."
+            "of leaving voluntarily within 1 year."
         )
         st.download_button(
             "Download the people-at-high-risk list",
@@ -310,7 +310,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     st.subheader("Department summary")
     st.markdown(
         "One row per department: how many people it has, how "
-        "many chose to leave, the percentage who chose to leave, and the replacement "
+        "many left voluntarily, the percentage who left voluntarily, and the replacement "
         "money at risk."
     )
     departments = department_summary_frame(frames)

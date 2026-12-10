@@ -268,7 +268,7 @@ def render_fairness_audit(frames: dict) -> None:
         "singled out.\n"
         "- **Predictions match reality** — inside each risk "
         "group, what the model predicted for a group matches "
-        "the percentage of its people who chose to leave.\n"
+        "the percentage of its people who left voluntarily.\n"
         "- **Equal accuracy** — the model ranks people by risk "
         "just as well for one group as for another."
     )
@@ -379,7 +379,7 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         display = display.rename(
             columns={
                 "n": "People",
-                "ActualAttrRate": "Percentage who chose to leave",
+                "ActualAttrRate": "Percentage who left voluntarily",
                 "MeanPredProb": "Average predicted chance of leaving",
                 "HighRiskRate": "Percentage in High Risk group",
             }
@@ -531,13 +531,13 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
     st.subheader("Do the predictions match what happened, group by group?")
     st.markdown(
         "Inside each risk group, the predicted chance "
-        "should match the percentage who chose to leave. A "
+        "should match the percentage who left voluntarily. A "
         "large gap for one group means the percentage "
         "cannot be trusted for that group, even if it looks "
         "right for everyone overall.")
     direction_line(
         "Hover over a bar to find out the percentage who "
-        "chose to leave and the percentage predicted.")
+        "left voluntarily and the percentage predicted.")
     # Interactive ECharts small multiples (one mini-chart per
     # group value, hover for exact figures, values on the bars)
     # — these replaced static figures, which the reader could
@@ -573,8 +573,8 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
     st.subheader("Is the prediction equally accurate for every group?")
     st.markdown(
         "The accuracy score says how well people are put "
-        "in the right order by risk — most likely to choose "
-        "to leave at the top. Half is guessing; 1.0 is "
+        "in the right order by risk — most likely to leave "
+        "voluntarily at the top. Half is guessing; 1.0 is "
         "perfect. A gap bigger than 0.05 between groups "
         "means one group would be missed more often.")
     # Overall C-index as a reference point for the per-group values.

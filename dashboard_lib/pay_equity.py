@@ -61,7 +61,7 @@ def render_pay_equity(frames: dict) -> None:
 
     st.markdown(
         "Where pay sits against the middle of each pay band "
-        "— one of the hard facts behind who chose to leave. "
+        "— one of the hard facts behind who left voluntarily. "
         "Below the middle means paid less than the middle "
         "figure the company set for that job and level.")
     _render_band_position(df)
@@ -105,7 +105,7 @@ def _render_band_position(df: pd.DataFrame) -> None:
     st.markdown(
         f"That is {share:.1f}% of everyone still here. "
         "Sitting below the middle of the band is one of the "
-        "facts that separated the people who chose to leave "
+        "facts that separated the people who left voluntarily "
         "from the people who stayed.")
 
 def _render_pay_and_leaving() -> None:
@@ -120,7 +120,7 @@ def _render_pay_and_leaving() -> None:
     st.markdown(
         "Nobody was asked why they left. In the records, "
         "pay below the band middle is one of the facts the "
-        "people who chose to leave had in common — see "
+        "people who left voluntarily had in common — see "
         "Why People Leave for the full list, and Risk "
         "Explorer for one person's facts. People paid "
         "below their band are the first group to review.")

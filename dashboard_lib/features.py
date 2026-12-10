@@ -4,12 +4,12 @@ Melissa's rule: companies do not hold ratings for managers,
 benefits, work-life balance or happiness. They hold years in
 the job, pay, department, role, level, who reports to whom,
 overtime, benefits cost in dollars, and who left, when, and
-whether they chose to. Those are the only facts this app may
+whether it was voluntary. Those are the only facts this app may
 use. There are no rating or score columns anywhere.
 
 The manager signal is a counted fact, not a rating: for each
 person, the percentage of their manager's OTHER people who
-chose to leave (leave-one-out). The rate is only used and
+left voluntarily (leave-one-out). The rate is only used and
 shown when at least ``MIN_MANAGER_OTHERS`` other people
 report to the same manager; below that the model gets the
 company-wide voluntary leaving rate instead, and pages say

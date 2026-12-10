@@ -62,8 +62,8 @@ def overview_context_line(df: pd.DataFrame,
         vol = int((df["LeftKind"] == "Voluntary").sum())
         invol = int((df["LeftKind"] == "Involuntary").sum())
         if vol or invol:
-            split = (f" {vol:,} chose to leave and "
-                     f"{invol:,} were let go.")
+            split = (f" {vol:,} voluntary and "
+                     f"{invol:,} involuntary.")
     if clause:
         return (f"{left:,} of {total:,} people have left, "
                 f"{clause}.{split} Nobody was asked why — "
@@ -255,7 +255,7 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     st.subheader("Risk groups")
     st.markdown(
         "Each person still here gets a percentage chance of "
-        "choosing to leave within one year. **Above 35%** is "
+        "leaving voluntarily within one year. **Above 35%** is "
         "High Risk, **above 15% up to 35%** is Moderate "
         "Risk, and **15% or below** is Low Risk. Gender, age "
         "and race are never part of a person's percentage. "
@@ -292,7 +292,7 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
                 summary["count"] / total * 100).map(
                 "{:.1f}%".format
             ),
-            "Percentage who chose to leave": (
+            "Percentage who left voluntarily": (
                 summary["actual"] * 100).map(
                 "{:.1f}%".format
             ),
@@ -306,7 +306,7 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     st.dataframe(table, hide_index=True, use_container_width=True)
     st.markdown(
         "Read it from the bottom up: if the groups are set "
-        "well, the percentage who chose to leave rises from "
+        "well, the percentage who left voluntarily rises from "
         "Low to Moderate to High Risk.")
 
 def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
@@ -345,7 +345,7 @@ def _segment_detail_text(name: str, share_pct: float, people: int,
     group's size, how many of them left, and the share."""
     return (
         f"{name} — {people:,} people in this group; "
-        f"{left:,} of them chose to leave ({share_pct:.1f}%)"
+        f"{left:,} of them left voluntarily ({share_pct:.1f}%)"
     )
 
 
@@ -389,7 +389,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
         "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
-            "text": f"Percentage who chose to leave, by {title.lower()}",
+            "text": f"Percentage who left voluntarily, by {title.lower()}",
             "left": "3%",
             "top": 0,
             "textStyle": {
@@ -409,7 +409,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "trigger": "item",
             "formatter": js_fn(
                 "function (p) { var d = p.data; return d.groupName "
-                "+ '<br/>' + d.value.toFixed(1) + '% chose to leave · ' "
+                "+ '<br/>' + d.value.toFixed(1) + '% left voluntarily · ' "
                 "+ d.people.toLocaleString('en-US') + ' people'; }"
             ),
         },
@@ -417,7 +417,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "type": "value",
             "min": 0,
             "max": round(max_share * 1.22, 1) if max_share else 1,
-            "name": "Percentage who chose to leave (%)",
+            "name": "Percentage who left voluntarily (%)",
             "axisLabel": {"fontSize": 12},
             "nameTextStyle": {"fontSize": 13},
             "splitLine": {"lineStyle": {"color": CHART_GRID}},
@@ -515,7 +515,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     from static figures to ECharts charts the reader can hover
     and click.
     """
-    st.subheader("Where are people choosing to leave?")
+    st.subheader("Where are voluntary departures concentrated?")
     # The years are the data's own exit years (2021–2025 in the
     # built-in frames and in the demo files), so the caption
     # can never name years the data doesn't cover.
@@ -529,7 +529,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
         _years_txt = ""
     st.markdown(
         f"{_years_txt}For each group, the percentage of its "
-        "people who chose to leave. Start with the groups "
+        "people who left voluntarily. Start with the groups "
         "that have both a high bar and a large count. The "
         "number beside each bar is how many people are in "
         "that group.")
@@ -539,7 +539,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     ]:
         agg = segment_breakdown(df, prefix)
         if prefix == "JobRole":
-            # Roles where nobody chose to leave come out.
+            # Roles where nobody left voluntarily come out.
             agg = agg[agg["mean"] > 0].reset_index(drop=True)
         if agg.empty:
             continue
@@ -733,7 +733,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     left, and the share who left (its turnover) — sorted worst first, with
     the whole-company line at the bottom for comparison.
     """
-    st.subheader("People who chose to leave, by department")
+    st.subheader("People who left voluntarily, by department")
 
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     if not dept_cols:
@@ -767,8 +767,8 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         {
             "Department": agg["Department"],
             "People": agg["people"].astype(int).map("{:,}".format),
-            "People who chose to leave": agg["left"].astype(int).map("{:,}".format),
-            "Percentage who chose to leave": agg["turnover"].map("{:.1f}%".format),
+            "People who left voluntarily": agg["left"].astype(int).map("{:,}".format),
+            "Percentage who left voluntarily": agg["turnover"].map("{:.1f}%".format),
         }
     )
 
@@ -780,8 +780,8 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         {
             "Department": ["All departments (whole company)"],
             "People": [f"{total_people:,}"],
-            "People who chose to leave": [f"{total_left:,}"],
-            "Percentage who chose to leave": [
+            "People who left voluntarily": [f"{total_left:,}"],
+            "Percentage who left voluntarily": [
                 f"{total_left / total_people * 100:.1f}%"
             ],
         }
@@ -797,7 +797,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         st.dataframe(table, hide_index=True, use_container_width=True)
         st.markdown(
             "The percentage is the percentage of that "
-            "department's people who chose to leave.")
+            "department's people who left voluntarily.")
 
 def _render_leaving_early(df: pd.DataFrame) -> None:
     """How many leavers went early — in year one, or within two years.
@@ -877,7 +877,7 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     table = pd.DataFrame(
         {
             "Department": agg["Department"],
-            "People who chose to leave": agg["left"].astype(int).map("{:,}".format),
+            "People who left voluntarily": agg["left"].astype(int).map("{:,}".format),
             "Left in first year": agg["first_year"].astype(int).map("{:,}".format),
             "Left within two years": agg["first_two"].astype(int).map("{:,}".format),
             "Percentage of leavers who left within two years": agg["share_two"].map(
@@ -900,8 +900,8 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
     separate question, checked on the Fairness Audit tab.
     When the data records how each leaver left (an uploaded
     file's "How they left" column), each row also carries
-    the split — how many chose to leave and how many were
-    let go (Addition 4B); the built-in frames carry no such
+    the split — how many left voluntarily and how many were
+    involuntary (Addition 4B); the built-in frames carry no such
     column, so their table is unchanged.
     """
     has_kind = (
@@ -933,9 +933,9 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
                 kinds = df.loc[
                     (df[col] == r[col]) & (df["Attrition"] == 1),
                     "LeftKind"]
-                row["Chose to leave"] = int(
+                row["Voluntary"] = int(
                     (kinds == "Voluntary").sum())
-                row["Were let go"] = int(
+                row["Involuntary"] = int(
                     (kinds == "Involuntary").sum())
             rows.append(row)
     if "GenderLabel" in df.columns and "RaceLabel" in df.columns:
@@ -956,9 +956,9 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
                 kinds = df.loc[
                     (combo == r["Who"]) & (df["Attrition"] == 1),
                     "LeftKind"]
-                row["Chose to leave"] = int(
+                row["Voluntary"] = int(
                     (kinds == "Voluntary").sum())
-                row["Were let go"] = int(
+                row["Involuntary"] = int(
                     (kinds == "Involuntary").sum())
             rows.append(row)
     return pd.DataFrame(rows)
@@ -987,7 +987,7 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
     display["People"] = display["People"].map("{:,}".format)
     display["People who left"] = display["People who left"].map(
         "{:,}".format)
-    for _split_col in ("Chose to leave", "Were let go"):
+    for _split_col in ("Voluntary", "Involuntary"):
         if _split_col in display:
             display[_split_col] = display[_split_col].map(
                 "{:,}".format)
@@ -1133,13 +1133,13 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
 DRIVERS_PROVENANCE = (
     "How to read this: the bars are not percentages of "
     "people leaving for each reason. A longer bar means "
-    "that fact separated the people who chose to leave from "
+    "that fact separated the people who left voluntarily from "
     "the people who stayed more strongly. Nobody was asked "
     "why they left — this is worked out from patterns in "
     "the records, and every fact here is a hard record: "
     "pay, overtime, years in the job, benefits cost in "
     "dollars, and how many of their manager's other people "
-    "chose to leave. There are no ratings and no survey "
+    "left voluntarily. There are no ratings and no survey "
     "scores.")
 
 def _render_global_feature_importance(frames: dict, models: dict) -> None:
@@ -1155,8 +1155,8 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
     """
     st.subheader("What the people who left had in common")
     st.markdown(
-        "The facts that separated the people who chose to "
-        "leave from the people who stayed, strongest first.")
+        "The facts that separated the people who left "
+        "voluntarily from the people who stayed, strongest first.")
     direction_line(
         "Hover over a bar to find out how strongly that fact "
         "separated leavers from stayers.")
@@ -1179,7 +1179,7 @@ def _render_classifier_metrics(frames: dict, models: dict) -> None:
     actual = int(y_true.sum())
     voluntary = bool(frames.get("voluntary_basis")) or \
         "VoluntaryExit" in frames["df"].columns
-    chose = "chose to leave" if voluntary else "left"
+    chose = "left voluntarily" if voluntary else "left"
     st.markdown(
         f"Yes. It was tested on {len(y_true):,} people it "
         f"had never seen while it was learning. {actual:,} "
@@ -1190,6 +1190,6 @@ def _render_classifier_metrics(frames: dict, models: dict) -> None:
         "had never seen, judged on what really happened.")
     if voluntary:
         st.markdown(
-            "The predictions are about people choosing to "
-            "leave, so they are worked out from the voluntary "
+            "The predictions are about voluntary departures, "
+            "so they are worked out from the voluntary "
             "leavers only.")
