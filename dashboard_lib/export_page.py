@@ -43,11 +43,13 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
     rows = []
     for emp_id, row in current.iterrows():
         emp = df.loc[int(emp_id)]
+        from .reasons import manager_rate_text
         record = {
             "Name": str(emp["Name"]),
             "Department": decode_onehot(emp, "Department"),
             "Manager": str(emp["ManagerName"]),
-            "Chance of leaving within 1 year": (
+            "Manager counted leaving rate": manager_rate_text(emp),
+            "Chance of choosing to leave within 1 year": (
                 f"{float(row['AttritionProb1Yr']) * 100:.1f}%"),
         }
         if has_role:
@@ -56,7 +58,8 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
     columns = ["Name", "Department"]
     if has_role:
         columns.append("Role")
-    columns += ["Manager", "Chance of leaving within 1 year"]
+    columns += ["Manager", "Manager counted leaving rate",
+                "Chance of choosing to leave within 1 year"]
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -68,8 +71,8 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
     return pd.DataFrame({
         "Department": [r["name"] for r in rows],
         "People": [r["people"] for r in rows],
-        "People who left": [r["left"] for r in rows],
-        "Percentage who left": [
+        "People who chose to leave": [r["left"] for r in rows],
+        "Percentage who chose to leave": [
             f"{r['rate'] * 100:.1f}%" for r in rows],
         "Replacement money at risk": [
             f"${r['dollars']:,.0f}" for r in rows],
@@ -139,11 +142,13 @@ def summary_document(frames: dict) -> str:
 <h1>Workforce Intelligence — one-page summary</h1>
 <p><span class="figure">{total:,}</span> people;
 <span class="figure">{left:,}</span> have left{_period_bit}
-({share:.1f}% of the workforce).</p>
+({share:.1f}% of everyone) — {n.get('n_voluntary', 0):,} chose
+to leave and {n.get('n_involuntary', 0):,} were let go.</p>
 <p>People who left have cost about
 <span class="figure">${n['total_cost']:,.0f}</span> in
-replacement costs. The model expects about
-<span class="figure">{n['forecast_leavers']:.0f} people to leave</span>
+replacement costs. About
+<span class="figure">{n['forecast_leavers']:.0f} people still here</span>
+are expected to choose to leave
 in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
@@ -181,7 +186,7 @@ def _counts_summary_document(frames: dict) -> str:
 <h1>Workforce Intelligence — one-page summary</h1>
 <p><span class="figure">{total:,}</span> people;
 <span class="figure">{left:,}</span> have left
-({share:.1f}% of the workforce).</p>
+({share:.1f}% of everyone).</p>
 <p>People who left have cost about
 <span class="figure">${n['total_cost']:,.0f}</span> in
 replacement costs.</p>
@@ -206,13 +211,13 @@ def _counts_department_frame(frames: dict) -> pd.DataFrame:
         .groupby("Department")["Attrition"]
         .agg(people="size", left="sum")
         .reset_index())
-    agg["share"] = agg["left"] / agg["people"] * 100
-    agg = agg.sort_values("share", ascending=False)
+    agg["pct"] = agg["left"] / agg["people"] * 100
+    agg = agg.sort_values("pct", ascending=False)
     return pd.DataFrame({
         "Department": agg["Department"],
         "People": agg["people"].astype(int),
         "People who left": agg["left"].astype(int),
-        "Percentage who left": agg["share"].map("{:.1f}%".format),
+        "Percentage who left": agg["pct"].map("{:.1f}%".format),
     })
 
 
@@ -248,7 +253,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             file_name="department-summary.csv",
             mime="text/csv",
         )
-        st.caption(f"{len(departments):,} departments.")
+        st.markdown(f"{len(departments):,} departments.")
 
         st.divider()
         st.subheader("Who left, by group")
@@ -263,7 +268,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             file_name="who-left-by-group.csv",
             mime="text/csv",
         )
-        st.caption(f"{len(groups):,} group rows.")
+        st.markdown(f"{len(groups):,} group rows.")
 
         st.divider()
         st.subheader("One-page summary")
@@ -285,7 +290,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         st.markdown(
             "Everyone still here who is in the High Risk group "
             "— name, department, role, manager, and their chance "
-            "of leaving within 1 year."
+            "of choosing to leave within 1 year."
         )
         st.download_button(
             "Download the people-at-high-risk list",
@@ -293,7 +298,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             file_name="people-at-high-risk.csv",
             mime="text/csv",
         )
-        st.caption(f"{len(people):,} people on the list.")
+        st.markdown(f"{len(people):,} people on the list.")
     else:
         st.subheader("People at high risk")
         st.markdown(
@@ -305,7 +310,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     st.subheader("Department summary")
     st.markdown(
         "One row per department: how many people it has, how "
-        "many left, the percentage who left, and the replacement "
+        "many chose to leave, the percentage who chose to leave, and the replacement "
         "money at risk."
     )
     departments = department_summary_frame(frames)
@@ -315,7 +320,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         file_name="department-summary.csv",
         mime="text/csv",
     )
-    st.caption(f"{len(departments):,} departments.")
+    st.markdown(f"{len(departments):,} departments.")
 
     st.divider()
     st.subheader("Who left, by group")
@@ -330,7 +335,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         file_name="who-left-by-group.csv",
         mime="text/csv",
     )
-    st.caption(f"{len(groups):,} group rows.")
+    st.markdown(f"{len(groups):,} group rows.")
 
     st.divider()
     st.subheader("One-page summary")

@@ -381,7 +381,7 @@ function personAnswer(p){
   let out = head;
   out += "\\n\\n" + (detail.push_labels.length
     ? "What's pushing them out: " + detail.push_labels.join("; ") + "."
-    : "Nothing in the model is pushing this person toward leaving.");
+    : "Nothing in the records is pushing this person toward leaving.");
   out += "\\n\\nWhy they stay — published research says people stay " +
     "for: " + (PACK.stay_factors || []).join("; ") + ".";
   out += "\\n\\n" + detail.fix_line;
@@ -391,7 +391,7 @@ function attentionAnswer(){
   if(PACK.attention){
     const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
       pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
-      " chance of leaving within a year, " + p.tier + ".");
+      " chance of choosing to leave within a year, " + p.tier + ".");
     return "**Start with the people at the top of the risk list.**\\n\\n" +
       lines.join("\\n");
   }
@@ -407,7 +407,7 @@ function changedAnswer(){
     return "This file doesn't include the year people left, " +
       "so I can't say whether the numbers rose or fell over " +
       "time — the pages show the file's totals.";
-  let out = "**Across the five years, turnover has " + c.direction +
+  let out = "**Across the years in the data, the percentage who left has " + c.direction +
     " — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
     pct1(c.last_pct) + " in " + c.last_year + ".** " +
     c.direction_line;
@@ -420,14 +420,18 @@ function costAnswer(){
   let totals = b.n_leavers + (b.in_file_no_period
     ? " people in this file have left" : " people have left");
   if(b.period_clause) totals += ", " + b.period_clause;
+  if(b.n_voluntary || b.n_involuntary)
+    totals += " — " + b.n_voluntary + " chose to leave and " +
+      b.n_involuntary + " were let go";
   if(b.n_latest_year > 0)
     totals += ", including " + b.n_latest_year + " in " +
       b.latest_year + " alone (" + money(b.latest_year_cost) + ")";
   totals += ".";
   return "**People who left have cost about " +
     money(b.total_cost) + " in replacement costs** — " + totals +
-    " Looking ahead, the model expects about " +
-    Math.round(b.forecast_leavers) + " people to leave in the " +
+    " Looking ahead, about " +
+    Math.round(b.forecast_leavers) + " people still here are " +
+    "expected to choose to leave in the " +
     "next 12 months, putting about **" + money(b.dollars_at_risk) +
     "** of replacement cost at risk.";
 }
@@ -455,18 +459,13 @@ function fairnessAnswer(){
 }
 function payAnswer(){
   const p = PACK.pay;
-  return "**Fixing pay — lifting everyone paid below the middle " +
-    "of their pay band up to that middle — would cost about " +
-    money(p.cost) + " a year, covering " +
-    p.people.toLocaleString("en-US") + " people.** That is " +
-    p.pct.toFixed(1) + "% of the total pay bill.\\n\\n" + p.pointer;
+  return "**" + p.people.toLocaleString("en-US") +
+    " people still here are paid below the middle of " +
+    "their pay band.** Pay below the band middle is one " +
+    "of the facts the people who chose to leave had in " +
+    "common.\\n\\n" + p.pointer;
 }
-function hiringAnswerFull(){
-  const stages = PACK.hiring.stages.map(([label, count]) =>
-    count.toLocaleString("en-US") + " " + label);
-  return "**" + PACK.hiring.takeaway + "**\\n\\nStage by stage: " +
-    stages.join(", ") + ".";
-}
+
 function stayAnswer(){
   const s = PACK.stay;
   const p1 = s.total_leavers
@@ -491,8 +490,11 @@ function reasonsAnswer(){
   // raw model features, and never a removed reason.
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
-  const head = "**The biggest things the people who left had in " +
-    "common, across the whole workforce, are: " + listing + ".**";
+  const head = "**Nobody was asked why they left. The biggest " +
+    "things the people who chose to leave had in common, " +
+    "worked out from patterns in the records, are: " +
+    listing + ".** There are no ratings and no survey " +
+    "scores behind these — every fact is a hard record.";
   // The manager line is only added when the manager really is
   // the top reason in this data.
   if(!PACK.manager_top) return head;
@@ -501,21 +503,19 @@ function reasonsAnswer(){
 }
 function benefitsAnswer(){
   const lines = PACK.benefits.tiers.map(t => "- " + t.name + ": " +
-    money(t.cost) + " (" + Math.round(t.share * 100) +
-    "% of employees)");
-  return "**Health coverage adds about " +
-    money(PACK.benefits.blended) + " per employee per year on " +
-    "average, on top of salary.**\\n\\nBy coverage:\\n" +
-    lines.join("\\n") + "\\n\\nThose are the planning assumptions " +
-    "used in this app, set out on the ROI Calculator page.";
+    money(t.cost) + " a year");
+  return "**Benefits cost is in dollars a year in the " +
+    "records — no rating. It averages about " +
+    money(PACK.benefits.blended) + " per person per year.**" +
+    "\\n\\nThe steps:\\n" + lines.join("\\n");
 }
 function whatifAnswer(lever){
   const w = PACK.whatif[lever];
   if(!w) return null;
   const head = "If " + w.group_text + " (" +
     w.people.toLocaleString("en-US") + " people) were " +
-    w.change_text + ", the model expects ";
-  const tail = " That is the model's estimate, worked out by " +
+    w.change_text + ", expect ";
+  const tail = " That is an estimate, worked out by " +
     "re-scoring each of those people with just that one change " +
     "— not a promise.";
   if(w.avoided >= 0){
@@ -527,7 +527,7 @@ function whatifAnswer(lever){
       "** in replacement costs avoided." + tail;
   }
   const more = Math.round(Math.abs(w.avoided)).toString();
-  return "**That change would not help — the model expects " +
+  return "**That change would not help — expect " +
     "about " + more + " more people leaving.**\\n\\n" +
     head + "about **" + more + " more people leaving** over the next " +
     "12 months, adding about **" + money(Math.abs(w.dollars)) +
@@ -543,7 +543,7 @@ function fallbackAnswer(){
 const LEVERS = [
   ["manager", /manager|boss/], ["benefits", /benefit/],
   ["pay", /pay|salary|raise|below the middle/],
-  ["overtime", /overtime/], ["promotion", /promotion|promot/],
+  ["overtime", /overtime/],
 ];
 function countsAnswer(){
   // A counts-only pack (a file too small to train from): the
@@ -610,7 +610,8 @@ function answer(qRaw){
   if(/pay|salary|salaries|wage|compensation|underpaid|pay gap|gap/.test(q))
     return payAnswer();
   if(/hir|recruit|applicant|candidate|funnel|posting|vacanc/.test(q))
-    return hiringAnswerFull();
+    return "That is talent acquisition — this app covers " +
+      "who left, who might leave next, and what that costs.";
   if(/how long|stay|first year|early|new joiner|new starter|tenure|when do people leave/.test(q))
     return stayAnswer();
   if(/why do people leave|main reason|top reason|biggest reason|drivers|causes|have in common|people who left/.test(q))
