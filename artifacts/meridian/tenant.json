@@ -1,7 +1,5 @@
 {
   "id": "meridian",
-  "name": "Meridian Group",
-  "short_name": "Meridian",
   "employees": 2500,
   "n_departments": 20,
   "departments": [
