@@ -1,7 +1,5 @@
 {
   "id": "harborview",
-  "name": "Harborview Logistics",
-  "short_name": "Harborview",
   "employees": 700,
   "n_departments": 10,
   "departments": [
