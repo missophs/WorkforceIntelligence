@@ -41,10 +41,11 @@ def pay_fix_numbers(df: pd.DataFrame) -> dict:
     the Ask the Data chat both read from here, so the two can never
     quote different figures.
     """
-    below_mid = df[df["CompaRatio"] < 1.0]
+    current = df[df["Attrition"] != 1] if "Attrition" in df else df
+    below_mid = current[current["CompaRatio"] < 1.0]
     monthly_gap = below_mid["BandMidpoint"] - below_mid["MonthlyIncome"]
     cost = float((monthly_gap * 12).sum())
-    payroll = float((df["MonthlyIncome"] * 12).sum())
+    payroll = float((current["MonthlyIncome"] * 12).sum())
     pct = cost / payroll * 100 if payroll else 0.0
     return {
         "cost": cost,
@@ -59,28 +60,14 @@ def render_pay_equity(frames: dict) -> None:
     df = frames["df"]
 
     st.markdown(
-        "This page checks **where pay sits against the pay bands** — "
-        "the pay band the company sets for each department and job level. "
-        "It is the pay-position companion to the Fairness Audit: that "
-        "page checks the *model*, this page checks the *pay itself*."
-    )
-    st.info(
-        "**Compa-ratio, in plain words:** compa-ratio compares a "
-        "person's pay to the middle of their pay band. **1.00 means "
-        "exactly at the middle.** 0.90 means paid 10% below the middle; "
-        "1.10 means 10% above it. A healthy workforce clusters around "
-        "1.00, with most people inside their band."
-    )
-
+        "Where pay sits against the middle of each pay band "
+        "— one of the hard facts behind who chose to leave. "
+        "Below the middle means paid less than the middle "
+        "figure the company set for that job and level.")
     _render_band_position(df)
 
     st.divider()
     _render_pay_and_leaving()
-
-    st.caption(
-        "The measures on this page — compa-ratio and below / within / "
-        "above band — are standard HR practice."
-    )
 
     # The pointer to the full audit — Melissa's exact wording,
     # verbatim, at the bottom of the page. Do not reword.
@@ -110,20 +97,16 @@ def _render_band_position(df: pd.DataFrame) -> None:
     st.subheader("Where people sit against their pay band")
     numbers = pay_fix_numbers(df)
     people = numbers["people"]
-    total = len(df)
+    total = int((df["Attrition"] != 1).sum()) if "Attrition" in df else len(df)
     share = people / total * 100 if total else 0.0
 
-    c1, c2 = st.columns(2)
-    c1.metric("People paid below the middle of their band",
+    st.metric("People still here paid below the middle of their band",
               f"{people:,}")
-    c2.metric("Share of everyone", f"{share:.1f}%")
     st.markdown(
+        f"That is {share:.1f}% of everyone still here. "
         "Sitting below the middle of the band is one of the "
-        "facts the models weigh when they judge who is likely "
-        "to leave — the section below says more about pay as "
-        "part of why people left."
-    )
-
+        "facts that separated the people who chose to leave "
+        "from the people who stayed.")
 
 def _render_pay_and_leaving() -> None:
     """Pay's role as part of why people left — the summary version.
@@ -135,14 +118,9 @@ def _render_pay_and_leaving() -> None:
     """
     st.subheader("Pay is part of why people left")
     st.markdown(
-        "Where a person sits against their pay band is one of the "
-        "facts the models weigh when they judge who is likely to "
-        "leave. On the Why People Leave page, pay sits among the strongest "
-        "drivers of leaving the models found, and in the Risk "
-        "Explorer, a person's pay is one of the reasons shown "
-        "behind their risk.\n\n"
-        "People paid below their band are the first group to "
-        "review: they are paid under the minimum the company itself "
-        "set for their job, which is both a fairness concern and — "
-        "as the Why People Leave page shows — a leaving risk."
-    )
+        "Nobody was asked why they left. In the records, "
+        "pay below the band middle is one of the facts the "
+        "people who chose to leave had in common — see "
+        "Why People Leave for the full list, and Risk "
+        "Explorer for one person's facts. People paid "
+        "below their band are the first group to review.")

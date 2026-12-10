@@ -17,13 +17,6 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from sklearn.metrics import (
-    accuracy_score,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
 from .bars3d import race_html
 from .board import leaver_period_clause
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT
@@ -36,8 +29,8 @@ from .reasons import (
     grouped_mean_abs,
 )
 from .ui import (
-    count_up_metric, echarts_document, echarts_html, echarts_timeline,
-    js_fn, tier_threshold_rows,
+    count_up_metric, direction_line, echarts_document, echarts_html,
+    echarts_timeline, js_fn, tier_threshold_rows,
 )
 
 # Exit years present in the generated data (leavers carry an ExitYear;
@@ -64,18 +57,23 @@ def overview_context_line(df: pd.DataFrame,
     total = len(df)
     left = int(df["Attrition"].sum())
     clause = leaver_period_clause(df, from_file=from_file)
+    split = ""
+    if "LeftKind" in df.columns:
+        vol = int((df["LeftKind"] == "Voluntary").sum())
+        invol = int((df["LeftKind"] == "Involuntary").sum())
+        if vol or invol:
+            split = (f" {vol:,} chose to leave and "
+                     f"{invol:,} were let go.")
     if clause:
-        return (
-            f"{left:,} of {total:,} people have left, "
-            f"{clause}. This page is about the reasons why.")
-    if from_file:
-        return (
-            f"{left:,} of {total:,} people in this file have "
-            "left. This page is about the reasons why.")
-    return (
-        f"{left:,} of {total:,} people have left. "
-        "This page is about the reasons why.")
-
+        return (f"{left:,} of {total:,} people have left, "
+                f"{clause}.{split} Nobody was asked why — "
+                "what follows is what the people who left "
+                "had in common, worked out from the records.")
+    where = " in this file" if from_file else ""
+    return (f"{left:,} of {total:,} people{where} have left."
+            f"{split} Nobody was asked why — what follows is "
+            "what the people who left had in common, worked "
+            "out from the records.")
 
 def render_overview(frames: dict, models: dict) -> None:
     """Render the Why People Leave tab into the current Streamlit container.
@@ -91,9 +89,8 @@ def render_overview(frames: dict, models: dict) -> None:
     risk = frames["risk"]
 
     st.markdown(
-        "Start here for the big picture: *who* has left, "
-        "*where* they are concentrated, and *how good* the "
-        "predictions are."
+        "Who has left, what they had in common, and who "
+        "might leave next."
     )
 
     # --- Part 1: the past -----------------------------------
@@ -223,7 +220,9 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
     total = len(df)
     attrition_rate = df["Attrition"].mean()
     median_tenure = float(np.median(df["SurvivalTime"]))
-    high_risk = int((risk["RiskTier"] == "High Risk").sum())
+    current = df["Attrition"] != 1
+    high_risk = int((current & (risk["RiskTier"] == "High Risk")).sum())
+    n_current = int(current.sum())
 
     # The four headline numbers roll up from zero (v8) — same labels,
     # values and sub-line as the st.metric cards they replaced.
@@ -238,9 +237,9 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame) -> None:
         count_up_metric("Typical time here", median_tenure, "yrs")
     with c4:
         count_up_metric(
-            "High-risk employees",
+            "High Risk, still here",
             high_risk, "int",
-            f"{high_risk / total * 100:.1f}% of workforce",
+            f"{high_risk / max(n_current,1) * 100:.1f}% of people still here",
         )
 
 
@@ -253,34 +252,22 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     The threshold strings come from ``tier_threshold_rows`` so this table
     stays in sync with the notebook's cut-offs.
     """
-    st.subheader("How risk tiers are assigned")
-    st.caption(
-        "Groups come from the **fair Cox model** (the model that predicts "
-        "*when* someone will leave, built *without* using gender, age "
-        "or race). "
-        "It gives each person a chance of leaving within 1 year, and that "
-        "chance decides their group. A different model — the LASSO model "
-        "(the one that predicts *who* will leave) — provides the reasons "
-        "behind each risk, worked out by the explainer (called SHAP) and "
-        "shown further down this page."
-    )
-
-    # The plain explainer, directly above the table (Dec 9 fix
-    # round, D2): how the tiers are set, in one breath.
+    st.subheader("Risk groups")
     st.markdown(
-        "The model gives each person a percentage chance of "
-        "leaving within a year. **Above 35%** is High Risk, "
-        "**above 15% up to 35%** is Moderate Risk, and **15% or "
-        "below** is Low Risk."
-    )
-
+        "Each person still here gets a percentage chance of "
+        "choosing to leave within one year. **Above 35%** is "
+        "High Risk, **above 15% up to 35%** is Moderate "
+        "Risk, and **15% or below** is Low Risk. Gender, age "
+        "and race are never part of a person's percentage. "
+        "The table shows how each group actually turned out.")
     # Aggregate per tier. Using a fixed reindex keeps the table in High → Low
     # order regardless of the alphabetical sort the groupby would default to.
     summary = (
         risk.groupby("RiskTier")
         .agg(
             count=("RiskTier", "size"),
-            actual=("Attrition", "mean"),
+            actual=(("VoluntaryExit" if "VoluntaryExit" in risk
+                     else "Attrition"), "mean"),
             avg_pred=("AttritionProb1Yr", "mean"),
         )
         .reindex(["High Risk", "Moderate Risk", "Low Risk"])
@@ -305,7 +292,7 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
                 summary["count"] / total * 100).map(
                 "{:.1f}%".format
             ),
-            "Percentage who actually left": (
+            "Percentage who chose to leave": (
                 summary["actual"] * 100).map(
                 "{:.1f}%".format
             ),
@@ -317,13 +304,10 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
     # ``hide_index=True`` keeps the table reading as a definition lookup
     # rather than a queryable dataframe.
     st.dataframe(table, hide_index=True, use_container_width=True)
-    st.caption(
-        "If the groups are set well, the percentage who actually left "
-        "should rise steadily from Low → Moderate → High Risk. That is "
-        "also what \"well calibrated\" means: the model's numbers match "
-        "what really happened."
-    )
-
+    st.markdown(
+        "Read it from the bottom up: if the groups are set "
+        "well, the percentage who chose to leave rises from "
+        "Low to Moderate to High Risk.")
 
 def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
     """Share who left, per group of one one-hot family.
@@ -342,8 +326,10 @@ def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
         return pd.DataFrame(columns=["group", "mean", "size"])
     label = df[onehot_cols].idxmax(axis=1).str.replace(
         f"{prefix}_", "", regex=False)
+    basis = (df["VoluntaryExit"] if "VoluntaryExit" in df
+             else df["Attrition"])
     agg = (
-        pd.DataFrame({"group": label, "Attrition": df["Attrition"]})
+        pd.DataFrame({"group": label, "Attrition": basis})
         .groupby("group")["Attrition"]
         .agg(["mean", "size"])
         .reset_index()
@@ -359,7 +345,7 @@ def _segment_detail_text(name: str, share_pct: float, people: int,
     group's size, how many of them left, and the share."""
     return (
         f"{name} — {people:,} people in this group; "
-        f"{left:,} of them left ({share_pct:.1f}%)"
+        f"{left:,} of them chose to leave ({share_pct:.1f}%)"
     )
 
 
@@ -403,7 +389,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
         "animationDuration": 900,
         "animationEasing": "cubicOut",
         "title": {
-            "text": f"Percentage who left, by {title.lower()}",
+            "text": f"Percentage who chose to leave, by {title.lower()}",
             "left": "3%",
             "top": 0,
             "textStyle": {
@@ -423,7 +409,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "trigger": "item",
             "formatter": js_fn(
                 "function (p) { var d = p.data; return d.groupName "
-                "+ '<br/>' + d.value.toFixed(1) + '% left · ' "
+                "+ '<br/>' + d.value.toFixed(1) + '% chose to leave · ' "
                 "+ d.people.toLocaleString('en-US') + ' people'; }"
             ),
         },
@@ -431,7 +417,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "type": "value",
             "min": 0,
             "max": round(max_share * 1.22, 1) if max_share else 1,
-            "name": "Percentage who left (%)",
+            "name": "Percentage who chose to leave (%)",
             "axisLabel": {"fontSize": 12},
             "nameTextStyle": {"fontSize": 13},
             "splitLine": {"lineStyle": {"color": CHART_GRID}},
@@ -458,7 +444,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
                         "width": 58,
                         "align": "right",
                         "fontSize": 11,
-                        "color": "#555555",
+                        "color": "#31333F",
                     },
                     "name": {
                         "width": 190,
@@ -481,7 +467,7 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
                 "show": True,
                 "position": "right",
                 "fontSize": 11,
-                "color": "#333333",
+                "color": "#31333F",
                 "formatter": "{c}%",
             },
         }],
@@ -505,7 +491,7 @@ def _segment_echarts_document(options: dict, height_px: int,
         f'<div id="{detail_id}" style="font-family: '
         f"'Source Sans Pro', sans-serif; font-size: 14px; "
         f'color: #31333F; padding: 6px 4px 2px 4px;">'
-        f"Hover over a bar to find out how many people left.</div>"
+        f"</div>"
         f"<script>\n"
         f"  chart.on('click', function (p) {{\n"
         f"    if (p.data && p.data.detail) {{\n"
@@ -529,7 +515,7 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
     from static figures to ECharts charts the reader can hover
     and click.
     """
-    st.subheader("Where is attrition concentrated?")
+    st.subheader("Where are people choosing to leave?")
     # The years are the data's own exit years (2021–2025 in the
     # built-in frames and in the demo files), so the caption
     # can never name years the data doesn't cover.
@@ -541,30 +527,24 @@ def _render_segment_breakdowns(df: pd.DataFrame) -> None:
                       f"{int(_exit_years.max())}. ")
     else:
         _years_txt = ""
-    st.caption(
-        f"{_years_txt}Worked out from the "
-        "data: for each group, the percentage of its people "
-        "who have left. Start with the groups that have both "
-        "a high bar and a large count."
-    )
-
+    st.markdown(
+        f"{_years_txt}For each group, the percentage of its "
+        "people who chose to leave. Start with the groups "
+        "that have both a high bar and a large count. The "
+        "number beside each bar is how many people are in "
+        "that group.")
     for prefix, title, detail_id in [
         ("Department", "Department", "wi-seg-detail-department"),
         ("JobRole", "Job role", "wi-seg-detail-job-role"),
     ]:
         agg = segment_breakdown(df, prefix)
+        if prefix == "JobRole":
+            # Roles where nobody chose to leave come out.
+            agg = agg[agg["mean"] > 0].reset_index(drop=True)
         if agg.empty:
             continue
-        # The direction line sits directly above its chart
-        # (Dec 9, Addition 7): hovering is what reveals this
-        # chart's figures, so the line says hover — exactly
-        # "Hover over a bar to find out how many people left."
-        st.markdown(
-            "Hover over a bar to find out how many people "
-            "left. The number beside each bar is how many "
-            "people are in that group, and the percentage is "
-            "the percentage of the group who left."
-        )
+        direction_line(
+            "Hover over a bar to find out how many people left.")
         # Height grows with the number of groups so bar labels
         # stay readable, as the static figures' height did.
         height_px = int(max(280, 36 * len(agg) + 70))
@@ -691,7 +671,7 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
                     "show": True,
                     "position": "right",
                     "fontSize": 11,
-                    "color": "#333333",
+                    "color": "#31333F",
                     "formatter": "{c}",
                 },
             }],
@@ -747,7 +727,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     left, and the share who left (its turnover) — sorted worst first, with
     the whole-company line at the bottom for comparison.
     """
-    st.subheader("Turnover by department")
+    st.subheader("People who chose to leave, by department")
 
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     if not dept_cols:
@@ -756,26 +736,20 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
     cum = cumulative_department_leavers(df)
     if not cum.empty:
         st.markdown("**People who left, adding up year by year**")
-        st.markdown("Click a bar to pin its figures.")
-        # v15: the race is a 3D scene now (Melissa's scope: 3D only
-        # for the big bar charts) — bars3d.race_html renders the
-        # same cumulative frame through a self-sizing HTML frame,
-        # the v11-proven path for this hidden tab. The ECharts
-        # options builder above stays as the reference series the
-        # figures tests assert the 3D payload against.
+        st.markdown(
+            "***Each bar is the total number of people who had "
+            "left that department by the end of the year shown "
+            "above the chart, and the bars swap places as the "
+            "totals grow: the orange bar is that year's "
+            "biggest.***")
         race_html(cum)
-        st.caption(
-            "Each bar is the total number of people who had left "
-            "that department by the end of the year shown above "
-            "the chart, and the bars swap places as the totals "
-            "grow: the orange bar is that year's biggest."
-        )
-
     # Reconstruct the department label from the one-hot columns, as in the
     # segment charts above.
     label = df[dept_cols].idxmax(axis=1).str.replace("Department_", "", regex=False)
+    basis = (df["VoluntaryExit"] if "VoluntaryExit" in df
+             else df["Attrition"])
     agg = (
-        pd.DataFrame({"Department": label, "Attrition": df["Attrition"]})
+        pd.DataFrame({"Department": label, "Attrition": basis})
         .groupby("Department")["Attrition"]
         .agg(people="size", left="sum")
         .reset_index()
@@ -787,21 +761,21 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
         {
             "Department": agg["Department"],
             "People": agg["people"].astype(int).map("{:,}".format),
-            "People who left": agg["left"].astype(int).map("{:,}".format),
-            "Turnover (percentage who left)": agg["turnover"].map("{:.1f}%".format),
+            "People who chose to leave": agg["left"].astype(int).map("{:,}".format),
+            "Percentage who chose to leave": agg["turnover"].map("{:.1f}%".format),
         }
     )
 
     # Whole-company line, kept at the bottom rather than sorted in with the
     # departments, so it reads as the comparison figure.
     total_people = int(len(df))
-    total_left = int(df["Attrition"].sum())
+    total_left = int(basis.sum())
     total_row = pd.DataFrame(
         {
             "Department": ["All departments (whole company)"],
             "People": [f"{total_people:,}"],
-            "People who left": [f"{total_left:,}"],
-            "Turnover (percentage who left)": [
+            "People who chose to leave": [f"{total_left:,}"],
+            "Percentage who chose to leave": [
                 f"{total_left / total_people * 100:.1f}%"
             ],
         }
@@ -815,12 +789,9 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict) -> None:
             "Click here to see a snapshot of department sizes "
             "and who left"):
         st.dataframe(table, hide_index=True, use_container_width=True)
-        st.caption(
-            "Turnover here means the percentage of that "
-            "department's people who left, across all "
-            f"{tenant['n_departments']} departments."
-        )
-
+        st.markdown(
+            "The percentage is the percentage of that "
+            "department's people who chose to leave.")
 
 def _render_leaving_early(df: pd.DataFrame) -> None:
     """How many leavers went early — in year one, or within two years.
@@ -832,7 +803,7 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     two years" means YearsAtCompany <= 1.
     """
     st.subheader("Leaving early")
-    st.caption(
+    st.markdown(
         "Of everyone who left, how many went **in their first year**, "
         "and how many **within their first two years**? Early leavers "
         "are the most expensive kind: the company has paid to hire and "
@@ -892,12 +863,15 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         "who left within two years* is that two-year count as "
         "a percentage of the department's leavers — 50% would "
         "mean half of the people who left went within two "
-        "years."
+        "years. Sorted with the department whose leavers are "
+        "most concentrated in the first two years at the top "
+        "— those are the departments where onboarding and "
+        "early support need the closest look."
     )
     table = pd.DataFrame(
         {
             "Department": agg["Department"],
-            "People who left": agg["left"].astype(int).map("{:,}".format),
+            "People who chose to leave": agg["left"].astype(int).map("{:,}".format),
             "Left in first year": agg["first_year"].astype(int).map("{:,}".format),
             "Left within two years": agg["first_two"].astype(int).map("{:,}".format),
             "Percentage of leavers who left within two years": agg["share_two"].map(
@@ -909,12 +883,6 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     # D5): the grid clipped the long headers and cells behind
     # ellipses; a table wraps every word in full.
     st.table(table)
-    st.caption(
-        "Sorted with the department whose leavers are most concentrated "
-        "in the first two years at the top — those are the departments "
-        "where onboarding and early support need the closest look."
-    )
-
 
 def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
     """Percentage who left, by gender and by race — the actual
@@ -964,6 +932,29 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
                 row["Were let go"] = int(
                     (kinds == "Involuntary").sum())
             rows.append(row)
+    if "GenderLabel" in df.columns and "RaceLabel" in df.columns:
+        combo = df["RaceLabel"].astype(str) + " " + df[
+            "GenderLabel"].astype(str).str.lower()
+        agg = (df.groupby(combo)["Attrition"]
+               .agg(["size", "sum", "mean"]).reset_index())
+        agg.columns = ["Who", "size", "sum", "mean"]
+        for _, r in agg.iterrows():
+            row = {
+                "Group": "Race and gender",
+                "Who": str(r["Who"]),
+                "People": int(r["size"]),
+                "People who left": int(r["sum"]),
+                "Percentage who left": float(r["mean"]) * 100,
+            }
+            if has_kind:
+                kinds = df.loc[
+                    (combo == r["Who"]) & (df["Attrition"] == 1),
+                    "LeftKind"]
+                row["Chose to leave"] = int(
+                    (kinds == "Voluntary").sum())
+                row["Were let go"] = int(
+                    (kinds == "Involuntary").sum())
+            rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -975,7 +966,7 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
         # honest to show.
         return
     st.subheader("Who left, by group")
-    st.caption(
+    st.markdown(
         "The percentage of each group who actually left. "
         "Worked out from the data: for each group, the "
         "percentage of its people who have left. These are "
@@ -994,7 +985,7 @@ def _render_who_left_by_group(df: pd.DataFrame) -> None:
         if _split_col in display:
             display[_split_col] = display[_split_col].map(
                 "{:,}".format)
-    st.dataframe(display, hide_index=True, use_container_width=True)
+    st.table(display)
 
 
 # Group keys kept out of the global drivers chart on top of the
@@ -1103,18 +1094,15 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
             "trigger": "item",
             "formatter": js_fn(
                 "function (p) { return p.data.groupName + '<br/>' "
-                "+ 'Average push toward or away from leaving: ' "
-                "+ p.value; }"
+                "+ 'How strongly this separated leavers from "
+                "stayers'; }"
             ),
         },
         "xAxis": {
             "type": "value",
             "min": 0,
             "max": round(max_value * 1.22, 4) if max_value else 1,
-            "name": (
-                "Average push toward or away from leaving "
-                "(bigger = stronger reason)"
-            ),
+            "name": "Strength of the connection (longer = stronger)",
             "axisLabel": {"fontSize": 12},
             "nameTextStyle": {"fontSize": 13},
             "splitLine": {"lineStyle": {"color": CHART_GRID}},
@@ -1131,33 +1119,22 @@ def _global_importance_echarts_options(importance: pd.DataFrame) -> dict:
             "data": data,
             "barWidth": "62%",
             "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
-            "label": {
-                "show": True,
-                "position": "right",
-                "fontSize": 11,
-                "color": "#333333",
-                "formatter": js_fn(
-                    "function (p) { return "
-                    "Number(p.value).toFixed(3); }"
-                ),
-            },
+            "label": {"show": False},
         }],
     }
 
 
 DRIVERS_PROVENANCE = (
-    "The model weighs every reason across everyone who left "
-    "and everyone who stayed — a longer bar is a stronger "
-    "push toward leaving. Nobody was asked why they might "
-    "leave: the app works the reasons out from patterns in "
-    "the data. Some reasons use ratings the company holds "
-    "about each person (their manager, their benefits, their "
-    "team, how appreciated they feel) — the kind of scores "
-    "that come from employee surveys. If a company doesn't "
-    "collect ratings like those, those reasons simply aren't "
-    "used — the app never makes them up."
-)
-
+    "How to read this: the bars are not percentages of "
+    "people leaving for each reason. A longer bar means "
+    "that fact separated the people who chose to leave from "
+    "the people who stayed more strongly. Nobody was asked "
+    "why they left — this is worked out from patterns in "
+    "the records, and every fact here is a hard record: "
+    "pay, overtime, years in the job, benefits cost in "
+    "dollars, and how many of their manager's other people "
+    "chose to leave. There are no ratings and no survey "
+    "scores.")
 
 def _render_global_feature_importance(frames: dict, models: dict) -> None:
     """Global feature importance as grouped mean-|SHAP| across the
@@ -1171,83 +1148,42 @@ def _render_global_feature_importance(frames: dict, models: dict) -> None:
     values at export time, so this panel is just a group + plot.
     """
     st.subheader("What the people who left had in common")
-    st.caption(
-        "For each fact about an employee (pay, overtime, and so on), this "
-        "adds up how much that fact moved the model's predictions across "
-        "everyone in the test group — the 20% of employees the model had "
-        "never seen, used to check it honestly. The explainer that works "
-        "this out is called SHAP. A fact at the top moved the *who-will-"
-        "leave* model the most, whichever way it pushed each person."
-    )
     st.markdown(
-        "Hover over a bar to find out how strongly that "
-        "reason pushed people toward leaving.")
-
+        "The facts that separated the people who chose to "
+        "leave from the people who stayed, strongest first.")
+    direction_line(
+        "Hover over a bar to find out how strongly that fact "
+        "separated leavers from stayers.")
     importance = grouped_global_importance(frames, models)
-    # Height grows with the number of bars, as the static figure's did.
     height_px = int(max(320, 34 * len(importance) + 90))
     echarts_html(
         _global_importance_echarts_options(importance), height_px)
     st.markdown(DRIVERS_PROVENANCE)
-    st.markdown(
-        "**What the words mean:** *Their team* is the people "
-        "someone works with day to day — different from their "
-        "department, which is the bigger unit."
-    )
-
 
 def _render_classifier_metrics(frames: dict, models: dict) -> None:
-    """Headline metrics for the class-weighted LASSO classifier."""
-    st.subheader("How good is the \"who will leave\" model? (the LASSO model)")
-    st.caption(
-        "These scores come from the 20% of employees the model had never "
-        "seen during training, so they are an honest test. In plain "
-        "words: **Accuracy** — how often it was right overall. "
-        "**Precision** — when it said \"will leave,\" how often it was "
-        "right. **Recall** — of everyone who actually left, how many did "
-        "it catch? Recall matters most here: missing a leaver costs far "
-        "more than a false alarm. **F1** — one combined score for "
-        "precision and recall. **AUROC** (also called ROC AUC) — how well "
-        "it separates leavers from stayers overall; 0.5 is no better than "
-        "guessing and 1.0 is perfect. The model is \"class-weighted,\" "
-        "which means leavers counted extra during training because there "
-        "are fewer of them."
-    )
-
+    """The honest test, in plain sentences (item 13)."""
+    st.subheader("Was the prediction tested honestly?")
     lasso = models["lasso"]
     scaler = models["scaler"]
     X_test, y_test = frames["X_test"], frames["y_test"]
-
-    # LASSO was fit on standardised features, so the held-out split has to be
-    # transformed with the *training-time* scaler before scoring. Using a
-    # freshly-fit scaler here would re-leak test statistics into the model.
-    X_test_scaled = scaler.transform(X_test)
-
-    y_pred = lasso.predict(X_test_scaled)
-    y_prob = lasso.predict_proba(X_test_scaled)[:, 1]
-
-    m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("Accuracy", f"{accuracy_score(y_test, y_pred):.3f}")
-    m2.metric("Precision", f"{precision_score(y_test, y_pred):.3f}")
-    m3.metric("Recall", f"{recall_score(y_test, y_pred):.3f}")
-    m4.metric("F1", f"{f1_score(y_test, y_pred):.3f}")
-    m5.metric("AUROC", f"{roc_auc_score(y_test, y_prob):.3f}")
-
-    if frames.get("voluntary_basis"):
-        # The model was trained on the voluntary leavers
-        # only (Addition 4B): say so where the model is
-        # explained, in one plain line.
+    y_pred = lasso.predict(scaler.transform(X_test))
+    y_true = np.asarray(y_test).astype(int)
+    caught = int(((y_pred == 1) & (y_true == 1)).sum())
+    flagged = int((y_pred == 1).sum())
+    actual = int(y_true.sum())
+    voluntary = bool(frames.get("voluntary_basis")) or \
+        "VoluntaryExit" in frames["df"].columns
+    chose = "chose to leave" if voluntary else "left"
+    st.markdown(
+        f"Yes. It was tested on {len(y_true):,} people it "
+        f"had never seen while it was learning. {actual:,} "
+        f"of them actually {chose}. It flagged {flagged:,} "
+        f"people as likely to leave, and {caught:,} of the "
+        f"people who actually {chose} were among them. "
+        "That is the honest check: people the prediction "
+        "had never seen, judged on what really happened.")
+    if voluntary:
         st.markdown(
             "The predictions are about people choosing to "
             "leave, so they are worked out from the voluntary "
             "leavers only.")
-        st.caption(
-            f"Tested on {len(y_test)} employees the model had "
-            f"never seen — {int(y_test.sum())} of them "
-            "actually chose to leave.")
-    else:
-        st.caption(
-            f"Tested on {len(y_test)} employees the model had "
-            f"never seen — {int(y_test.sum())} of them "
-            "actually left."
-        )
