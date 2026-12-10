@@ -43,8 +43,8 @@ def tier_thresholds_markdown() -> str:
     """
     return (
         "Each person still here gets a percentage chance of "
-        "choosing to leave within one year, worked out from "
-        "what the people who already chose to leave had in "
+        "leaving voluntarily within one year, worked out from "
+        "what the people who already left voluntarily had in "
         "common. Gender, age and race are never part of it. "
         "The percentage puts each person in one of three "
         "groups:\n\n"

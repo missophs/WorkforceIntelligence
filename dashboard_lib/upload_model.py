@@ -140,9 +140,9 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
     # kind for leavers ("" for people still here and for
     # leavers with no recorded kind), and the voluntary-exit
     # mask the model trains on when the file carries the
-    # column — predictions are then about people choosing to
-    # leave, and people who were let go count as censored at
-    # the time they went, never as choosing to leave.
+    # column — predictions are then about people leaving
+    # voluntarily, and people who were involuntary count as censored at
+    # the time they went, never as leaving voluntarily.
     if "How they left" in frame:
         kinds = frame["How they left"].map(left_kind)
         df["LeftKind"] = kinds.where(df["Attrition"] == 1, "")
@@ -404,10 +404,10 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
     that card in both modes.) When the file records how
     people left, the findings' rates are worked out on the
     voluntary leavers — the same basis the model trains on —
-    and say "chose to leave" where that is what they count."""
+    and say "left voluntarily" where that is what they count."""
     ev = (df["VoluntaryExit"] if voluntary
           else df["Attrition"]).astype(float)
-    verb = "chose to leave" if voluntary else "left"
+    verb = "left voluntarily" if voluntary else "left"
     points: list[str] = []
 
     # --- Finding 1: the headline pattern --------------------
@@ -438,7 +438,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             f"{float(lo.mean()) * 100:.0f}% for people whose "
             "manager had lost the fewest. The manager number "
             "is not a rating — it is how many of that "
-            "manager's other people actually chose to leave.")
+            "manager's other people actually left voluntarily.")
     elif top_key == "Their manager":
         headline = "**People leave managers.**"
         sentences.append(
@@ -590,8 +590,8 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
     df = processed_frame(frame)
     # The model's event (Addition 4B): when the file records
     # how people left, the model is trained on the VOLUNTARY
-    # leavers only — predictions are about people choosing to
-    # leave, and people who were let go are censored at the
+    # leavers only — predictions are about people leaving
+    # voluntarily, and people who were involuntary are censored at the
     # time they went. Without the column, the event is simply
     # having left, exactly as before.
     voluntary_basis = "VoluntaryExit" in df.columns
@@ -934,7 +934,7 @@ def person_fix_line(frames: dict, models: dict,
     best = result["rows"][0]
     return (
         f"Best first fix: **{best['fix']}** — their chance "
-        f"of choosing to leave within a year is "
+        f"of leaving voluntarily within a year is "
         f"{best['before'] * 100:.1f}% now and "
         f"{best['after'] * 100:.1f}% after that one change.")
 
@@ -960,7 +960,7 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
         return (
             f"For {name}, the single change that would help "
             f"most is: **{best['fix']}** — their chance of "
-            f"choosing to leave within a year would move from "
+            f"leaving voluntarily within a year would move from "
             f"{best['before'] * 100:.1f}% to "
             f"{best['after'] * 100:.1f}%.")
     labels = {r["lever"]: r["fix"] for r in result["rows"]}
@@ -978,7 +978,7 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
     row = next(r for r in result["rows"] if r["lever"] == lever)
     return (
         f"For {name}, \"{labels[lever].lower()}\" would move "
-        f"their chance of choosing to leave within a year "
+        f"their chance of leaving voluntarily within a year "
         f"from {row['before'] * 100:.1f}% "
         f"to {row['after'] * 100:.1f}%. The single change that "
         f"would help them most is \"{best['fix']}\".")
@@ -1096,7 +1096,7 @@ def render_counts_page(frames: dict) -> None:
         display["People"] = display["People"].map("{:,}".format)
         display["People who left"] = display["People who left"].map(
             "{:,}".format)
-        for _split_col in ("Chose to leave", "Were let go"):
+        for _split_col in ("Voluntary", "Involuntary"):
             if _split_col in display:
                 display[_split_col] = display[_split_col].map(
                     "{:,}".format)
