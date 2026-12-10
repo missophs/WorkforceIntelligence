@@ -307,11 +307,22 @@ def _options_script(options: dict) -> str:
                 # x-axis name. Percentage margins shrink with
                 # the container (the fairness mini-charts are
                 # half-width), so the floors are in pixels.
+                # The left floor is sized from the name's own
+                # geometry (Dec 10 round 2, measured by rendering
+                # the charts headlessly): with containLabel the
+                # axis line sits at left + tick-label width + ~8,
+                # and the rotated name's centre sits nameGap
+                # (52) left of the axis line. When tick labels
+                # are narrow (the reasons chart's single digits,
+                # ~7px) a 44px floor put the name's centre at
+                # x=6.7px — its glyphs clipped at the container
+                # edge live. 64px puts that centre at ~27px,
+                # clear of the edge at any tick-label width.
                 if isinstance(node.get("yAxis"), (dict, list)):
                     left = grid.get("left")
                     if not isinstance(left, (int, float)) \
-                            or left < 44:
-                        grid["left"] = 44
+                            or left < 64:
+                        grid["left"] = 64
                 if isinstance(node.get("xAxis"), (dict, list)):
                     bottom = grid.get("bottom")
                     if not isinstance(bottom, (int, float)) \

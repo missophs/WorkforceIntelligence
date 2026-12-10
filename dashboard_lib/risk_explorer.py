@@ -805,7 +805,9 @@ def _vertical_reasons_options(bars: list[dict], color: str,
         "grid": {
             "left": "3%",
             "right": "4%",
-            "top": 34,
+            # Room above the tallest bar for its wrapped
+            # top label (see the series label below).
+            "top": 56,
             "bottom": 88,
             "containLabel": True,
         },
@@ -853,6 +855,17 @@ def _vertical_reasons_options(bars: list[dict], color: str,
                 "position": "top",
                 "fontSize": 11,
                 "color": "#31333F",
+                # The person's own fact can be a whole sentence
+                # ("77% of their manager's other people chose
+                # to leave", ~280px at this size). Centred on
+                # the first bar unwrapped, it ran off the left
+                # edge of the chart live (Dec 10 round 2).
+                # Wrap it inside a fixed width instead; the
+                # grid top above leaves room for the extra
+                # lines.
+                "width": 130,
+                "overflow": "break",
+                "lineHeight": 13,
                 "formatter": js_fn(
                     "function (p) { return p.data.personValue "
                     "|| ''; }"
