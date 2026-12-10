@@ -260,13 +260,13 @@ def race_document(cum: pd.DataFrame,
            display: none; background: #FFFFFF;
            border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
            border-radius: 10px; padding: 10px 36px 10px 12px;
-           font-size: 0.95rem; font-weight: 600; color: #10243E;
+           font-size: 0.95rem; font-weight: 600; color: #31333F;
            box-shadow: 0 6px 18px rgba(16,36,62,.25);
            max-width: 78%; }}
   #popup-close {{ position: absolute; top: 2px; right: 6px;
                  background: none; border: none; cursor: pointer;
                  font-size: 17px; font-weight: 700;
-                 color: #10243E; padding: 2px 4px; }}
+                 color: #31333F; padding: 2px 4px; }}
   #scene {{ position: relative; width: 100%; height: {scene_px}px; }}
   #scene canvas {{ display: block; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
@@ -846,7 +846,7 @@ def trend_document(trend: pd.DataFrame,
            display: none; background: #FFFFFF;
            border: 1px solid #10243E; border-left: 6px solid #1F6FD6;
            border-radius: 10px; padding: 10px 36px 10px 12px;
-           font-size: 0.9rem; line-height: 1.45; color: #10243E;
+           font-size: 0.9rem; line-height: 1.45; color: #31333F;
            box-shadow: 0 6px 18px rgba(16,36,62,.25);
            max-width: 78%; }}
   #popup .p-title {{ font-weight: 700; font-size: 1rem;
@@ -854,7 +854,7 @@ def trend_document(trend: pd.DataFrame,
   #popup-close {{ position: absolute; top: 2px; right: 6px;
                  background: none; border: none; cursor: pointer;
                  font-size: 17px; font-weight: 700;
-                 color: #10243E; padding: 2px 4px; }}
+                 color: #31333F; padding: 2px 4px; }}
   #fallback {{ position: absolute; inset: 0; display: flex;
               align-items: center; justify-content: center;
               text-align: center; padding: 0 24px;

@@ -131,7 +131,7 @@ def summary_document(frames: dict) -> str:
 <meta charset="utf-8">
 <title>Workforce Intelligence — one-page summary</title>
 <style>
-  body {{ font-family: sans-serif; color: #10243E;
+  body {{ font-family: sans-serif; color: #31333F;
          max-width: 720px; margin: 24px auto; line-height: 1.5; }}
   h1 {{ font-size: 22px; }}
   .figure {{ font-size: 18px; font-weight: 700; }}
@@ -175,7 +175,7 @@ def _counts_summary_document(frames: dict) -> str:
 <meta charset="utf-8">
 <title>Workforce Intelligence — one-page summary</title>
 <style>
-  body {{ font-family: sans-serif; color: #10243E;
+  body {{ font-family: sans-serif; color: #31333F;
          max-width: 720px; margin: 24px auto; line-height: 1.5; }}
   h1 {{ font-size: 22px; }}
   .figure {{ font-size: 18px; font-weight: 700; }}
