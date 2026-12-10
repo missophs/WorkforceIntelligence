@@ -99,7 +99,7 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 
     st.markdown(
         "One person still here at a time: their percentage "
-        "chance of choosing to leave within one year, the "
+        "chance of leaving voluntarily within one year, the "
         "reasons from their own facts, and what to do. "
         "People who already left are not shown here. The "
         "risk groups are the same ones introduced on Why "
@@ -447,7 +447,7 @@ def _render_employee_header(frames: dict, emp_id: int,
         _header_card("Risk group", tier_badge(figures["tier"]))
     with header[1]:
         _header_card(
-            "Chance of choosing to leave within 1 year",
+            "Chance of leaving voluntarily within 1 year",
             f"{figures['prob_pct']:.1f}%")
     with header[2]:
         _header_card(
@@ -757,8 +757,8 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 # can follow. Keyed by the group keys of dashboard_lib.reasons.
 _REASON_DEFINITIONS = {
     "Their manager": (
-        "How many of their manager's other people chose to "
-        "leave — counted from the records, not a rating."),
+        "How many of their manager's other people left "
+        "voluntarily — counted from the records, not a rating."),
     "MonthlyIncome": "What they are paid each month.",
     "CompaRatio": "Their pay compared with the middle of their pay band.",
     "OverTime": "Whether they regularly work overtime.",
@@ -856,8 +856,8 @@ def _vertical_reasons_options(bars: list[dict], color: str,
                 "fontSize": 11,
                 "color": "#31333F",
                 # The person's own fact can be a whole sentence
-                # ("77% of their manager's other people chose
-                # to leave", ~280px at this size). Centred on
+                # ("77% of their manager's other people left
+                # voluntarily", ~280px at this size). Centred on
                 # the first bar unwrapped, it ran off the left
                 # edge of the chart live (Dec 10 round 2).
                 # Wrap it inside a fixed width instead; the
@@ -935,7 +935,7 @@ def _render_why_they_stay() -> None:
     st.markdown(
         "The same factors cut both ways. A manager whose "
         "people stay is a reason to stay; a manager whose "
-        "people keep choosing to leave is a reason to go — "
+        "people keep leaving voluntarily is a reason to go — "
         "that is why their manager appears on both sides. "
         "Good work-life balance holds people here; regular "
         "overtime, its opposite in the records, pushes "
@@ -1024,7 +1024,7 @@ def _render_recommendations(
 
     st.markdown(
         "Ranked by how strongly each fact pushes this "
-        "person toward choosing to leave, biggest first.")
+        "person toward leaving voluntarily, biggest first.")
     for i, rec in enumerate(recs, start=1):
         reason_label = _reason_for(rec["feature"], emp_row)[1]
         st.markdown(
@@ -1182,7 +1182,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
         "This view covers the people still here in the "
         "department. The manager table further down counts "
         "everyone who has been in the department, so the "
-        "percentages who chose to leave can be worked out."
+        "percentages who left voluntarily can be worked out."
     )
     cards = st.columns([1, 1, 1, 1])
     with cards[0]:
@@ -1224,7 +1224,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
     st.subheader("Managers in this department")
     st.markdown(
         "People grouped by how many of their manager's "
-        "other people chose to leave — counted from the "
+        "other people left voluntarily — counted from the "
         "records, not a rating. People leave managers: "
         "this table is the first place to look.")
     split = figures["manager_split"]
@@ -1238,7 +1238,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
         "People": [f"{x['people']:,}" for x in split],
         "Percentage of the department": [
             f"{x['share_pct']:.1f}%" for x in split],
-        "Percentage who chose to leave": [
+        "Percentage who left voluntarily": [
             f"{x['left_pct']:.1f}%" for x in split],
     })
     st.table(table)

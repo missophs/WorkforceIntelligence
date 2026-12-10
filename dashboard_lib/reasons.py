@@ -1,13 +1,13 @@
 """Grouped reasons — hard records only (Dec 10, 2026 round).
 
-Reasons are worked out from patterns: everyone who chose to
-leave, everyone who stayed, and what the leavers had in
+Reasons are worked out from patterns: everyone who left
+voluntarily, everyone who stayed, and what the leavers had in
 common. Nobody was asked. Every fact behind a reason is a
 hard record a company holds — years in the job, pay, pay
 against the band middle, department, role, level, overtime,
 benefits cost in dollars, and each manager's counted leaving
-rate (how many of that manager's other people chose to
-leave). There are no ratings or feeling scores anywhere.
+rate (how many of that manager's other people left
+voluntarily). There are no ratings or feeling scores anywhere.
 
 Protected characteristics (age, gender, race) are never
 reasons; they are checked on the Fairness Audit page. Job
@@ -37,11 +37,11 @@ PERCENTAGE_REASONS_SENTENCE = (
 HOW_WE_KNOW_REASONS = (
     "Nobody was asked why they might leave. These reasons "
     "are worked out from patterns in the records: everyone "
-    "who chose to leave, everyone who stayed, and what the "
+    "who left voluntarily, everyone who stayed, and what the "
     "leavers had in common. Every fact is a hard record — "
     "years in the job, pay, overtime, benefits cost, and "
-    "how many of each manager's other people chose to "
-    "leave. There are no ratings and no survey scores."
+    "how many of each manager's other people left "
+    "voluntarily. There are no ratings and no survey scores."
 )
 
 MANAGER_GROUP_KEY = "Their manager"
@@ -50,7 +50,7 @@ MANAGER_FEATURES = ("ManagerLeaveRate",)
 # The stay side may only show hard facts that can hold
 # someone here. The same factors cut both ways: a manager
 # whose people stay holds people here; a manager whose
-# people keep choosing to leave pushes them out. Good pay,
+# people keep leaving voluntarily pushes them out. Good pay,
 # benefits and no regular overtime hold; the reverse pushes.
 HOLDING_ALLOWED_KEYS = (
     MANAGER_GROUP_KEY,
@@ -106,7 +106,7 @@ STAY_RESEARCH = (
      "(Gallup, 2025)"),
 )
 STAY_RESEARCH_CLOSING = (
-    "42% of people who chose to leave said their manager or company "
+    "42% of people who left voluntarily said their manager or company "
     "could have done something to prevent them from leaving. (Gallup, 2024)"
 )
 STAY_FACTORS = tuple(dict.fromkeys(
@@ -174,7 +174,7 @@ def manager_rate_text(emp_row: pd.Series) -> str:
     if team - 1 < MIN_MANAGER_OTHERS:
         return "team too small to count"
     rate = float(emp_row["ManagerLeaveRate"]) * 100
-    return f"{rate:.0f}% of their manager's other people chose to leave"
+    return f"{rate:.0f}% of their manager's other people left voluntarily"
 
 
 def _value_for(key: str, emp_row: pd.Series) -> str:

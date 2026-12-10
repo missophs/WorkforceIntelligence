@@ -186,15 +186,15 @@ def _available_splits(df) -> list[str]:
 
 
 def render_survival_curves(frames: dict) -> None:
-    """When do groups tend to choose to leave? Hard-fact
+    """When do groups tend to leave voluntarily? Hard-fact
     splits only; plain words throughout."""
     df = _with_split_columns(frames["df"])
     lr = frames.get("logrank")
     st.markdown(
         "Each line shows the percentage of a group still "
         "here as the years pass. A line that drops faster "
-        "means that group chooses to leave sooner. The "
-        "events counted are people choosing to leave.")
+        "means that group leaves voluntarily sooner. The "
+        "events counted are people leaving voluntarily.")
     st.info(survival_takeaway(df))
     if not _available_splits(df):
         return

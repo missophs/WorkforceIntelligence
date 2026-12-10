@@ -1,7 +1,7 @@
 """Retention actions from hard records only.
 
 Rules fire on facts a company holds: a manager whose other
-people keep choosing to leave (counted), regular overtime,
+people keep leaving voluntarily (counted), regular overtime,
 the first two years, pay below the band middle, and low
 benefits cost in dollars. Ranked by how strongly that fact
 pushes this person toward leaving; the push number itself
@@ -26,7 +26,7 @@ RECOMMENDATION_RULES: list[tuple] = [
         "ManagerLeaveRate",
         "Look hard at the manager relationship",
         "A large percentage of this manager's other people "
-        "chose to leave — counted from the records, not a "
+        "left voluntarily — counted from the records, not a "
         "rating. People leave managers. A skip-level "
         "conversation, coaching for the manager, or a move "
         "to a manager whose people stay are the options to "
@@ -37,7 +37,7 @@ RECOMMENDATION_RULES: list[tuple] = [
         "OverTime",
         "Reduce the overtime load",
         "Regular overtime is one of the clearest hard facts "
-        "the people who chose to leave had in common, and "
+        "the people who left voluntarily had in common, and "
         "it is one a company can change. Share the workload "
         "across the team. Good work-life balance is a "
         "reason people stay; regular overtime is its "
@@ -48,7 +48,7 @@ RECOMMENDATION_RULES: list[tuple] = [
         "YearsAtCompany",
         "Reinforce the first two years",
         "This person is in their first two years — when "
-        "people are most likely to choose to leave. Pair "
+        "people are most likely to leave voluntarily. Pair "
         "them with a mentor and check in at 90 and 180 days.",
     ),
     (

@@ -1,8 +1,8 @@
 """What we can do to save it.
 
 No hypothetical program. The money at risk is counted from
-people still here: each person's chance of choosing to
-leave within a year, times what replacing them costs.
+people still here: each person's chance of leaving
+voluntarily within a year, times what replacing them costs.
 Each lever then re-scores the real people it touches with
 one hard fact changed — a manager whose people stay, pay
 at the band middle, no regular overtime, the next benefits
@@ -98,7 +98,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 + ("(stronger managers lost none of their "
                    "other people), " if target <= 0 else
                    f"(over {target * 100:.0f}% of their other "
-                   "people chose to leave), ")
+                   "people left voluntarily), ")
                 + "re-scored as if their "
                 "manager's people stayed at that stronger "
                 "rate. Coaching, support, or a move — the "
@@ -160,7 +160,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                     "in their first two years. There is no "
                     "single fact to re-score here, so this "
                     "one uses your guess below: support cuts "
-                    "their chance of choosing to leave by "
+                    "their chance of leaving voluntarily by "
                     f"{early_support_pct:.0f}%.")})
     levers.sort(key=lambda x: -x["dollars"])
     return {"money_at_risk": float(dollars_each[current].sum()),
@@ -222,7 +222,7 @@ def render_roi_calculator(frames, models=None):
         min_value=0.5, max_value=2.0, value=1.0, step=0.1)
     early_pct = st.slider(
         "First-two-years support cuts those people's "
-        "chance of choosing to leave by this percentage "
+        "chance of leaving voluntarily by this percentage "
         "(a guess you can move)",
         min_value=0, max_value=60, value=20, step=5)
     figures = lever_figures(frames, models or {},
@@ -230,7 +230,7 @@ def render_roi_calculator(frames, models=None):
     c1, c2 = st.columns(2)
     with c1:
         count_up_metric(
-            "People expected to choose to leave, next 12 months",
+            "People expected to leave voluntarily, next 12 months",
             figures["expected_leavers"], "int",
             f"of {figures['people_still_here']:,} people still here")
     with c2:
@@ -240,7 +240,7 @@ def render_roi_calculator(frames, models=None):
             f"at {replacement:.1f} times yearly pay per leaver")
     st.markdown(
         "How that is counted: each person still here has a "
-        "percentage chance of choosing to leave within a "
+        "percentage chance of leaving voluntarily within a "
         "year. Adding the chances gives the people; "
         "weighting each chance by that person's pay gives "
         "the money.")
