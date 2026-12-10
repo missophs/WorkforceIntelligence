@@ -11,12 +11,13 @@ flags for protected attributes.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 
 from .config import CHART_ACCENT, CHART_GRID, PALETTE, SURVIVAL_XMAX_YEARS
-from .ui import echarts_html, echarts_timeline, js_fn
+from .ui import direction_line, echarts_html, echarts_timeline, js_fn
 
 # How the survival draw plays itself (v9: an ECharts timeline native
 # to the chart — see dashboard_lib.ui.echarts_timeline): a new
@@ -28,49 +29,55 @@ KM_PLAY_INTERVAL_MS = 900
 # Each entry: display label → (column in the processed df, encoded→label map).
 # Kept in one place so adding a new stratification is a one-line change.
 _GROUP_OPTIONS: dict[str, tuple[str, dict | None]] = {
-    "Overtime": ("OverTime", {0: "No Overtime", 1: "Overtime"}),
-    "Satisfaction level": (
-        "SatisfactionLevel",
-        {0: "Satisfied (≥2)", 1: "Unsatisfied (<2)"},
-    ),
+    "Overtime": ("OverTime", {0: "No overtime", 1: "Works overtime"}),
+    "Manager leaving rate": ("ManagerBand", None),
+    "Pay against the band middle": ("PayBand", None),
+    "Department": ("DepartmentLabel", None),
     "Job level": ("JobLevelGroup", None),
-    "Gender (⚠ protected)": ("GenderLabel", None),
-    "Age bracket (⚠ protected)": ("AgeBracket", None),
+    "Gender": ("GenderLabel", None),
+    "Age group": ("AgeBracket", None),
+    "Race": ("RaceLabel", None),
 }
 
-
-# One plain line per split, saying what the lines on the chart
-# actually are — the old "Split people by" label left readers to
-# work that out from the legend.
 _SPLIT_EXPLAINERS = {
-    "Overtime": (
-        "One line follows people who work overtime and the other "
-        "follows people who do not — the line that drops faster "
-        "belongs to the group that leaves sooner."
-    ),
-    "Satisfaction level": (
-        "One line follows people who are broadly satisfied at work "
-        "and the other follows people who are not — the line that "
-        "drops faster belongs to the group that leaves sooner."
-    ),
-    "Job level": (
-        "Each line follows one job-level group — the line that "
-        "drops faster belongs to the group that leaves sooner."
-    ),
-    "Gender (⚠ protected)": (
-        "One line follows women and the other follows men — the "
-        "line that drops faster belongs to the group that leaves "
-        "sooner."
-    ),
-    "Age bracket (⚠ protected)": (
-        "Each line follows one age group — under 35, 35 to 49, "
-        "and 50 and over — and the line that drops faster belongs "
-        "to the group that leaves sooner."
-    ),
+    "Overtime": "One line follows people who work regular overtime and the other follows people who do not.",
+    "Manager leaving rate": "One line follows people whose manager had already lost many people (counted from the records) and the other follows people whose manager had lost few.",
+    "Pay against the band middle": "One line follows people paid below the middle of their pay band and the other follows people paid at or above it.",
+    "Department": "Each line follows one department.",
+    "Job level": "Each line follows one job level.",
+    "Gender": "One line follows women and the other follows men. Gender is never part of a person's percentage; this checks the records themselves.",
+    "Age group": "Each line follows one age group. Age is never part of a person's percentage; this checks the records themselves.",
+    "Race": "Each line follows one race group. Race is never part of a person's percentage; this checks the records themselves.",
 }
+
+
+def _with_split_columns(df):
+    """Derived hard-fact split columns, added only when the
+    records support them."""
+    out = df.copy()
+    if "ManagerLeaveRate" in out and "ManagerTeamSize" in out:
+        big = out["ManagerTeamSize"] - 1 >= 5
+        if big.sum() >= 20:
+            med = float(out.loc[big, "ManagerLeaveRate"].median())
+            out["ManagerBand"] = np.where(
+                big & (out["ManagerLeaveRate"] > med),
+                "Manager had lost many people",
+                "Manager had lost few people")
+    if "CompaRatio" in out:
+        out["PayBand"] = np.where(
+            out["CompaRatio"] < 1.0,
+            "Paid below the band middle",
+            "Paid at or above the band middle")
+    dept_cols = [c for c in out.columns
+                 if c.startswith("Department_")]
+    if dept_cols:
+        out["DepartmentLabel"] = out[dept_cols].idxmax(
+            axis=1).str.replace("Department_", "", regex=False)
+    return out
 
 
 def survival_takeaway(df) -> str:
+    df = _with_split_columns(df)
     """The app-written takeaway at the top of the Survival Curves tab.
 
     Template text, computed numbers — from the page's default
@@ -89,8 +96,9 @@ def survival_takeaway(df) -> str:
             return (
                 "This file doesn't include any of the columns "
                 "this page splits people by — overtime, "
-                "satisfaction, job level, gender or age — so "
-                "no comparison can be drawn from it.")
+                "manager, pay, department, job level, gender, "
+                "age or race — so no comparison can be drawn "
+                "from it.")
         label = splits[0]
         col, label_map = _GROUP_OPTIONS[label]
         curves = km_curves(df, col, label_map)
@@ -120,10 +128,9 @@ def survival_takeaway(df) -> str:
             )
             p = float(res.p_value)
         verdict = (
-            "the check on this page says that gap is real"
+            "that gap is real, not chance"
             if p < 0.05
-            else "the check on this page says a gap that size "
-                 "could be down to chance"
+            else "a gap that size could be down to chance"
         )
         return (
             f"Split by {label.lower()}: five years in, about "
@@ -131,11 +138,11 @@ def survival_takeaway(df) -> str:
             f"{hi[1]:.0f}% of {hi[0]} — and {verdict}. Use the "
             f"comparison below to split people other ways."
         )
-    curves = km_curves(df, "OverTime", {0: "No Overtime", 1: "Overtime"})
+    curves = km_curves(df, "OverTime", {0: "No overtime", 1: "Works overtime"})
     no_ot = next(c for c in curves
-                 if c["label"].startswith("No Overtime"))
+                 if c["label"].startswith("No overtime"))
     ot = next(c for c in curves
-              if not c["label"].startswith("No Overtime"))
+              if not c["label"].startswith("No overtime"))
     no5 = _step_value(no_ot["x"], no_ot["y"], 5) * 100
     ot5 = _step_value(ot["x"], ot["y"], 5) * 100
     res = logrank_test(
@@ -145,10 +152,9 @@ def survival_takeaway(df) -> str:
         event_observed_B=df[df["OverTime"] == 1]["EventObserved"],
     )
     verdict = (
-        "the check on this page says that gap is real"
+        "that gap is real, not chance"
         if res.p_value < 0.05
-        else "the check on this page says a gap that size could "
-             "be down to chance"
+        else "a gap that size could be down to chance"
     )
     return (
         f"People who work overtime leave sooner: five years in, "
@@ -164,6 +170,7 @@ def _available_splits(df) -> list[str]:
     round, F2): a split is offered only when every group it
     would draw has people in it — an empty group would draw a
     meaningless line, so the split is not offered at all."""
+    df = _with_split_columns(df)
     available = []
     for label, (col, _map) in _GROUP_OPTIONS.items():
         # A split that rests on a column the data doesn't hold
@@ -179,46 +186,27 @@ def _available_splits(df) -> list[str]:
 
 
 def render_survival_curves(frames: dict) -> None:
-    """Render the Survival Curves tab."""
-    df = frames["df"]
-    lr = frames["logrank"]
-
+    """When do groups tend to choose to leave? Hard-fact
+    splits only; plain words throughout."""
+    df = _with_split_columns(frames["df"])
+    lr = frames.get("logrank")
     st.markdown(
-        "**Survival curves** (the technical name for the lines on this "
-        "chart, from a method called Kaplan-Meier) show the percentage of "
-        "employees still with the company as the years pass. A line that "
-        "drops faster means people in that group leave sooner. The "
-        "**log-rank test** is a check that asks whether the gap between "
-        "two lines is big enough to be real rather than just chance — "
-        "*p < 0.05* is the usual cut-off for \"yes, this gap is real.\""
-    )
+        "Each line shows the percentage of a group still "
+        "here as the years pass. A line that drops faster "
+        "means that group chooses to leave sooner. The "
+        "events counted are people choosing to leave.")
     st.info(survival_takeaway(df))
-
     if not _available_splits(df):
-        # No split can be drawn from this data (an uploaded
-        # file with none of the split columns): the takeaway
-        # above already says so; there is nothing below it to
-        # render.
         return
-
-    st.markdown(
-        "Each split comes from a column in the data — pick one "
-        "to compare two groups. A split that rests on ratings, "
-        "like satisfaction, is only offered when the data "
-        "holds those ratings."
-    )
     choice = st.selectbox(
-        "Compare two groups of people", _available_splits(df))
-    st.caption(_SPLIT_EXPLAINERS[choice])
+        "Compare groups of people", _available_splits(df))
+    st.markdown(_SPLIT_EXPLAINERS[choice]
+                + " The line that drops faster belongs to the "
+                  "group that leaves sooner.")
     group_col, label_map = _GROUP_OPTIONS[choice]
-
-    left, right = st.columns([2, 1])
-
-    with left:
-        _render_km_panel(df, group_col, label_map, choice)
-
-    with right:
-        _render_logrank_summary(lr)
+    _render_km_panel(df, group_col, label_map, choice)
+    if lr is not None and len(lr):
+        _render_gap_summary(lr)
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +222,7 @@ def km_curves(df, group_col: str, label_map: dict | None = None) -> list[dict]:
     rendering so the animation's final frame can be checked against
     the fitted curves directly.
     """
+    df = _with_split_columns(df)
     label_map = label_map or {}
     curves = []
     groups = sorted(df[group_col].dropna().unique())
@@ -425,14 +414,14 @@ def _km_echarts_options(curves: list[dict]) -> dict:
             "grid": {
                 "left": "3%",
                 "right": "4%",
-                "top": 64,
+                "top": 110,
                 "bottom": 88,
                 "containLabel": True,
             },
             "tooltip": {"trigger": "item"},
             "legend": {
                 "data": labels,
-                "top": 4,
+                "top": 36,
                 "right": "3%",
                 # Full words, never cut off (Dec 9 fix round,
                 # F3): a long group label wraps onto a second
@@ -446,7 +435,7 @@ def _km_echarts_options(curves: list[dict]) -> dict:
                 "type": "value",
                 "min": 0,
                 "max": xmax,
-                "name": "Years at Company",
+                "name": "Years here",
                 # The axis name sits centred under the tick labels
                 # with a clear gap (nameGap) — at the axis end with
                 # the default gap it ran into the last tick label
@@ -461,7 +450,7 @@ def _km_echarts_options(curves: list[dict]) -> dict:
                 "type": "value",
                 "min": 0,
                 "max": 1,
-                "name": "Percentage still at the company",
+                "name": "Percentage still here",
                 "axisLabel": {
                     "fontSize": 12,
                     "formatter": js_fn(
@@ -481,83 +470,61 @@ def _km_echarts_options(curves: list[dict]) -> dict:
 # Sub-sections
 # ---------------------------------------------------------------------------
 
-def _render_km_panel(df, group_col: str, label_map: dict | None, choice: str) -> None:
-    """Draw the animated stratified KM plot and the log-rank χ² / p-value."""
-    # Compute the log-rank statistic live so the displayed number always matches
-    # the plot — even when a custom stratification is added.
+def _render_km_panel(df, group_col, label_map, choice) -> None:
     groups = sorted(df[group_col].dropna().unique())
     if len(groups) == 2:
         res = logrank_test(
             df[df[group_col] == groups[0]]["SurvivalTime"],
             df[df[group_col] == groups[1]]["SurvivalTime"],
             event_observed_A=df[df[group_col] == groups[0]]["EventObserved"],
-            event_observed_B=df[df[group_col] == groups[1]]["EventObserved"],
-        )
-        p, chi2 = res.p_value, res.test_statistic
+            event_observed_B=df[df[group_col] == groups[1]]["EventObserved"])
+        p = float(res.p_value)
     else:
-        # Multivariate path for 3+ groups (e.g. Age brackets, Job levels).
         res = multivariate_logrank_test(
-            df["SurvivalTime"].to_numpy(),
-            df[group_col].to_numpy(),
-            event_observed=df["EventObserved"].to_numpy(),
-        )
-        p, chi2 = res.p_value, res.test_statistic
-
-    # Conventional significance stars for a quick visual read.
-    sig = (
-        "***" if p < 0.001
-        else "**" if p < 0.01
-        else "*" if p < 0.05
-        else "ns"
-    )
-    title = (
-        f"Split by {choice} — is the gap real? (log-rank test) "
-        f"χ²={chi2:.1f}, p={p:.4f} {sig}"
-    )
-    curves = km_curves(df, group_col, label_map)
-    # The log-rank summary used to be the chart's in-figure title; it
-    # now sits as text above the chart so the chart's own big
-    # "After N years" title never covers it.
-    st.markdown(f"**{title}**")
-    st.markdown(
+            df["SurvivalTime"].to_numpy(), df[group_col].to_numpy(),
+            event_observed=df["EventObserved"].to_numpy())
+        p = float(res.p_value)
+    st.markdown(f"**Split by {choice.lower()}**")
+    direction_line(
         "Hover over a line to find out the percentage still "
         "here at each year.")
-    # v11: rendered through a self-sizing HTML frame, not st_echarts
-    # — this tab's content mounts while hidden, and streamlit-echarts
-    # sized its iframe from that hidden container and never recovered
-    # (the chart sat blank live). See dashboard_lib.ui.echarts_html.
-    # Height preserved from the st_echarts call it replaces (480px).
-    # The options' js_fn placeholders are resolved to real JS
-    # functions inside the generated document by the same helper.
-    echarts_html(_km_echarts_options(curves), 480)
-    # The verdict, in plain words, from the log-rank result just
-    # computed above — no stars or p-values to decode.
+    curves = km_curves(df, group_col, label_map)
+    echarts_html(_km_echarts_options(curves), 520)
     if p < 0.05:
         st.markdown(
-            "The gap between these two groups is real — it is very unlikely to be down to chance."
-        )
+            "The gap between these groups is real — it is "
+            "very unlikely to be down to chance.")
     else:
         st.markdown(
-            "The gap between these two groups is small enough that it could be down to chance."
-        )
+            "The gap between these groups is small enough "
+            "that it could be down to chance.")
 
 
-def _render_logrank_summary(lr) -> None:
-    """Static table of every log-rank test we ran in the notebook."""
-    st.markdown("#### Is each gap real? (log-rank test results)")
-    st.caption(
-        "One row for each way of splitting people that was studied in the "
-        "underlying analysis. *Protected = True* means the split uses a "
-        "legally protected characteristic, such as gender, age or race."
-    )
-    st.dataframe(
-        lr.style.format({"chi2": "{:.2f}", "p": "{:.4f}"}),
-        hide_index=True,
-        use_container_width=True,
-    )
-    st.caption(
-        "A real gap on a protected characteristic is not automatically "
-        "discrimination — it is a warning that the *data itself* already "
-        "contains a group gap, and the model will learn that gap unless "
-        "we act on it."
-    )
+_FACTOR_PLAIN = {
+    "Overtime": "Overtime vs no overtime",
+    "Manager leaving rate": "Manager had lost many vs few people",
+    "Pay against band middle": "Pay below vs at or above the band middle",
+    "Gender": "Women vs men",
+    "Job level": "Job level",
+    "Age group": "Age group",
+    "Race": "Race",
+}
+
+
+def _render_gap_summary(lr) -> None:
+    st.markdown("#### Is each gap real?")
+    st.markdown(
+        "One row for each way of splitting people. A real "
+        "gap for gender, age or race is a warning about the "
+        "records themselves — those facts are never part of "
+        "a person's percentage.")
+    rows = []
+    for _, r in lr.iterrows():
+        factor = str(r.get("Factor", ""))
+        rows.append({
+            "Split": _FACTOR_PLAIN.get(factor, factor),
+            "Gap": ("Real" if float(r.get("p", 1)) < 0.05
+                    else "Could be chance"),
+        })
+    if rows:
+        st.table(pd.DataFrame(rows))

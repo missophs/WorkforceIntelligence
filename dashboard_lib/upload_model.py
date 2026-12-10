@@ -78,40 +78,21 @@ COUNTS_ONLY_LINE = (
     "from — these pages show the counts from the file."
 )
 
-# The line the Hiring page carries in any upload mode: a people
-# file holds no postings data (Melissa's wording, Dec 9 task).
-HIRING_UPLOAD_LINE = (
-    "This page runs on the hiring records loaded in the app "
-    "— a people file doesn't include job postings."
-)
-
-# File column -> the processed-frame column it feeds. Only the
-# columns present in a given file are used; the rest of the
-# processed schema simply does not exist for an upload dataset.
-_RATING_COLUMNS = {
-    "Manager rating": "ManagerQuality",
-    "Benefits rating": "BenefitsSatisfaction",
-    "Feeling appreciated": "AppreciationScore",
-    "Culture score": "CultureScore",
-    "Team score": "TeamScore",
-    "Work-life balance score": "WorkLifeBalance",
-}
+# Rating columns in a file are ignored silently: companies
+# do not hold ratings, so they are never features here.
 
 # Numeric features the classifier and the Cox models may use,
 # in a fixed order — each only when the file carries it.
 _CLASSIFIER_FEATURES = [
-    "Age", "Gender", "JobLevel", "MonthlyIncome", "OverTime",
-    "WorkLifeBalance", "BenefitsSatisfaction", "ManagerQuality",
-    "AppreciationScore", "CultureScore", "TeamScore",
-    "YearsAtCompany",
+    "Age", "Gender", "JobLevel", "MonthlyIncome",
+    "MonthlyIncome_log", "OverTime", "BenefitsCost",
+    "ManagerLeaveRate", "CompaRatio", "YearsAtCompany",
+    "YearsAtCompany_log",
 ]
 _COX_FEATURES = [
     "Age", "Gender", "OverTime", "MonthlyIncome", "JobLevel",
-    "WorkLifeBalance", "BenefitsSatisfaction", "ManagerQuality",
-    "AppreciationScore", "CultureScore", "TeamScore",
+    "BenefitsCost", "ManagerLeaveRate", "CompaRatio",
 ]
-# The fair Cox model leaves these out (the protected
-# characteristics), exactly as the built-in build does.
 _PROTECTED_COX = ("Age", "Gender")
 
 
@@ -210,20 +191,37 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
         df["RaceLabel"] = race
         for value in sorted(race.unique()):
             df[f"Race_{value}"] = (race == value).astype(int)
-    for file_col, proc_col in _RATING_COLUMNS.items():
-        if file_col in frame:
-            values = _numeric(frame[file_col])
-            if values.notna().any():
-                df[proc_col] = values.fillna(
-                    values.median()).round().clip(1, 4).astype(int)
+    if "Job role" in frame:
+        roles = frame["Job role"].astype(str)
+        for value in sorted(roles.unique()):
+            if value.strip():
+                df[f"JobRole_{value}"] = (roles == value).astype(int)
+    if "Benefits cost" in frame:
+        values = _numeric(frame["Benefits cost"])
+        if values.notna().any():
+            df["BenefitsCost"] = values.fillna(values.median())
     if "Works overtime" in frame:
         df["OverTime"] = _yes_mask(frame["Works overtime"]).astype(int)
-    if all(c in df for c in ("AppreciationScore", "CultureScore",
-                             "TeamScore")):
-        mean_score = df[["AppreciationScore", "CultureScore",
-                         "TeamScore"]].mean(axis=1)
-        df["SatisfactionLevel"] = (mean_score < 2.5).astype(int)
-
+    # Counted manager leaving rate (leave-one-out), only when
+    # the file names managers. No Manager column: no manager
+    # feature, no manager reason — never invented.
+    if "Manager" in frame and df["ManagerName"].str.strip().ne("").any():
+        from .features import MIN_MANAGER_OTHERS
+        if "VoluntaryExit" in df:
+            vol = df["VoluntaryExit"].astype(float)
+        else:
+            vol = df["Attrition"].astype(float)
+        mgr = df["ManagerName"].astype(str)
+        team = mgr.map(mgr.value_counts()).astype(float)
+        others = team - 1.0
+        rate = (vol.groupby(mgr).transform("sum") - vol) / \
+            others.replace(0, np.nan)
+        df["ManagerTeamSize"] = team.astype(int)
+        df["ManagerLeaveRate"] = np.where(
+            others >= MIN_MANAGER_OTHERS,
+            rate.fillna(float(vol.mean())), float(vol.mean()))
+    df["MonthlyIncome_log"] = np.log1p(df["MonthlyIncome"])
+    df["YearsAtCompany_log"] = np.log1p(df["YearsAtCompany"])
     # Pay bands from the file's own pay: the middle is the
     # median pay per job level when the file has job levels,
     # else per department. Position uses the app's own band
@@ -340,26 +338,45 @@ def _logrank_rows(df: pd.DataFrame) -> pd.DataFrame:
             pass
 
     if "OverTime" in df and df["OverTime"].nunique() >= 2:
-        _add("Overtime vs No Overtime",
-             lambda: _two("OverTime", 0, 1), False)
-    if "SatisfactionLevel" in df \
-            and df["SatisfactionLevel"].nunique() >= 2:
-        _add("Low vs High Satisfaction",
-             lambda: _two("SatisfactionLevel", 1, 0), False)
+        _add("Overtime", lambda: _two("OverTime", 0, 1), False)
+    if "ManagerLeaveRate" in df and "ManagerTeamSize" in df:
+        big = df["ManagerTeamSize"] - 1 >= 5
+        if big.sum() >= 20:
+            med = float(df.loc[big, "ManagerLeaveRate"].median())
+            band = np.where(big & (df["ManagerLeaveRate"] > med),
+                            "many", "few")
+            df2 = df.assign(_band=band)
+            def _mgr():
+                ga = df2["_band"] == "many"
+                gb = df2["_band"] == "few"
+                res = logrank_test(
+                    durations[ga.to_numpy()],
+                    durations[gb.to_numpy()],
+                    event_observed_A=events[ga.to_numpy()],
+                    event_observed_B=events[gb.to_numpy()])
+                return float(res.test_statistic), float(res.p_value)
+            _add("Manager leaving rate", _mgr, False)
+    if "CompaRatio" in df:
+        band = np.where(df["CompaRatio"] < 1.0, "below", "above")
+        df2 = df.assign(_band=band)
+        def _pay():
+            ga = df2["_band"] == "below"
+            gb = df2["_band"] == "above"
+            res = logrank_test(
+                durations[ga.to_numpy()], durations[gb.to_numpy()],
+                event_observed_A=events[ga.to_numpy()],
+                event_observed_B=events[gb.to_numpy()])
+            return float(res.test_statistic), float(res.p_value)
+        _add("Pay against band middle", _pay, False)
     if "GenderLabel" in df and df["GenderLabel"].nunique() >= 2:
-        _add("Female vs Male",
+        _add("Gender",
              lambda: _two("GenderLabel", "Female", "Male"), True)
     if "JobLevelGroup" in df and df["JobLevelGroup"].nunique() >= 2:
-        n = int(df["JobLevelGroup"].nunique())
-        _add(f"Job Level ({n}-way)",
-             lambda: _multi("JobLevelGroup"), False)
+        _add("Job level", lambda: _multi("JobLevelGroup"), False)
     if "AgeBracket" in df and df["AgeBracket"].nunique() >= 2:
-        n = int(df["AgeBracket"].nunique())
-        _add(f"Age Bracket ({n}-way)",
-             lambda: _multi("AgeBracket"), True)
+        _add("Age group", lambda: _multi("AgeBracket"), True)
     if "RaceLabel" in df and df["RaceLabel"].nunique() >= 2:
-        n = int(df["RaceLabel"].nunique())
-        _add(f"Race ({n}-way)", lambda: _multi("RaceLabel"), True)
+        _add("Race", lambda: _multi("RaceLabel"), True)
     return pd.DataFrame(
         rows, columns=["Factor", "chi2", "p", "Protected", "Sig"])
 
@@ -368,10 +385,8 @@ def _logrank_rows(df: pd.DataFrame) -> pd.DataFrame:
 # plain-English names — the findings' "other reasons" list is
 # drawn from these, as the built-in findings draw theirs.
 _CHANGEABLE_REASON_NAMES = (
-    "Monthly pay", "Benefits cost", "Works overtime",
-    "Wait for a promotion", "Learning & development",
-    "Work-life balance", "Feeling appreciated",
-    "Workplace culture", "Their team",
+    "Monthly pay", "Pay against the band middle",
+    "Benefits cost", "Works overtime", "Years in this job",
 )
 
 
@@ -405,35 +420,40 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
     sentences: list[str] = []
     top_key = grouped_names[0] if grouped_names else ""
     top_name = display.get(top_key, top_key)
-    if "ManagerQuality" in df and top_key == "Their manager":
-        rates = ev.groupby(df["ManagerQuality"]).mean() * 100
-        r1 = float(rates.get(1, np.nan))
-        r4 = float(rates.get(4, np.nan))
+    if "ManagerLeaveRate" in df and top_key == "Their manager":
+        big = df["ManagerTeamSize"] - 1 >= 5
+        hi = ev[big & (df["ManagerLeaveRate"] >=
+                       df.loc[big, "ManagerLeaveRate"].quantile(0.75))]
+        lo = ev[big & (df["ManagerLeaveRate"] <=
+                       df.loc[big, "ManagerLeaveRate"].quantile(0.25))]
         headline = (
             "**People leave managers — and the other big "
-            "reasons are ones a company can change.**")
-        if not np.isnan(r1) and not np.isnan(r4):
-            sentences.append(
-                "When the explainer (called SHAP) added up every "
-                "reason for every employee into one overall "
-                f"ranking, the manager came out on top: people "
-                f"with a 1-of-4 manager {verb} at {r1:.0f}%, "
-                f"against {r4:.0f}% for people with a 4-of-4 "
-                "manager.")
-        else:
-            sentences.append(
-                "When the explainer (called SHAP) added up every "
-                "reason for every employee into one overall "
-                "ranking, the manager came out on top.")
+            "things the people who left had in common are "
+            "ones a company can change.**")
+        sentences.append(
+            "Nobody was asked why they left. This is counted "
+            "from the records: people whose manager had "
+            f"already lost the most people {verb} at "
+            f"{float(hi.mean()) * 100:.0f}%, against "
+            f"{float(lo.mean()) * 100:.0f}% for people whose "
+            "manager had lost the fewest. The manager number "
+            "is not a rating — it is how many of that "
+            "manager's other people actually chose to leave.")
+    elif top_key == "Their manager":
+        headline = "**People leave managers.**"
+        sentences.append(
+            "Nobody was asked why they left; this is worked "
+            "out from patterns in the records.")
     else:
         headline = (
-            f"**The biggest reason people left here is "
-            f"{top_name.lower()} — and the other big reasons "
-            "are ones a company can change.**")
+            f"**What the people who left had in common most "
+            f"was {top_name.lower()}.**")
         sentences.append(
-            "When the explainer (called SHAP) added up every "
-            "reason for every employee into one overall "
-            f"ranking, {top_name.lower()} came out on top.")
+            "Nobody was asked why they left. Worked out "
+            "from patterns in the records, "
+            f"{top_name.lower()} separated the people who "
+            f"{verb} from the people who stayed most "
+            "strongly.")
     changeable = [
         display[k] for k in grouped_names
         if display.get(k) in _CHANGEABLE_REASON_NAMES
@@ -449,20 +469,15 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         sentences.append(
             "Of the other reasons a company can actually "
             f"change, the heaviest are {ranked}.")
-    if "BenefitsSatisfaction" in df:
-        ben = df["BenefitsSatisfaction"]
-        low = float(ev[ben <= 2].mean()) * 100
-        high = float(ev[ben >= 3].mean()) * 100
-        by_level = ev.groupby(ben).mean() * 100
-        worst = float(by_level.max())
-        best = float(by_level.min())
-        sentences.append(
-            f"**Benefits sit high too**: people with weak "
-            f"benefits (rated 1–2 of 4) {verb} at {low:.0f}%, "
-            f"against {high:.0f}% for people with good benefits "
-            f"(rated 3–4) — and the very worst-rated packages "
-            f"lost {worst:.0f}% of their people, against "
-            f"{best:.0f}% for the best.")
+    if "BenefitsCost" in df:
+        ben = df["BenefitsCost"]
+        low = float(ev[ben <= 7800].mean()) * 100 if (ben <= 7800).any() else float("nan")
+        high = float(ev[ben >= 15600].mean()) * 100 if (ben >= 15600).any() else float("nan")
+        if low == low and high == high:
+            sentences.append(
+                f"Benefits cost matters too: people at the "
+                f"lowest benefits step {verb} at {low:.0f}%, "
+                f"against {high:.0f}% at the higher steps.")
     from .board import _department_labels
     labels = _department_labels(df)
     turn = (pd.DataFrame({"Department": labels,
@@ -473,7 +488,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         hi1, hi2 = turn.index[-1], turn.index[-2]
         lo1, lo2 = turn.index[0], turn.index[1]
         sentences.append(
-            "Turnover also varies a lot by department: highest "
+            "It also varies a lot by department: highest "
             f"in {hi1} ({turn.loc[hi1, 'mean'] * 100:.0f}% of "
             f"{int(turn.loc[hi1, 'size'])} people) and {hi2} "
             f"({turn.loc[hi2, 'mean'] * 100:.0f}%); lowest in "
@@ -496,15 +511,13 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
     # --- Finding 3: the fair model --------------------------
     if has_protected:
         points.append(
-            "**The fair model loses nothing.** Taking the "
-            "protected columns the file carries (gender, age, "
-            "race — whichever are there) out of the "
-            "*when-will-they-leave* model did not hurt its "
-            "accuracy score (the C-index, which measures how "
-            "well it ranks people by risk: "
-            f"{c_fair:.2f} for the fair model against "
-            f"{c_full:.2f} for the full model) — so the app "
-            "uses the fair model as the standard one.")
+            "**Leaving gender, age and race out loses "
+            "nothing.** The accuracy score — how well "
+            "people are ranked by risk, where 0.5 is "
+            f"guessing and 1.0 is perfect — is {c_fair:.2f} "
+            f"without them, against {c_full:.2f} with them, "
+            "so the app never uses them in a person's "
+            "percentage.")
 
     body = "\n\n".join(
         f"{i}. {point}" for i, point in enumerate(points, 1))
@@ -658,7 +671,8 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
                      "Moderate Risk", "Low Risk")),
     }, index=df.index)
     for col in ("GenderLabel", "AgeBracket", "RaceLabel",
-                "OverTime", "JobLevel"):
+                "OverTime", "JobLevel", "VoluntaryExit",
+                "LeftKind"):
         if col in df.columns:
             risk[col] = df[col]
 
@@ -672,10 +686,6 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
         "cox_full": cox_full,
         "risk": risk,
         "logrank": _logrank_rows(df_event),
-        # Filled by the entry point with the general hiring
-        # data (a people file holds no postings).
-        "hiring": None,
-        "postings": None,
         "tenant": _tenant_meta(df, digest),
         "findings": _findings_text(
             df, shap_test, X_test, c_fair, c_full, has_protected,
@@ -722,8 +732,6 @@ def _counts_frames(frame: pd.DataFrame, digest: str) -> dict:
         "risk": risk,
         "logrank": pd.DataFrame(
             columns=["Factor", "chi2", "p", "Protected", "Sig"]),
-        "hiring": None,
-        "postings": None,
         "tenant": _tenant_meta(df, digest),
         "findings": "",
         "upload_mode": True,
@@ -815,15 +823,16 @@ def upload_board_numbers(frames: dict) -> dict:
 
     if "AttritionProb1Yr" in risk:
         prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
-        forecast = float(prob.sum())
-        at_risk = float(
-            (prob * annual * REPLACEMENT_MULTIPLIER).sum())
+        current = ~is_leaver
+        forecast = float(prob[current].sum())
+        at_risk = float((prob[current] * annual[current]
+                         * REPLACEMENT_MULTIPLIER).sum())
         by_dept = (
             pd.DataFrame({
                 "Department": _department_labels(df),
-                "at_risk": prob * annual * REPLACEMENT_MULTIPLIER,
-            })
-            .groupby("Department")["at_risk"].sum()
+                "at_risk": np.where(current, prob, 0.0)
+                * annual * REPLACEMENT_MULTIPLIER,
+            }).groupby("Department")["at_risk"].sum()
             .sort_values(ascending=False))
         top = by_dept.head(3)
     else:
@@ -831,6 +840,10 @@ def upload_board_numbers(frames: dict) -> dict:
     return {
         "total_cost": total_cost,
         "n_leavers": int(is_leaver.sum()),
+        "n_voluntary": int((df.get("LeftKind", "") == "Voluntary").sum())
+        if "LeftKind" in df else 0,
+        "n_involuntary": int((df.get("LeftKind", "") == "Involuntary").sum())
+        if "LeftKind" in df else 0,
         "latest_year": latest_year,
         "n_latest_year": n_latest,
         "latest_year_cost": latest_cost,
@@ -855,41 +868,46 @@ def upload_board_numbers(frames: dict) -> dict:
 
 _LEVER_LABELS = {
     "pay": "Raise pay to the middle of their pay band",
-    "benefits": "Improve the benefits package by one level",
+    "benefits": "Move benefits to the next step up",
     "overtime": "Stop the regular overtime",
-    "manager": "Move to a stronger manager",
+    "manager": "Move to a manager whose people stay",
 }
 
 
-def _lever_applies(lever: str, emp_row: pd.Series,
-                   X_columns: list[str]) -> bool:
+def _lever_applies(lever, emp_row, X_columns):
+    from .best_fix import next_benefits_tier, stronger_manager_rate
     if lever == "pay":
         return float(emp_row["CompaRatio"]) < 1.0
     if lever == "benefits":
-        return "BenefitsSatisfaction" in X_columns \
-            and int(emp_row["BenefitsSatisfaction"]) < 4
+        return "BenefitsCost" in X_columns and \
+            next_benefits_tier(float(emp_row["BenefitsCost"])) is not None
     if lever == "overtime":
-        return "OverTime" in X_columns \
-            and int(emp_row["OverTime"]) == 1
+        return "OverTime" in X_columns and int(emp_row["OverTime"]) == 1
     if lever == "manager":
-        return "ManagerQuality" in X_columns \
-            and int(emp_row["ManagerQuality"]) < 4
-    return False  # promotion: no column in a people file
+        return ("ManagerLeaveRate" in X_columns
+                and int(emp_row.get("ManagerTeamSize", 0) or 0) - 1 >= 5
+                and float(emp_row["ManagerLeaveRate"]) > 0.04)
+    return False
 
 
-def _apply_lever_X(X_row: pd.DataFrame, lever: str,
-                   emp_row: pd.Series) -> pd.DataFrame:
+def _apply_lever_X(X_row, lever, emp_row, manager_target=0.04):
+    from .best_fix import next_benefits_tier
     changed = X_row.copy()
     if lever == "pay":
         changed.loc[:, "MonthlyIncome"] = float(
             round(float(emp_row["BandMidpoint"])))
+        if "MonthlyIncome_log" in changed:
+            changed.loc[:, "MonthlyIncome_log"] = float(
+                np.log1p(round(float(emp_row["BandMidpoint"]))))
+        if "CompaRatio" in changed:
+            changed.loc[:, "CompaRatio"] = 1.0
     elif lever == "benefits":
-        changed.loc[:, "BenefitsSatisfaction"] = float(
-            int(emp_row["BenefitsSatisfaction"]) + 1)
+        changed.loc[:, "BenefitsCost"] = float(
+            next_benefits_tier(float(emp_row["BenefitsCost"])))
     elif lever == "overtime":
         changed.loc[:, "OverTime"] = 0.0
     elif lever == "manager":
-        changed.loc[:, "ManagerQuality"] = 4.0
+        changed.loc[:, "ManagerLeaveRate"] = float(manager_target)
     return changed
 
 
@@ -899,26 +917,10 @@ def _score_row(models: dict, X_row: pd.DataFrame) -> float:
 
 
 def person_fix(frames: dict, models: dict, emp_id: int) -> dict:
-    """The upload-native Best-Fix result for one person: their
-    LASSO score now, and after each single change that applies
-    — the same shape :func:`best_fix.evaluate_levers` returns,
-    minus the rebuild gate (there is no rebuild)."""
-    df, X_full = frames["df"], frames["X_full"]
-    emp_row = df.loc[emp_id]
-    X_row = X_full.iloc[[emp_id]]
-    before = _score_row(models, X_row)
-    rows = []
-    for lever, label in _LEVER_LABELS.items():
-        if not _lever_applies(lever, emp_row, list(X_full.columns)):
-            continue
-        after = _score_row(
-            models, _apply_lever_X(X_row, lever, emp_row))
-        rows.append({"fix": label, "lever": lever,
-                     "before": before, "after": after,
-                     "change": after - before})
-    rows.sort(key=lambda r: r["change"])
-    return {"direct": before, "baseline": before,
-            "gate_delta": 0.0, "rows": rows}
+    """One person's single changes on the one-year chance —
+    the same re-scoring the built-in records use."""
+    from .best_fix import cox_person_fix
+    return cox_person_fix(frames, models, emp_id)
 
 
 def person_fix_line(frames: dict, models: dict,
@@ -931,10 +933,10 @@ def person_fix_line(frames: dict, models: dict,
                 "this person.")
     best = result["rows"][0]
     return (
-        f"Best first fix: **{best['fix']}** — the model puts "
-        f"their leaving score at {best['before'] * 100:.1f}% "
-        f"now and {best['after'] * 100:.1f}% after that one "
-        "change.")
+        f"Best first fix: **{best['fix']}** — their chance "
+        f"of choosing to leave within a year is "
+        f"{best['before'] * 100:.1f}% now and "
+        f"{best['after'] * 100:.1f}% after that one change.")
 
 
 def person_what_if(frames: dict, models: dict, emp_id: int,
@@ -957,8 +959,9 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
     if lever is None:
         return (
             f"For {name}, the single change that would help "
-            f"most is: **{best['fix']}** — their leaving score "
-            f"would move from {best['before'] * 100:.1f}% to "
+            f"most is: **{best['fix']}** — their chance of "
+            f"choosing to leave within a year would move from "
+            f"{best['before'] * 100:.1f}% to "
             f"{best['after'] * 100:.1f}%.")
     labels = {r["lever"]: r["fix"] for r in result["rows"]}
     if lever not in labels:
@@ -966,71 +969,32 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
             "pay": "their pay is already at or above the "
                    "middle of their band",
             "benefits": "their benefits are already at the "
-                        "top level",
+                        "top step",
             "overtime": "they do not work regular overtime",
-            "manager": "their manager is already top-rated",
+            "manager": "their manager's people already stay, or the team is too small to count",
         }
         return (f"That change doesn't apply to {name}: "
                 f"{not_applicable[lever]}.")
     row = next(r for r in result["rows"] if r["lever"] == lever)
     return (
         f"For {name}, \"{labels[lever].lower()}\" would move "
-        f"their leaving score from {row['before'] * 100:.1f}% "
+        f"their chance of choosing to leave within a year "
+        f"from {row['before'] * 100:.1f}% "
         f"to {row['after'] * 100:.1f}%. The single change that "
         f"would help them most is \"{best['fix']}\".")
 
 
 def company_lever_effect(frames: dict, models: dict,
                          lever: str) -> dict | None:
-    """Re-score a whole group under one lever, on the upload
-    model's own feature rows — the upload counterpart of
-    :func:`ask._company_lever_effect`, with the same return
-    shape. ``None`` when the lever's column is not in the
-    file, or nobody in the file is in the lever's group."""
-    df, X_full = frames["df"], frames["X_full"]
-    if lever == "manager":
-        if "ManagerQuality" not in df:
-            return None
-        mask = df["ManagerQuality"] == 1
-    elif lever == "benefits":
-        if "BenefitsSatisfaction" not in df:
-            return None
-        mask = df["BenefitsSatisfaction"] < 4
-    elif lever == "pay":
-        mask = df["CompaRatio"] < 1.0
-    elif lever == "overtime":
-        if "OverTime" not in df:
-            return None
-        mask = df["OverTime"] == 1
-    else:  # promotion — no column in a people file
-        return None
-    positions = np.flatnonzero(mask.to_numpy())
-    if not len(positions):
-        return None
-    scaler, lasso = models["scaler"], models["lasso"]
-    base_rows = X_full.iloc[positions]
-    base = lasso.predict_proba(scaler.transform(base_rows))[:, 1]
-    changed = base_rows.copy()
-    if lever == "manager":
-        changed.loc[:, "ManagerQuality"] = 4.0
-    elif lever == "benefits":
-        changed.loc[:, "BenefitsSatisfaction"] = (
-            changed["BenefitsSatisfaction"] + 1.0).clip(upper=4.0)
-    elif lever == "pay":
-        changed.loc[:, "MonthlyIncome"] = (
-            df["BandMidpoint"].to_numpy(dtype=float)[positions]
-            .round())
-    elif lever == "overtime":
-        changed.loc[:, "OverTime"] = 0.0
-    after = lasso.predict_proba(scaler.transform(changed))[:, 1]
-    delta = base - after
-    annual = (df["MonthlyIncome"].to_numpy(dtype=float)[positions]
-              * 12)
-    return {
-        "people": int(len(positions)),
-        "avoided": float(delta.sum()),
-        "dollars": float((delta * annual).sum()),
-    }
+    """The What we can do to save it lever figures for this
+    file — chat and page quote the same numbers."""
+    from .roi import lever_figures
+    for row in lever_figures(frames, models)["levers"]:
+        if row["key"] == lever:
+            return {"people": row["people"],
+                    "avoided": row["fewer_leavers"],
+                    "dollars": row["dollars"]}
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1112,17 +1076,16 @@ def render_counts_page(frames: dict) -> None:
         .groupby("Department")["Attrition"]
         .agg(people="size", left="sum")
         .reset_index())
-    agg["share"] = agg["left"] / agg["people"] * 100
-    agg = agg.sort_values("share", ascending=False)
-    st.dataframe(
+    agg["pct"] = agg["left"] / agg["people"] * 100
+    agg = agg.sort_values("pct", ascending=False)
+    st.table(
         pd.DataFrame({
             "Department": agg["Department"],
             "People": agg["people"].astype(int).map("{:,}".format),
             "People who left": agg["left"].astype(int).map(
                 "{:,}".format),
-            "Percentage who left": agg["share"].map("{:.1f}%".format),
-        }),
-        hide_index=True, use_container_width=True)
+            "Percentage who left": agg["pct"].map("{:.1f}%".format),
+        }))
 
     table = group_leaving_table(df)
     if not table.empty:
@@ -1137,5 +1100,4 @@ def render_counts_page(frames: dict) -> None:
             if _split_col in display:
                 display[_split_col] = display[_split_col].map(
                     "{:,}".format)
-        st.dataframe(display, hide_index=True,
-                     use_container_width=True)
+        st.table(display)

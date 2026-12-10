@@ -42,14 +42,12 @@ def tier_thresholds_markdown() -> str:
     writes ``risk_scores.parquet``.
     """
     return (
-        "Each employee's group — High, Moderate, or Low Risk — comes from "
-        "the **fair Cox model** (the model that predicts *when* someone "
-        "will leave). \"Fair\" means it was built *without* using gender, "
-        "age or race. It gives each person a chance of leaving within 1 year, "
-        "and the group depends on how high that chance is. A different "
-        "model, the **LASSO model** (the one that predicts *who* will "
-        "leave), is used only to work out the reasons behind a person's "
-        "risk and to suggest actions.\n\n"
+        "Each person still here gets a percentage chance of "
+        "choosing to leave within one year, worked out from "
+        "what the people who already chose to leave had in "
+        "common. Gender, age and race are never part of it. "
+        "The percentage puts each person in one of three "
+        "groups:\n\n"
         f"- **High Risk** — chance of leaving within 1 year "
         f"**above {_HIGH_PCT}%**\n"
         f"- **Moderate Risk** — chance of leaving within 1 year "
@@ -82,6 +80,18 @@ def group_heading(text: str) -> None:
     plain text and is escaped here."""
     st.html(
         f"<div class='wi-group-head'>{_html.escape(text)}</div>")
+
+
+def direction_line(text: str) -> None:
+    """The one chart-direction style (Dec 10 round, items
+    4/17/27): italic, same size and color everywhere, always
+    rendered directly ABOVE its chart. Hover wording where
+    hovering reveals figures; click only where a click opens
+    something. Exactly one per chart."""
+    st.html(
+        "<div style='font-style:italic;color:#31333F;"
+        "font-size:0.95rem;margin:2px 0 6px 0'>"
+        f"{_html.escape(text)}</div>")
 
 
 def tier_badge(tier: str) -> str:
@@ -129,7 +139,7 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
             ax=ax, color=PALETTE[i % len(PALETTE)], ci_show=True, ci_alpha=0.10
         )
     ax.axhline(0.5, color="gray", ls="--", lw=0.8, alpha=0.5)
-    ax.set(xlabel="Years at Company", ylabel="Share still at the company", ylim=(0, 1.05))
+    ax.set(xlabel="Years at Company", ylabel="Percentage still at the company", ylim=(0, 1.05))
     ax.legend(fontsize=8)
 
 
@@ -250,6 +260,18 @@ def _options_script(options: dict) -> str:
     exactly as written). The result is a JavaScript object literal,
     not JSON: functions sit unquoted where ECharts expects them.
     """
+    def _confine(node):
+        if isinstance(node, dict):
+            if "tooltip" in node and isinstance(node["tooltip"], dict):
+                node["tooltip"].setdefault("confine", True)
+            for value in node.values():
+                _confine(value)
+        elif isinstance(node, list):
+            for value in node:
+                _confine(value)
+    _confine(options)
+    options.setdefault("textStyle", {"color": "#31333F",
+                                     "fontSize": 12})
     blob = _json.dumps(options)
 
     def _unwrap(match: re.Match) -> str:
@@ -548,13 +570,13 @@ def _count_up_html(label: str, target: float, kind: str,
   .wi-metric {{ font-family: "Source Sans Pro", sans-serif; color: #31333F;
                border: 1px solid #C9D4E4; border-radius: 12px;
                background: #FFFFFF; padding: 12px 14px; }}
-  .wi-label {{ font-size: 0.875rem; color: #4A4D57;
+  .wi-label {{ font-size: 0.875rem; color: #31333F;
               line-height: 1.35; min-height: 2.7em;
               margin-bottom: 0.25rem; }}
   .wi-value {{ display: block; width: 100%; white-space: nowrap;
               font-size: clamp(24px, 2.4vw, 36px); font-weight: 600;
               letter-spacing: -0.02em; line-height: 1.15; }}
-  .wi-sub {{ font-size: 0.875rem; color: #4A4D57;
+  .wi-sub {{ font-size: 0.875rem; color: #31333F;
             margin-top: 0.15rem; }}
 </style>
 <div class="wi-metric">

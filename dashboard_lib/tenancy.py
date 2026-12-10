@@ -68,7 +68,7 @@ def tenant_ids() -> list[str]:
 # from these keys, filtered by role.
 TAB_KEYS: list[str] = [
     "board", "overview", "risk", "survival",
-    "fairness", "pay_equity", "hiring", "roi", "export",
+    "fairness", "pay_equity", "roi", "export",
 ]
 
 TAB_LABELS: dict[str, str] = {
@@ -78,8 +78,7 @@ TAB_LABELS: dict[str, str] = {
     "survival": "Survival Curves",
     "fairness": "Fairness Audit",
     "pay_equity": "Pay & Equity",
-    "hiring": "Hiring Funnel",
-    "roi": "ROI Calculator",
+    "roi": "What we can do to save it",
     "export": "Export",
 }
 
