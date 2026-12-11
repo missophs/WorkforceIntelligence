@@ -711,7 +711,14 @@ HOW_THIS_WORKS = (
     "each salary sits compared with typical pay for the job "
     "level and links to the full pay audit. What we can do "
     "to save it ranks the levers by the dollars each one "
-    "protects. Export takes the lists out as spreadsheets."
+    "protects. Export takes the lists out as spreadsheets.\n\n"
+    "**Saving and quarters.** One file is saved once a year "
+    "in the cloud, privately — that is the only saving. "
+    "Quarters are never saved: if the staff list carries a "
+    "Quarter column (Q1, Q2, Q3 or Q4), the app deciphers "
+    "the quarters itself and you pick the whole year or a "
+    "quarter to look at. Without that column, you just see "
+    "the year."
 )
 
 HERO_NAVY = "#10243E"
@@ -820,6 +827,8 @@ def year_options(numbers: dict) -> list[int]:
     trend shape. The values pass through
     :func:`_coerce_years`, so a trend whose Year column
     arrived as floats or strings yields the same years."""
+    if numbers.get("years"):
+        return _coerce_years(numbers["years"])
     trend = numbers.get("trend")
     if trend is None:
         return []
@@ -832,6 +841,9 @@ def year_figures(numbers: dict, year: int) -> dict | None:
     trend's "Left during the year" for that year, the cost is
     the aligned trend cost (the sum over that year's leavers
     at the standard rule), plus the range ends."""
+    entry = (numbers.get("year_entries") or {}).get(int(year))
+    if entry is not None:
+        return dict(entry)
     trend = numbers.get("trend")
     if trend is None:
         return None
@@ -876,11 +888,16 @@ def year_hero_sentence(yf: dict) -> str:
 
 
 def quarter_options(numbers: dict, year: int) -> list[int]:
-    """The quarters of ``year`` the file records leavers in,
-    in order — empty when the file has no Quarter left
-    column, so the picker offers years only, as before."""
+    """Q1–Q4 for ``year`` when the file carries a Quarter
+    column the app can decipher — all four, even a quarter
+    nobody left in (its figures are honestly zero). Empty
+    when the file has no Quarter column, so the picker
+    offers years only and says why."""
+    if numbers.get("has_quarters"):
+        return [1, 2, 3, 4]
     quarters = numbers.get("quarters") or {}
-    return sorted(q for (y, q) in quarters if y == int(year))
+    return [1, 2, 3, 4] if any(
+        y == int(year) for (y, q) in quarters) else []
 
 
 def quarter_figures(numbers: dict, year: int,
@@ -1459,6 +1476,45 @@ def file_numbers(frame: pd.DataFrame) -> dict:
                 f"across the {_num_word(len(_yrs))} years in "
                 f"this file, {_yrs[0]}–{_yrs[-1]}")
 
+    # Per-year figures for every year the file records
+    # leavers in — including a single-year file, whose trend
+    # chart needs two years but whose year pick and
+    # year-against-year comparison still work.
+    kinds_all_years = (frame["How they left"].map(left_kind)
+                       if "How they left" in frame else None)
+    years_list: list[int] = []
+    year_entries: dict[int, dict] = {}
+    if year_left is not None and left.any():
+        years_list = sorted(
+            int(y) for y in year_left[left].dropna().unique())
+        for year in years_list:
+            in_year = left & (year_left == year)
+            employed = int(stayers.sum()) + int(
+                (left & (year_left >= year)).sum())
+            count = int(in_year.sum())
+            entry = {
+                "year": year, "count": count,
+                "pct": (count / employed * 100
+                        if employed else 0.0),
+                "employed": employed,
+                "cost": float((annual[in_year]
+                               * REPLACEMENT_MULTIPLIER).sum()),
+                "cost_low": float((annual[in_year]
+                                   * RANGE_LOW_MULTIPLIER).sum()),
+                "cost_high": float((annual[in_year]
+                                    * RANGE_HIGH_MULTIPLIER).sum()),
+                "voluntary": None, "involuntary": None,
+                "unrecorded": None,
+            }
+            if kinds_all_years is not None:
+                kinds = kinds_all_years[in_year]
+                entry["voluntary"] = int(
+                    (kinds == "Voluntary").sum())
+                entry["involuntary"] = int(
+                    (kinds == "Involuntary").sum())
+                entry["unrecorded"] = int((kinds == "").sum())
+            year_entries[year] = entry
+
     # Quarters (Dec 11, 2026): when the file records both the
     # year and the quarter each leaver left, leavers and cost
     # are also counted quarter by quarter, alongside the
@@ -1469,10 +1525,16 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         quarter_of = frame["Quarter left"].map(parse_quarter)
         kinds_all = (frame["How they left"].map(left_kind)
                      if "How they left" in frame else None)
-        keys = sorted({
+        recorded = {
             (int(y), int(q)) for y, q in
             zip(year_left[left], quarter_of[left])
-            if pd.notna(y) and q is not None})
+            if pd.notna(y) and q is not None}
+        # Every quarter of every year in the file gets an
+        # entry — a quarter nobody left in reads as zero,
+        # honestly, and the four quarters add up to the year.
+        keys = sorted(
+            (year, q) for year in years_list
+            for q in (1, 2, 3, 4)) if recorded else []
         for year, quarter in keys:
             in_quarter = (left & (year_left == year)
                           & (quarter_of == quarter))
@@ -1524,6 +1586,10 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         "trend_costs_low": trend_costs_low,
         "trend_costs_high": trend_costs_high,
         "quarters": quarters,
+        "years": years_list,
+        "year_entries": year_entries,
+        "has_quarters": bool(quarters),
+        "has_quarter_column": "Quarter left" in frame,
     }
 
 
@@ -1859,15 +1925,13 @@ def look_at_snapshot(snapshot: dict) -> bool:
     return True
 
 
-def save_current_file(kind: str, year: int | None = None,
-                      quarter: int | None = None,
-                      label: str = "",
+def save_current_file(year: int,
                       saved_by: str = "") -> dict | None:
-    """Save the file on screen (dropped in or a saved copy)
-    into the private cloud space. Returns the snapshot, or
-    None when saving is off or the space cannot be reached.
-    The saved snapshot becomes the one on screen, so its
-    comparisons show straight away."""
+    """Save the file on screen as ``year``'s file — the one
+    saving there is (one file, saved once a year). Returns
+    the saved entry, or None when saving is off or the
+    private space cannot be reached. The saved file becomes
+    the one on screen."""
     backend = storage_backend()
     if backend is None:
         return None
@@ -1881,8 +1945,8 @@ def save_current_file(kind: str, year: int | None = None,
     data, name = upload
     try:
         snapshot = _storage.save_snapshot(
-            backend, data, name, kind, year=year,
-            quarter=quarter, label=label, saved_by=saved_by)
+            backend, data, name, "year", year=int(year),
+            saved_by=saved_by)
     except Exception:
         return None
     saved_index(refresh=True)
@@ -1890,92 +1954,67 @@ def save_current_file(kind: str, year: int | None = None,
     return snapshot
 
 
-def snapshot_period_figures(parsed: dict,
-                            snapshot: dict) -> dict:
-    """The comparison figures for one saved snapshot: people
-    who left, the voluntary/involuntary split where the file
-    records it, and replacement cost — counted from that
-    snapshot's own records. A quarter snapshot whose file
-    records quarters counts that quarter's leavers; anything
-    else counts everyone marked as left in the file, and
-    the basis line says which."""
-    numbers = parsed["numbers"]
-    if snapshot.get("kind") == "quarter":
-        entry = quarter_figures(
-            numbers, int(snapshot["year"]),
-            int(snapshot["quarter"]))
-        if entry is not None:
-            return {
-                "count": entry["count"],
-                "voluntary": entry["voluntary"],
-                "involuntary": entry["involuntary"],
-                "cost": entry["cost"],
-                "basis": "counted from the year-left and "
-                         "quarter-left columns in that saved "
-                         "file",
-            }
-    split = numbers.get("left_split") or {}
-    return {
-        "count": numbers["n_leavers"],
-        "voluntary": split.get("voluntary"),
-        "involuntary": split.get("involuntary"),
-        "cost": numbers["total_cost"],
-        "basis": "counted from everyone marked as left in "
-                 "that saved file",
-    }
+def _comparison_sentence(here: dict, there: dict,
+                         here_label: str, there_label: str,
+                         basis: str) -> str:
+    diff = here["count"] - there["count"]
+    if diff > 0:
+        move = f"{diff} more people left"
+    elif diff < 0:
+        move = f"{-diff} fewer people left"
+    else:
+        move = "the same number of people left"
+    split_bit = ""
+    if (here.get("voluntary") is not None
+            and there.get("voluntary") is not None):
+        split_bit = (
+            f" Voluntary: {here['voluntary']} here against "
+            f"{there['voluntary']} there; involuntary: "
+            f"{here['involuntary']} against "
+            f"{there['involuntary']}.")
+    return (
+        f"**{here_label} against {there_label}:** "
+        f"{here['count']} people left in {here_label} "
+        f"against {there['count']} in {there_label} — "
+        f"{move}.{split_bit} Replacement cost about "
+        f"${here['cost']:,.0f} here against "
+        f"${there['cost']:,.0f} there, at one year of "
+        f"salary for each person who left. Both sides "
+        f"{basis}.")
 
 
-def comparison_lines(snapshot: dict,
-                     parsed: dict) -> list[str]:
-    """Plain comparison sentences for a picked quarter: this
-    quarter against the previous quarter and against the
-    same quarter last year, when those saved quarters
-    exist. Computed from the snapshots' own records;
-    nothing is shown for a comparison that does not exist.
-    """
-    backend = storage_backend()
-    if backend is None or snapshot.get("kind") != "quarter":
+def comparison_lines(numbers: dict, year: int | None,
+                     quarter: int | None = None) -> list[str]:
+    """Plain comparison sentences for the picked period,
+    counted from the file's own records: a picked quarter
+    against the quarter before it (across the year line),
+    a picked year against the year before. A comparison
+    period the file does not cover shows nothing — nothing
+    is invented."""
+    if year is None:
         return []
-    lines = []
-    here = snapshot_period_figures(parsed, snapshot)
-    here_label = _storage.snapshot_label(snapshot)
-    for words, other in _storage.comparison_snapshots(
-            saved_index(), snapshot):
-        try:
-            data = _storage.load_snapshot(backend, other)
-        except Exception:
-            continue
-        other_parsed = parse_uploaded_file(
-            data, other.get("filename"))
-        if not other_parsed.get("ok"):
-            continue
-        there = snapshot_period_figures(other_parsed, other)
-        diff = here["count"] - there["count"]
-        if diff > 0:
-            move = f"{diff} more people left"
-        elif diff < 0:
-            move = f"{-diff} fewer people left"
-        else:
-            move = "the same number of people left"
-        split_bit = ""
-        if (here["voluntary"] is not None
-                and there["voluntary"] is not None):
-            split_bit = (
-                f" Voluntary: {here['voluntary']} here "
-                f"against {there['voluntary']} there; "
-                f"involuntary: {here['involuntary']} against "
-                f"{there['involuntary']}.")
-        lines.append(
-            f"**{here_label} against {words}:** "
-            f"{here['count']} people left in {here_label} "
-            f"against {there['count']} in "
-            f"{_storage.snapshot_label(other)} — {move}."
-            f"{split_bit} Replacement cost about "
-            f"${here['cost']:,.0f} here against "
-            f"${there['cost']:,.0f} there, at one year of "
-            f"salary for each person who left. Both sides "
-            f"{here['basis']}.")
-    return lines
+    if quarter is not None:
+        here = quarter_figures(numbers, year, quarter)
+        prev_year, prev_q = _storage.previous_quarter(
+            int(year), int(quarter))
+        there = quarter_figures(numbers, prev_year, prev_q)
+        if here is None or there is None:
+            return []
+        return [_comparison_sentence(
+            here, there,
+            quarter_label(year, quarter),
+            f"the previous quarter "
+            f"({quarter_label(prev_year, prev_q)})",
+            "counted from the Year left and Quarter left "
+            "columns in this file")]
+    here = year_figures(numbers, year)
+    there = year_figures(numbers, int(year) - 1)
+    if here is None or there is None:
+        return []
+    return [_comparison_sentence(
+        here, there, str(year),
+        f"the year before ({int(year) - 1})",
+        "counted from the Year left column in this file")]
 
 
 ALL_YEARS_OPTION = "All years together"
@@ -2109,7 +2148,7 @@ def render_year_picker(parsed: dict | None,
                                    int(choice))
     quarter_options_list = (
         [WHOLE_YEAR_OPTION]
-        + [f"Quarter {q}" for q in quarters])
+        + [f"Q{q}" for q in quarters])
     if st.session_state.get("overview_quarter") not in \
             quarter_options_list:
         st.session_state["overview_quarter"] = WHOLE_YEAR_OPTION
@@ -2123,18 +2162,25 @@ def render_year_picker(parsed: dict | None,
                 f"Which part of {choice} do you want to see?",
                 quarter_options_list, key="overview_quarter")
             st.markdown(
-                "Pick a quarter to see that quarter's numbers "
-                "on the Overview, or Whole year for the year's "
-                "totals. The quarters come from the file's "
-                "Quarter left column.")
+                "Pick Q1, Q2, Q3 or Q4 to see that quarter's "
+                "numbers, or Whole year for the year's totals. "
+                "The app works the quarters out itself from "
+                "the file's Quarter column — quarters are for "
+                "looking, never saved separately.")
+        elif choice not in (None, ALL_YEARS_OPTION):
+            st.markdown(
+                "Quarters appear here when the staff list "
+                "carries a Quarter column (Q1, Q2, Q3 or Q4). "
+                "This file does not, so you see the year.")
         st.markdown(
             "Pick one year (click the drop-down above to look "
-            "at years individually) to see that year's numbers "
-            "on the Overview and that year's early leavers on "
-            "Why People Leave, where the records include the "
-            "year people left; All years together shows the "
-            "totals for the whole period. Everything else "
-            "always uses all the years. To see numbers from a "
+            "at years individually) to see that year's "
+            "numbers on the Overview and Why People Leave, "
+            "where the records include the year people left; "
+            "All years together shows the totals for the "
+            "whole period. The prediction and the other "
+            "pages always use all the years together, and "
+            "say so where they sit. To see numbers from a "
             "people file, drop it in on the Overview page.")
 
 
@@ -2172,6 +2218,7 @@ def render_board_view(frames: dict, role: str = "hr",
     # widget's own stored value is corrected before it next
     # renders.
     sel_year = None
+    sel_quarter = None
     yf = None
     if file_mode:
         options = year_select_options(parsed, frames)
@@ -2185,14 +2232,16 @@ def render_board_view(frames: dict, role: str = "hr",
         # that quarter of the picked year.
         quarter_choice = st.session_state.get(
             "overview_quarter")
+        sel_quarter = None
         if (sel_year is not None
                 and isinstance(quarter_choice, str)
-                and quarter_choice.startswith("Quarter ")):
-            qf = quarter_figures(
-                fn, sel_year,
-                int(quarter_choice.rsplit(" ", 1)[1]))
+                and quarter_choice in ("Q1", "Q2", "Q3", "Q4")):
+            sel_quarter = int(quarter_choice[1])
+            qf = quarter_figures(fn, sel_year, sel_quarter)
             if qf is not None:
                 yf = qf
+            else:
+                sel_quarter = None
 
     # 1. The hero strip — file mode only: the bottom line in
     # one sentence, its key dollar figure large. With a year
@@ -2240,16 +2289,22 @@ def render_board_view(frames: dict, role: str = "hr",
     st.markdown(period_range_text(yf) if yf is not None
                 else range_strip_text(fn))
 
-    # 4b. Saved-quarter comparisons: this quarter against
-    # the previous quarter and the same quarter last year,
-    # when those saved quarters exist.
-    _snapshot = current_snapshot()
-    if _snapshot is not None:
-        for _line in comparison_lines(_snapshot, parsed):
-            st.markdown(_line)
+    # 4b. The picked period lined up against the one before
+    # it: a quarter against the previous quarter, a year
+    # against the year before — counted from this file's
+    # own records.
+    for _line in comparison_lines(fn, sel_year, sel_quarter):
+        st.markdown(_line)
 
     # 5. What the system noticed — the short summary layer,
-    # with the new-joiner early warning under it.
+    # with the new-joiner early warning under it. These
+    # bullets count the whole file; when a period is picked
+    # above, say so plainly rather than mixing periods.
+    if yf is not None:
+        st.markdown(
+            f"The headline numbers above are for "
+            f"{period_label(yf)}. The box below counts the "
+            f"whole file, all years together.")
     noticed_box(parsed["bullets"])
     _render_file_early_warning(parsed["frame"])
 
@@ -2529,35 +2584,29 @@ def _render_input_block(parsed: dict | None,
     _render_saving_controls(parsed, file_mode)
 
 
-_SAVE_KIND_OPTIONS = {
-    "The main file — everyone invited sees this one":
-        "main",
-    "A quarter — pick the year and the quarter":
-        "quarter",
-    "A whole year — pick the year": "year",
-    "A trial copy to play with — give it a name":
-        "trial",
-}
-
-
 def _render_saving_controls(parsed: dict | None,
                             file_mode: bool) -> None:
-    """Saving in the cloud, in plain words (Dec 11, 2026).
-
-    With no storage key in the app's settings, one plain
-    line says saving is not switched on yet and nothing
-    else changes. Switched on: the saved files grouped by
-    year (pick the year, then the quarter, the whole year,
-    or a trial copy), and — when a file is on screen — the
-    save controls. There is no delete button: saved
-    quarters stay, so a quarter can be looked back at.
-    """
+    """Saving in the cloud, in plain words (Dec 11, 2026,
+    simpler design): one file, saved once a year — that is
+    the only saving. Quarters are never saved; the app
+    deciphers them from the file's Quarter column when
+    someone picks what to look at. With no storage key in
+    the app's settings, one plain line says saving is not
+    switched on yet and nothing else changes. There is no
+    delete button: saved years stay."""
     backend = storage_backend()
     if backend is None:
         st.markdown(_storage.SAVING_OFF_LINE)
         return
     st.markdown("**Saved files**")
     st.markdown(_storage.SAVING_LINE)
+    st.markdown(
+        "One file is saved once a year — that is the only "
+        "saving. Quarters are not saved at all: if the staff "
+        "list carries a Quarter column (Q1, Q2, Q3 or Q4), "
+        "the app works the quarters out itself, and you pick "
+        "the whole year or a quarter in the sidebar to look "
+        "at it.")
     message = st.session_state.pop("_save_message", None)
     if message:
         st.success(message)
@@ -2568,26 +2617,18 @@ def _render_saving_controls(parsed: dict | None,
         if st.session_state.get("saved_year") not in years:
             st.session_state["saved_year"] = years[0]
         st.selectbox(
-            "Which year's saved files do you want to "
+            "Which year's saved file do you want to "
             "look at?",
             years, key="saved_year")
         chosen_year = int(st.session_state["saved_year"])
-        snapshots = grouped[chosen_year]
-        labels = [
-            f"{_storage.snapshot_label(snap)} — saved "
-            f"{snap.get('saved_date') or ''}"
-            for snap in snapshots]
-        if st.session_state.get("saved_pick") not in labels:
-            st.session_state["saved_pick"] = labels[0]
-        st.selectbox(
-            "Which saved file do you want to look at? "
-            "Picking one rebuilds every page from that "
-            "saved file, the same as dropping it in.",
-            labels, key="saved_pick")
+        picked = grouped[chosen_year][0]
+        st.markdown(
+            f"{_storage.snapshot_label(picked)}, saved "
+            f"{picked.get('saved_date') or ''}. Picking it "
+            f"rebuilds every page from that saved file, the "
+            f"same as dropping it in.")
         if st.button("Look at this saved file",
                      key="look_at_saved"):
-            picked = snapshots[
-                labels.index(st.session_state["saved_pick"])]
             if look_at_snapshot(picked):
                 st.rerun()
             else:
@@ -2604,40 +2645,18 @@ def _render_saving_controls(parsed: dict | None,
     if not file_mode:
         return
     st.markdown(
-        "**Save the file on screen** — saved files stay "
-        "saved, grouped by year, so a quarter can be "
-        "looked back at. A trial copy never replaces the "
-        "main file; only saving as the main file, a "
-        "quarter, or a whole year changes what everyone "
-        "invited sees when they sign in.")
-    kind_label = st.radio(
-        "Save this file as:",
-        list(_SAVE_KIND_OPTIONS), key="save_kind")
-    kind = _SAVE_KIND_OPTIONS[kind_label]
+        "**Save the file on screen** — one file, saved once "
+        "a year. Saving it makes it the file everyone "
+        "invited sees when they sign in. Saved years stay "
+        "saved, so any year can be looked back at.")
     file_years = picker_years(parsed) or [_date.today().year]
-    year = quarter = None
-    label = ""
-    if kind in ("quarter", "year"):
-        year = int(st.selectbox(
-            "Which year does this file belong to?",
-            [str(y) for y in file_years], key="save_year"))
-    if kind == "quarter":
-        quarter = int(st.selectbox(
-            "Which quarter of that year?",
-            ["1", "2", "3", "4"], key="save_quarter"))
-    if kind == "trial":
-        label = st.text_input(
-            "Name for this trial copy (for example: "
-            "Third quarter trial)",
-            key="save_label")
-    if st.button("Save this file", key="save_file"):
-        if kind == "trial" and not label.strip():
-            st.warning(
-                "Give the trial copy a name first, so it "
-                "can be found again in the saved list.")
-            return
+    year = int(st.selectbox(
+        "Which year does this file belong to?",
+        [str(y) for y in sorted(file_years, reverse=True)],
+        key="save_year"))
+    if st.button("Save this year's file", key="save_file"):
         snapshot = save_current_file(
-            kind, year=year, quarter=quarter, label=label,
+            year,
             saved_by=str(
                 st.session_state.get("_saved_by") or ""))
         if snapshot is None:
@@ -2733,8 +2752,10 @@ def _render_file_sections(parsed: dict,
             "and how many involuntarily (where the file "
             "records how they left), and what replacing "
             "them cost at one year of salary each. Pick a "
-            "year and a quarter in the sidebar to see one "
-            "quarter's headline numbers.")
+            "year, then Q1, Q2, Q3 or Q4 in the sidebar to "
+            "see one quarter's numbers on their own. A "
+            "leaver whose quarter is not recorded counts in "
+            "the year, not in any quarter.")
         rows = []
         for (year, quarter) in sorted(quarters):
             entry = quarters[(year, quarter)]

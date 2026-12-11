@@ -9,16 +9,18 @@ repository, read and written through GitHub's API with a key
 secrets). Nothing is stored on anyone's computer; invited
 people sign in and their numbers are where they left them.
 
-What is saved: snapshots. An uploaded file can be saved as
-the main file, as a quarter (a year and Q1–Q4), as a whole
-year, or as a trial copy with its own name to play with.
-The most recent main/quarter/year snapshot is what loads on
-sign-in; a trial copy never replaces it unless someone saves
-it as the main file on purpose. There is no delete anywhere
-(Melissa: saved quarters stay, so a quarter can be looked
-back at). Saved quarters group by year — 2025 with its four
-quarters, 2026 with its four — pick the year, then the
-quarter or the whole year.
+What is saved: one file, saved once a year (Melissa,
+Dec 11, 2026, simpler design). That is the only saving —
+quarters are never saved. The staff list itself carries a
+Quarter column (Q1, Q2, Q3, Q4) and the app deciphers the
+quarters from it when someone picks what to look at. The
+most recently saved year's file is what loads on sign-in
+for everyone invited. There is no delete anywhere: saved
+years stay, so any year can be looked back at. Index
+entries written by the earlier design (main / quarter /
+trial saves) are still read gracefully — they list under
+their year like any saved file — but nothing new is saved
+that way.
 
 If the settings carry no storage key (local tests, the live
 app before setup), :func:`storage_backend` returns ``None``
@@ -50,12 +52,11 @@ SECRETS_SECTION = "storage"
 INDEX_PATH = "index.json"
 SNAPSHOT_DIR = "snapshots"
 
-# Snapshot kinds. "main", "quarter" and "year" snapshots are
-# the shared record — the most recent of them is what loads
-# on sign-in. A "trial" copy is for playing with and never
-# becomes the loaded file on its own.
-SNAPSHOT_KINDS = ("main", "quarter", "year", "trial")
-MAIN_KINDS = ("main", "quarter", "year")
+# The only kind of save now: one file for one year.
+# Earlier kinds ("main", "quarter", "trial") may still sit
+# in an existing index; they are read, never written.
+SNAPSHOT_KINDS = ("year",)
+LEGACY_KINDS = ("main", "quarter", "trial")
 
 SAVING_LINE = (
     "Your file is saved in the cloud, privately — sign in "
@@ -206,19 +207,15 @@ def _slug(text: str) -> str:
 
 
 def snapshot_label(snapshot: dict) -> str:
-    """What a saved snapshot is called on the page, in plain
-    words: "2025, quarter 3", "2025, whole year", "Main
-    file", or the trial copy's own name."""
-    kind = snapshot.get("kind")
+    """What a saved file is called on the page, in plain
+    words: "2025 file". Legacy entries keep a readable
+    label from whatever they carry."""
     year = snapshot.get("year")
-    quarter = snapshot.get("quarter")
-    if kind == "quarter" and year and quarter:
-        return f"{year}, quarter {quarter}"
-    if kind == "year" and year:
-        return f"{year}, whole year"
-    if kind == "trial":
-        return str(snapshot.get("label") or "Trial copy")
-    return "Main file"
+    if year:
+        return f"{year} file"
+    if snapshot.get("label"):
+        return str(snapshot["label"])
+    return "Saved file"
 
 
 def read_index(backend) -> list[dict]:
@@ -238,32 +235,23 @@ def read_index(backend) -> list[dict]:
 
 
 def save_snapshot(backend, data: bytes, filename: str | None,
-                  kind: str, year: int | None = None,
-                  quarter: int | None = None,
-                  label: str = "", saved_by: str = "",
+                  kind: str = "year", year: int | None = None,
+                  saved_by: str = "",
                   today: str | None = None) -> dict:
-    """Save an uploaded file's bytes as a snapshot.
-
-    The original file is stored as it arrived, plus one line
-    in the index saying what it is (main / quarter / year /
-    trial copy), which year and quarter it belongs to, when
-    it was saved and who saved it. Saving the same quarter
-    again adds a newer snapshot for that quarter; nothing is
-    ever deleted, so every saved quarter stays look-back-able.
-    """
+    """Save one year's people file — the only saving there
+    is. The original file is stored as it arrived, plus one
+    line in the index saying which year it belongs to, when
+    it was saved and who saved it. Saving the same year
+    again adds a newer save for that year (the picker shows
+    the newest); nothing is ever deleted."""
     if kind not in SNAPSHOT_KINDS:
-        raise StorageError(f"unknown snapshot kind {kind!r}")
-    if kind == "quarter" and not (year and quarter in (1, 2, 3, 4)):
-        raise StorageError("a quarter needs its year and quarter")
-    if kind == "year" and not year:
-        raise StorageError("a whole-year save needs its year")
+        raise StorageError(
+            "only a year's file can be saved")
+    if not year:
+        raise StorageError("a saved file needs its year")
     saved_date = today or date.today().isoformat()
     digest = hashlib.sha256(data).hexdigest()[:10]
-    name_bit = _slug(label) if kind == "trial" else kind
-    if kind == "quarter":
-        name_bit = f"{year}-q{quarter}"
-    elif kind == "year":
-        name_bit = f"{year}-whole-year"
+    name_bit = f"{year}-file"
     snapshot_id = f"{saved_date}-{name_bit}-{digest}"
     suffix = ".xlsx" if (filename or "").lower().endswith(
         ".xlsx") or data[:2] == b"PK" else ".csv"
@@ -273,8 +261,8 @@ def save_snapshot(backend, data: bytes, filename: str | None,
         "id": snapshot_id,
         "kind": kind,
         "year": int(year) if year else None,
-        "quarter": int(quarter) if quarter else None,
-        "label": str(label or "").strip(),
+        "quarter": None,
+        "label": "",
         "filename": str(filename or f"people-file{suffix}"),
         "path": path,
         "saved_date": saved_date,
@@ -297,67 +285,35 @@ def load_snapshot(backend, snapshot: dict) -> bytes:
 
 
 def main_snapshot(index: list[dict]) -> dict | None:
-    """The snapshot that loads on sign-in: the most recently
-    saved main / quarter / year snapshot. Trial copies never
-    become the loaded file on their own."""
-    mains = [s for s in index if s.get("kind") in MAIN_KINDS]
-    return mains[-1] if mains else None
+    """The saved file that loads on sign-in: the most
+    recently saved year's file. Legacy entries are read
+    gracefully — the newest non-trial entry wins, and a
+    lone legacy trial entry still loads rather than
+    stranding the reader."""
+    if not index:
+        return None
+    mains = [s for s in index if s.get("kind") != "trial"]
+    return mains[-1] if mains else index[-1]
 
 
 def snapshots_by_year(index: list[dict]) -> dict[int, list[dict]]:
-    """Saved snapshots grouped by year, newest year first —
-    2026 with its four quarters, 2025 with its four. Within
-    a year: quarters in order, then the whole year, then
-    trial copies; only the newest save of each quarter /
-    whole year is offered (older saves stay in the private
-    space, undeleted, but the picker shows one entry per
-    quarter so it stays readable). Trial copies and main
-    saves with no year group under their saved date's year.
-    """
-    newest: dict[tuple, dict] = {}
-    others: list[dict] = []
+    """Saved files by year, newest year first — one entry
+    per saved year, the newest save of that year. Legacy
+    entries group under their year (or their saved date's
+    year) the same way; older saves stay in the private
+    space, undeleted, but the picker shows one file per
+    year so it stays readable."""
+    newest: dict[int, dict] = {}
     for snap in index:
-        kind = snap.get("kind")
-        if kind in ("quarter", "year"):
-            newest[(kind, snap.get("year"),
-                    snap.get("quarter"))] = snap
-        else:
-            others.append(snap)
-    grouped: dict[int, list[dict]] = {}
-    for snap in list(newest.values()) + others:
         year = snap.get("year")
         if not year:
             try:
                 year = int(str(snap.get("saved_date"))[:4])
             except (TypeError, ValueError):
                 continue
-        grouped.setdefault(int(year), []).append(snap)
-
-    def _order(snap: dict):
-        kind = snap.get("kind")
-        if kind == "quarter":
-            return (0, int(snap.get("quarter") or 0))
-        if kind == "year":
-            return (1, 0)
-        if kind == "main":
-            return (2, 0)
-        return (3, 0)
-
-    for year in grouped:
-        grouped[year].sort(key=_order)
-    return dict(sorted(grouped.items(), reverse=True))
-
-
-def quarter_snapshot(index: list[dict], year: int,
-                     quarter: int) -> dict | None:
-    """The newest saved snapshot for one quarter, or None."""
-    found = None
-    for snap in index:
-        if (snap.get("kind") == "quarter"
-                and snap.get("year") == year
-                and snap.get("quarter") == quarter):
-            found = snap
-    return found
+        newest[int(year)] = snap
+    return {year: [newest[year]]
+            for year in sorted(newest, reverse=True)}
 
 
 def previous_quarter(year: int, quarter: int) -> tuple[int, int]:
@@ -366,26 +322,3 @@ def previous_quarter(year: int, quarter: int) -> tuple[int, int]:
     if quarter > 1:
         return year, quarter - 1
     return year - 1, 4
-
-
-def comparison_snapshots(index: list[dict], snapshot: dict
-                         ) -> list[tuple[str, dict]]:
-    """What a picked quarter compares against, when those
-    snapshots exist: the previous quarter (across the year
-    line) and the same quarter last year. Missing snapshots
-    simply do not appear — nothing is invented."""
-    if snapshot.get("kind") != "quarter":
-        return []
-    year = int(snapshot["year"])
-    quarter = int(snapshot["quarter"])
-    out = []
-    prev_year, prev_q = previous_quarter(year, quarter)
-    prev = quarter_snapshot(index, prev_year, prev_q)
-    if prev is not None:
-        out.append((f"the previous quarter "
-                    f"({prev_year}, quarter {prev_q})", prev))
-    same = quarter_snapshot(index, year - 1, quarter)
-    if same is not None:
-        out.append((f"the same quarter last year "
-                    f"({year - 1}, quarter {quarter})", same))
-    return out
