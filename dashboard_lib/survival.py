@@ -1,9 +1,9 @@
 """Survival Curves tab (Dec 10 evening review, items 22-24).
 
-Each line is counted from the people records: for one group of
+Each line is counted from the file, one row per person: for one group of
 people, the percentage still here as the years pass, where the
 leaving counted is leaving voluntarily. Every split says, where
-it is chosen, which column in the records it comes from and how
+it is chosen, which column in the file it comes from and how
 the groups were formed — a reader never has to ask where a line
 came from. The five-year figures sit directly under the chart
 they describe, with how they were got.
@@ -17,7 +17,10 @@ from lifelines import KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 
 from .config import CHART_GRID, PALETTE, SURVIVAL_XMAX_YEARS
-from .ui import direction_line, echarts_html, echarts_timeline, js_fn, table_style
+from .ui import (
+    direction_line, echarts_html, echarts_timeline, js_fn,
+    page_intro, table_style,
+)
 
 # How the survival draw plays itself (v9: an ECharts timeline native
 # to the chart — see dashboard_lib.ui.echarts_timeline): a new
@@ -51,13 +54,13 @@ _GROUP_OPTIONS: dict[str, tuple[str, dict | None]] = {
 
 
 def _manager_cut(df) -> tuple[float, int, int] | None:
-    """The counted manager split's cut, from the records.
+    """The counted manager split's cut, from the file.
 
     For each person the manager figure is counted, not rated:
     of their manager's OTHER people (not counting the person
     themselves), the percentage who left voluntarily. It is
     only counted where the manager has at least 5 other people
-    in the records. The two lines split at the middle value of
+    in the file. The two lines split at the middle value of
     that percentage across those people. Returns
     (middle percentage, people counted, people left out).
     """
@@ -72,7 +75,7 @@ def _manager_cut(df) -> tuple[float, int, int] | None:
 
 def _salary_basis(df) -> str:
     """What "typical pay" is the middle salary OF, for this data:
-    the job level when the records carry one, otherwise (an
+    the job level when the file carries one, otherwise (an
     uploaded file with no job level column) the department."""
     if "JobLevel" in df or "JobLevelGroup" in df:
         return "job level"
@@ -81,7 +84,7 @@ def _salary_basis(df) -> str:
 
 def _with_split_columns(df):
     """Derived hard-fact split columns, added only when the
-    records support them."""
+    file support them."""
     out = df.copy()
     cut = _manager_cut(out)
     if cut is not None:
@@ -90,7 +93,7 @@ def _with_split_columns(df):
         # People whose manager has too few other people to count
         # are left OUT of this comparison (no line), rather than
         # being folded into the "people stay" line as before —
-        # that put people in a group the records never counted.
+        # that put people in a group the file does not support.
         out["ManagerBand"] = np.where(
             big & (out["ManagerLeaveRate"] > med),
             "Manager whose people leave more often",
@@ -100,10 +103,10 @@ def _with_split_columns(df):
                 None))
     # Salary against typical pay (Dec 10 evening, item 3):
     # typical pay is the middle (median) salary at the person's
-    # job level, worked out from the salaries in these records
+    # job level, worked out from the salaries in this file
     # themselves — not a pay band. (The stored CompaRatio divides
     # by a band midpoint, which is not the middle salary in the
-    # built-in records, so the split is counted here from the
+    # built-in file, so the split is counted here from the
     # salary column; an uploaded file's CompaRatio already is
     # salary over the middle salary, and is the fallback when no
     # salary/level columns are present.)
@@ -132,11 +135,11 @@ def _with_split_columns(df):
 
 def _split_explainer(choice: str, df) -> str:
     """One plain line, where the split is chosen, saying what
-    each line follows and which column in the records it comes
+    each line follows and which column in the file it comes
     from (Dec 10 evening, items 23-24)."""
     if choice == _OVERTIME:
         return (
-            "The records say for each person whether they work "
+            "The overtime column in the file says for each person whether they work "
             "regular overtime (the overtime column in the file; "
             "in an uploaded file, the \"Works overtime\" column). "
             "One line follows the people who work regular "
@@ -147,7 +150,7 @@ def _split_explainer(choice: str, df) -> str:
             return ""
         med, counted, left_out = cut
         text = (
-            "Counted from the records, not rated: for each "
+            "Counted from the file, not rated: for each "
             "person, we counted what percentage of their "
             "manager's other people left voluntarily (the "
             "manager column says who reports to whom). One line "
@@ -160,7 +163,7 @@ def _split_explainer(choice: str, df) -> str:
             text += (
                 f" {left_out:,} people are left out of this one "
                 "comparison because their manager has fewer than "
-                "5 other people in the records, too few to count "
+                "5 other people in the file, too few to count "
                 f"fairly; the lines cover the other {counted:,} "
                 "people.")
         return text
@@ -172,9 +175,9 @@ def _split_explainer(choice: str, df) -> str:
             "is worked out within each department instead.")
         return (
             "Typical pay is the middle salary for a "
-            f"{basis} — half the people at that {basis} in "
-            "these records earn more and half earn less — "
-            "worked out from the salary column in the records. "
+            f"{basis} — half the people at that {basis} "
+            "earn more and half earn less — "
+            "worked out from the salary column in the file. "
             "One line follows people whose salary is below "
             f"typical pay for their {basis} and the other "
             "follows people whose salary is at or above it."
@@ -182,35 +185,35 @@ def _split_explainer(choice: str, df) -> str:
     if choice == "Department":
         return (
             "Each line follows one department, from the "
-            "department column in the records.")
+            "department column in the file.")
     if choice == "Job level":
         return (
             "Each line follows one job level, from the job "
-            "level column in the records.")
+            "level column in the file.")
     if choice == "Gender":
         return (
             "One line follows women and the other follows men, "
-            "from the gender column in the records file (an "
+            "from the gender column in the file (an "
             "uploaded file only has this comparison if it "
             "includes a gender column). Gender is never part of "
-            "a person's percentage; this checks the records "
+            "a person's percentage; this checks the file "
             "themselves.")
     if choice == "Age group":
         return (
             "Each line follows one age group — under 35, "
             "35 to 49, and 50 and over — worked out from the "
-            "age column in the records file (an uploaded file "
+            "age column in the file (an uploaded file "
             "only has this comparison if it includes an age "
             "column). Age is never part of a person's "
-            "percentage; this checks the records themselves.")
+            "percentage; this checks the file itself.")
     if choice == "Race":
         return (
             "Each line follows one race group, from the race "
-            "column in the records file, using the groups as "
-            "recorded there (an uploaded file only has this "
+            "column in the file, using the groups as "
+            "written there (an uploaded file only has this "
             "comparison if it includes a race column). Race is "
             "never part of a person's percentage; this checks "
-            "the records themselves.")
+            "the file itself.")
     return ""
 
 
@@ -281,7 +284,7 @@ def survival_takeaway(df) -> str:
             f"five years in, about {lo[1]:.0f}% of the group "
             f"\"{lo[0]}\" are still here, against {hi[1]:.0f}% "
             f"of \"{hi[0]}\" — and {verdict}. Those percentages "
-            "are counted from the records: each person's years "
+            "are counted from the file: each person's years "
             "here, and whether they left voluntarily."
         )
     curves = km_curves(df, "OverTime", _GROUP_OPTIONS[_OVERTIME][1])
@@ -300,11 +303,11 @@ def survival_takeaway(df) -> str:
         f"about {ot5:.0f}% of them are still here, against "
         f"{no5:.0f}% of people who do not work regular "
         f"overtime — and {verdict}. Those percentages are "
-        "counted from the records: of the people in each "
+        "counted from the file: of the people in each "
         "overtime group, the percentage still here five years "
         "in, following each person's years here and whether "
         "they left voluntarily. The overtime column in the "
-        "records says who is in which group."
+        "file says who is in which group."
     )
 
 
@@ -328,20 +331,20 @@ def render_survival_curves(frames: dict) -> None:
     """When do groups tend to leave voluntarily? Hard-fact
     splits only; plain words throughout."""
     df = _with_split_columns(frames["df"])
-    st.markdown(
+    page_intro(
         "Each line shows the percentage of a group still "
         "here as the years pass. A line that drops faster "
-        "means that group leaves voluntarily sooner. The "
-        "lines are counted from the people records: each "
-        "person's years here, and whether they left "
-        "voluntarily. People who are still here, and people "
-        "who left involuntarily, count as still here up to "
-        "the years recorded for them and then stop being "
-        "counted — only leaving voluntarily makes a line "
-        "drop. People may be asked why they are leaving, "
-        "but most don't say and no reason is in these "
-        "records, so this page works from patterns in the "
-        "records themselves.")
+        "means that group leaves voluntarily sooner.")
+    st.markdown(
+        "The lines are counted from the file, one row "
+        "per person: each person's years here, from the "
+        "years-at-the-company column, and whether they "
+        "left voluntarily.\n\n"
+        "People who are still here, and people who left "
+        "involuntarily, count as still here up to the "
+        "years written in the file for them and then "
+        "stop being counted. Only leaving voluntarily "
+        "makes a line drop.")
     if not _available_splits(df):
         st.info(survival_takeaway(df))
         return
@@ -612,7 +615,7 @@ def _render_km_panel(df, group_col, label_map, choice) -> None:
             "Reading the lines above at five years in — "
             + listing
             + f" — and {verdict}. Those percentages are "
-            "counted from the records: of the people in each "
+            "counted from the file: of the people in each "
             "group, the percentage still here five years in, "
             "following each person's years here and whether "
             "they left voluntarily.")
@@ -633,13 +636,13 @@ _GAP_ROWS = {
     "Job level": "Job level (one line for each level)",
     "Gender": "Women vs men",
     "Age group": "Age group (under 35, 35 to 49, 50 and over)",
-    "Race": "Race (one line for each group as recorded)",
+    "Race": "Race (one line for each group as written in the file)",
 }
 
 
 def _render_gap_summary(df) -> None:
     """Every split's gap verdict, counted live from the same
-    records and the same groupings as the chart above, so the
+    file and the same groupings as the chart above, so the
     table can never disagree with the lines."""
     st.markdown("#### Is each gap real?")
     st.markdown(
@@ -653,7 +656,7 @@ def _render_gap_summary(df) -> None:
         "chance alone could produce a gap that size more "
         "often than that, so the lines should not be read "
         "as a real difference. A real gap for gender, age "
-        "or race is a warning about the records themselves "
+        "or race is a warning about the file itself "
         "— those facts are never part of a person's "
         "percentage.")
     basis = _salary_basis(df)

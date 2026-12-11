@@ -1,17 +1,24 @@
-"""Grouped reasons — hard records only (Dec 10, 2026 evening round).
+"""Grouped reasons — the file's columns only.
 
-People may be asked why they are leaving, but most don't say,
-and the reason is not in these records — so nothing here comes
-from what people said. Reasons are worked out from patterns in
-the records: everyone who left voluntarily, everyone who
-stayed, and what the leavers had in common. Every fact behind
-a reason is a fact in their HR record — years in the job,
-salary, salary compared with typical pay for their job level
-(typical pay is the middle, or median, salary among people at
-that job level in these records), department, role, level,
-overtime, benefits cost in dollars, and each manager's counted
-leaving rate (how many of that manager's other people left
-voluntarily). There are no ratings or feeling scores anywhere.
+There is the file: one row per person, and the columns are
+the information in the file about them. Nothing is in the
+file unless the company put that column there.
+
+The statistics point to why people leave. That comes from
+counted patterns across the file: everyone who left
+voluntarily, everyone who stayed, and what the leavers had
+in common. Applying a counted pattern to one person is an
+assumption about that person, labelled as such — never a
+known reason for that person.
+
+Every fact behind a reason is a column in their row in the
+file — years in the job, salary, salary compared with
+typical pay for their job level (typical pay is the middle,
+or median, salary among people at that job level in this
+file), department, role, level, overtime, benefits cost in
+dollars, and each manager's counted leaving rate (how many
+of that manager's other people left voluntarily). There are
+no ratings or feeling scores anywhere.
 
 Protected characteristics (age, gender, race) are never
 reasons; they are checked on the Fairness Audit page. Job
@@ -34,27 +41,67 @@ PUSH_EXCLUDED_KEYS = ("Age",)
 
 PERCENTAGE_REASONS_SENTENCE = (
     "The percentage tells you how likely someone is to leave "
-    "voluntarily within one year. The reasons tell you why — "
-    "and they are different for every person, because they are "
-    "worked out from the facts in their HR record: their "
-    "salary, their overtime, how long they have been in the "
-    "job, their benefits, and how many of their manager's "
-    "other people left voluntarily."
+    "voluntarily within one year.\n\n"
+    "The statistics point to why: the reasons are counted "
+    "patterns across the file — what the people who left "
+    "voluntarily had in common, compared with the people who "
+    "stayed.\n\n"
+    "For one person, those patterns are applied to the "
+    "columns in their row in the file: their salary, their "
+    "overtime, how long they have been in the job, their "
+    "benefits cost, and how many of their manager's other "
+    "people left voluntarily. That application to one person "
+    "is an assumption, not a known reason for that person."
 )
 
 # How we know, in plain words — shown wherever reasons appear.
+# Separated pieces: what the file is, where the pattern comes
+# from, and what applying it to one person means.
 HOW_WE_KNOW_REASONS = (
-    "People may be asked why they are leaving, but most don't "
-    "say, and the reason is not in these records — so nothing "
-    "here comes from what people said. These reasons are "
-    "worked out from patterns in the records: everyone who "
+    "The file has one row per person. The columns are the "
+    "information in the file about them.\n\n"
+    "The statistics point to why people leave: these reasons "
+    "are counted patterns across the file — everyone who "
     "left voluntarily, everyone who stayed, and what the "
-    "leavers had in common. Every fact is a fact in their HR "
-    "record — their salary, their overtime, how long they "
-    "have been in the job, what their benefits cost, and how "
-    "many of each manager's other people left voluntarily. "
+    "leavers had in common.\n\n"
+    "Each reason is a column in the person's row in the "
+    "file: their salary, their overtime, how long they have "
+    "been in the job, what their benefits cost, and how many "
+    "of each manager's other people left voluntarily.\n\n"
+    "Applying a counted pattern to one person is an "
+    "assumption about that person, not a known reason. "
     "There are no ratings and no survey scores."
 )
+
+
+def reasons_column_name(columns) -> str | None:
+    """The file's reasons column, if it has one.
+
+    ``columns`` is a frame or an iterable of column names. A
+    column counts only when its name says reasons (for
+    example "Reason for leaving" or "ExitReason"). When the
+    file has no such column, callers say nothing about
+    reasons people gave — no flat negative either way."""
+    cols = getattr(columns, "columns", columns)
+    names = list(cols) if cols is not None else []
+    for name in names:
+        squashed = re.sub(r"[^a-z]", "", str(name).lower())
+        if "reason" in squashed:
+            return str(name)
+    return None
+
+
+def reasons_column_sentence(columns) -> str:
+    """One plain sentence naming the file's reasons column —
+    or nothing at all when the file has no reasons column."""
+    name = reasons_column_name(columns)
+    if not name:
+        return ""
+    return (
+        f"This file has a {name} column. The patterns here "
+        "are still counted across the whole file, as set out "
+        "above.")
+
 
 MANAGER_GROUP_KEY = "Their manager"
 MANAGER_FEATURES = ("ManagerLeaveRate",)
@@ -64,7 +111,7 @@ MANAGER_FEATURES = ("ManagerLeaveRate",)
 # people; a manager whose people keep leaving voluntarily
 # pushes them out), richer benefits, and no regular overtime
 # (good work-life balance holds; regular overtime, its
-# opposite in the records, pushes). Salary, salary compared
+# opposite in the file, pushes). Salary, salary compared
 # with typical pay, and years in the job are leave-side only
 # and never appear here.
 HOLDING_ALLOWED_KEYS = (
@@ -149,7 +196,7 @@ def _money_text(value) -> str:
 def typical_pay(emp_row: pd.Series) -> float | None:
     """Typical pay for this person's job level, in dollars a
     month: the middle (median) salary among people at that
-    job level in these records. The records carry that middle
+    job level in this file. The file carries that middle
     figure per person; where it is absent it is recovered
     from the person's salary and their salary-compared-with-
     typical figure. ``None`` when neither is available."""
@@ -212,7 +259,7 @@ def _humanise(name: str) -> str:
 def manager_counts(emp_row: pd.Series) -> tuple[int, int] | None:
     """(how many of the manager's other people left
     voluntarily, how many other people there are), counted
-    from the records. The counted rate leaves this person
+    from the file. The counted rate leaves this person
     out, so the count is the rate times the other people.
     ``None`` when there is no manager column or the team is
     too small to count."""

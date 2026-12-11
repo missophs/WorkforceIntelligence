@@ -26,7 +26,10 @@ from .config import (
     MODERATE_RISK_THRESHOLD,
     PALETTE,
 )
-from .ui import direction_line, echarts_multi_html, group_heading, js_fn, table_style
+from .ui import (
+    direction_line, echarts_multi_html, group_heading, js_fn,
+    page_intro, table_style,
+)
 
 _HIGH_PCT = int(round(HIGH_RISK_THRESHOLD * 100))
 _MOD_PCT = int(round(MODERATE_RISK_THRESHOLD * 100))
@@ -308,13 +311,16 @@ def render_fairness_audit(frames: dict) -> None:
     risk = frames["risk"]
     present = _present_groupings(risk)
 
+    page_intro(
+        "Gender, age and race are never part of a "
+        "person's percentage.")
     st.markdown(
-        "Gender, age and race are never part of a person's "
-        "percentage. This page still checks the predictions "
-        "group by group, because other facts in the records "
-        "— salary, job level, years here — can quietly "
-        "rebuild group patterns, and a percentage that is "
-        "fair on average can still be wrong for one group.")
+        "This page still checks the predictions group by "
+        "group.\n\n"
+        "Other columns in the file — salary, job level, "
+        "years here — can quietly rebuild group patterns. "
+        "A percentage that is fair on average can still "
+        "be wrong for one group.")
     if not present:
         # An uploaded file with no gender, age or race column:
         # no check can run. Say so, once per grouping, and stop.
@@ -336,7 +342,7 @@ def render_fairness_audit(frames: dict) -> None:
             "and over, worked out from the age column")
     if any(c == "RaceLabel" for c, _v, _l in present):
         _source_bits.append(
-            "race uses the groups exactly as recorded in "
+            "race uses the groups exactly as they are written in "
             "the race column")
     _source_txt = (
         " " + "; ".join(_source_bits).capitalize() + "."
@@ -350,11 +356,13 @@ def render_fairness_audit(frames: dict) -> None:
             "would go.")
     st.subheader("How this audit works")
     st.markdown(
-        f"The audit runs on the same people records as every "
-        f"other page — each person's percentage chance of "
-        f"leaving voluntarily within one year, whether they "
-        f"actually left voluntarily, and their years here. "
-        f"The groups come from columns in those records: "
+        "The audit runs on the same file as every other "
+        "page: one row per person.\n\n"
+        "It uses each person's percentage chance of "
+        "leaving voluntarily within one year, whether "
+        "they actually left voluntarily, and their years "
+        "here.\n\n"
+        f"The groups come from columns in that file: "
         f"the {_groups_txt} column"
         f"{'s' if len(present) > 1 else ''} in the file."
         f"{_source_txt}{_missing_txt}\n\n"
@@ -433,7 +441,7 @@ def _render_audit_summary(risk: pd.DataFrame) -> None:
     st.subheader("Audit summary")
     st.markdown(
         "Each row is one grouping — gender, age group or "
-        "race, from the columns in the records — with the "
+        "race, from the columns in the file — with the "
         "three checks on it, in the same order as \"How "
         "this audit works\" above. **Pass** means inside "
         "this page's flag line; **Flag** means someone "
@@ -480,9 +488,10 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
     st.subheader("Does the prediction treat every group alike?")
     st.markdown(
         "One table for each grouping, one row for each "
-        "group in it. \"People\" is how many people in the "
-        "records are in the group. \"Percentage who left "
-        "voluntarily\" is counted from the records. "
+        "group in it. \"People\" is how many rows in "
+        "the file are in the group — one row per person. "
+        "\"Percentage who left "
+        "voluntarily\" is counted from the file. "
         "\"Average predicted chance of leaving\" is the "
         "average of each person's percentage chance of "
         "leaving voluntarily within one year. \"Percentage "
@@ -682,14 +691,14 @@ def _render_calibration_section(risk: pd.DataFrame) -> None:
     """Actual vs predicted, inside each risk group, per group."""
     st.subheader("Do the predictions match what happened, group by group?")
     st.markdown(
-        "Each small chart is one group from the records — "
+        "Each small chart is one group from the file — "
         "the grouping is named above its charts — and "
         "inside it, the three risk groups (High Risk is a "
         f"predicted chance above {_HIGH_PCT}%, Moderate "
         f"Risk above {_MOD_PCT}% up to {_HIGH_PCT}%, Low "
         f"Risk at or below {_MOD_PCT}%). For each risk "
         "group, one bar is the percentage who actually "
-        "left voluntarily, counted from the records, and "
+        "left voluntarily, counted from the file, and "
         "the other is the average predicted chance. The "
         "two bars should be close: a large gap for one "
         "group means the percentage cannot be trusted for "
@@ -735,7 +744,7 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
     st.markdown(
         "The accuracy score says how well people are put "
         "in the right order by risk. In plain terms: take "
-        "pairs of people in the records where one left "
+        "pairs of people in the file where one left "
         "voluntarily sooner than the other, and ask how "
         "often the person who left sooner was the one "
         "given the higher percentage. Half (0.5) is "

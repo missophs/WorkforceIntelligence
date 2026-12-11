@@ -5,7 +5,7 @@ lists and summaries, taken out as spreadsheets (CSV) and a
 one-page summary document. Every file is built from the same
 data paths the pages themselves use — the Risk Explorer's
 risk frame for the people list, the Overview's skyline
-aggregation for the department summary, the Why People Leave
+aggregation for the department summary, the People who left and why people might leave
 group tables, and board_numbers plus the findings headlines
 for the summary — so a download can never quote a figure the
 app doesn't show.
@@ -23,7 +23,8 @@ import streamlit as st
 
 from .board import board_numbers, leaver_period_clause, skyline_data
 from .overview import findings_points, group_leaving_table
-from .ui import decode_onehot
+from .reasons import reasons_column_sentence
+from .ui import decode_onehot, page_intro
 
 
 def high_risk_frame(frames: dict) -> pd.DataFrame:
@@ -41,21 +42,21 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
     has_role = any(str(c).startswith("JobRole_")
                    for c in df.columns)
     rows = []
-    for emp_id, row in current.iterrows():
+    for emp_id, risk_row in current.iterrows():
         emp = df.loc[int(emp_id)]
         from .reasons import manager_rate_text
-        record = {
+        row = {
             "Name": str(emp["Name"]),
             "Department": decode_onehot(emp, "Department"),
             "Manager": str(emp["ManagerName"]),
             "Share of their manager's other people who left "
             "voluntarily": manager_rate_text(emp),
             "Chance of leaving voluntarily within 1 year": (
-                f"{float(row['AttritionProb1Yr']) * 100:.1f}%"),
+                f"{float(risk_row['AttritionProb1Yr']) * 100:.1f}%"),
         }
         if has_role:
-            record["Role"] = decode_onehot(emp, "JobRole")
-        rows.append(record)
+            row["Role"] = decode_onehot(emp, "JobRole")
+        rows.append(row)
     columns = ["Name", "Department"]
     if has_role:
         columns.append("Role")
@@ -83,8 +84,9 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
 
 
 def group_tables_frame(frames: dict) -> pd.DataFrame:
-    """Who left, by group — the Why People Leave page's group
-    tables (gender and race), as one spreadsheet."""
+    """Who left by group — age, race and gender: the
+    People who left and why people might leave page's group
+    tables, as one spreadsheet."""
     table = group_leaving_table(frames["df"])
     out = table.copy()
     # Plain spreadsheet headings: no raw field names.
@@ -132,7 +134,10 @@ def summary_document(frames: dict) -> str:
         df, from_file=bool(frames.get("upload_mode")))
     _period_bit = f", {_period}" if _period else ""
     headlines = [headline for headline, _body
-                 in findings_points(frames["findings"])]
+                 in findings_points(
+                     frames["findings"],
+                     has_reasons=bool(
+                         reasons_column_sentence(df.columns)))]
     headline_items = "".join(
         f"<li>{_html.escape(h.replace('**', ''))}</li>"
         for h in headlines)
@@ -163,26 +168,28 @@ are expected to leave voluntarily
 in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
-<p>People may be asked why they are leaving, but most
-don't say, and the reason is not in these records — so
-nothing here comes from what people said. The findings
-are worked out from patterns in the records: everyone who
-left voluntarily, everyone who stayed, and what the
-leavers had in common in the facts in their HR records
-(salary compared with typical pay for their job level,
-regular overtime, years in the job, benefits cost in
-dollars, and how many of each manager's other people left
-voluntarily). There are no ratings and no survey scores
-behind any of it.</p>
-<p>How the numbers above are counted, and where they come
-from: the people and leaver counts are counted from the
-records, one row per person, split voluntary/involuntary
-where the records say how each person left. Replacement
-cost is priced at one year's salary for each person who
-left, from the salary in their record. The forecast adds
-up the chance of leaving voluntarily within a year of
-everyone still here, and the money at risk weights each
-person's chance by their yearly salary.</p>
+<p>The statistics point to why people leave. The findings
+are counted patterns across the file: everyone who left
+voluntarily, everyone who stayed, and what the leavers
+had in common.</p>
+<p>The columns counted are the ones in each person's row
+in the file: salary compared with typical pay for their
+job level, regular overtime, years in the job, benefits
+cost in dollars, and how many of each manager's other
+people left voluntarily.</p>
+<p>Applying a counted pattern to one person is an
+assumption about that person, not a known reason. There
+are no ratings and no survey scores behind any of it.</p>
+<p>How the numbers above are counted: the people and
+leaver counts are counted from the file, one row per
+person, split voluntary and involuntary from the How they
+left column where the file has one.</p>
+<p>Replacement cost is priced at one year's salary for
+each person who left, from the salary column in their row
+in the file.</p>
+<p>The forecast adds up the chance of leaving voluntarily
+within a year of everyone still here. The money at risk
+weights each person's chance by their yearly salary.</p>
 <h2>Headline findings</h2>
 <ul>{headline_items}</ul>
 </body>
@@ -226,14 +233,12 @@ from (under 50 people, or under 10 leavers), so this
 summary shows the counts from the file only — no forecast
 and no risk percentages, because there are not enough
 people in the file to work them out honestly.</p>
-<p>How the numbers above are counted, and where they come
-from: the people and leaver counts are counted from the
-file, one row per person. Replacement cost is priced at
-one year's salary for each person who left, from the
-monthly pay column in the file. People may be asked why
-they are leaving, but most don't say, and the reason is
-not in the file — so nothing here comes from what people
-said.</p>
+<p>How the numbers above are counted: the people and
+leaver counts are counted from the file, one row per
+person.</p>
+<p>Replacement cost is priced at one year's salary for
+each person who left, from the monthly pay column in
+their row in the file.</p>
 </body>
 </html>"""
 
@@ -267,18 +272,25 @@ def _counts_department_frame(frames: dict) -> pd.DataFrame:
 def render_export_page(frames: dict, role: str = "hr") -> None:
     """Render the Export page: the four downloads, each with a
     plain line saying what it holds."""
-    st.markdown(
+    page_intro(
         "Take the app's lists and summaries out as "
-        "spreadsheets. Every file is worked out from the same "
-        "records and the same figures the pages show — "
-        "nothing is worked out a second way for the "
-        "download, so a file can never quote a number the "
-        "app does not show. People may be asked why they "
-        "are leaving, but most don't say, and the reason is "
-        "not in these records, so the reasons in these "
-        "files come from patterns in the records, not from "
-        "what people said."
-    )
+        "spreadsheets.")
+    st.markdown(
+        "Every download is worked out from the same file "
+        "and the same figures the pages show.\n\n"
+        "Nothing is worked out a second way for the "
+        "download, so a download can never quote a number "
+        "the app does not show.\n\n"
+        "The statistics point to why people leave: the "
+        "reasons in these downloads are counted patterns "
+        "across the file — everyone who left voluntarily, "
+        "everyone who stayed, and what the leavers had in "
+        "common. Applying a pattern to one person is an "
+        "assumption about that person, not a known "
+        "reason.")
+    _reasons = reasons_column_sentence(frames["df"].columns)
+    if _reasons:
+        st.markdown(_reasons)
 
     if frames.get("counts_only"):
         # No model was built from this file, so there is no
@@ -308,15 +320,19 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         )
         st.markdown(f"{len(departments):,} departments.")
 
-        st.subheader("Who left, by group")
+        st.subheader("Who left by group — age, race and gender")
         st.markdown(
-            "Who left, grouped by gender and by race — the "
-            "same group tables as the Why People Leave page. "
-            "Gender and race come from those columns in the "
-            "file; each row counts the people in the group, "
-            "how many left, and the percentage who left, "
-            "split voluntary/involuntary where the file says "
-            "how each person left."
+            "Group here means age, race and gender — "
+            "nothing else. The same group tables as the "
+            "People who left and why people might leave "
+            "page.\n\n"
+            "Age, race and gender come from those columns "
+            "in the file. Each row counts the people in "
+            "the group, how many left, and the percentage "
+            "who left — the people who left in the group "
+            "divided by everyone in the group — split "
+            "voluntary and involuntary where the file has "
+            "a How they left column."
         )
         groups = group_tables_frame(frames)
         st.download_button(
@@ -351,13 +367,14 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             "on the Risk Explorer page, highest chance first: "
             "name, department, role, manager, what share of "
             "their manager's other people left voluntarily "
-            "(counted from the records — how many of that "
+            "(counted from the file — how many of that "
             "manager's other people actually left), and their "
             "chance of leaving voluntarily within 1 year. "
-            "That chance is worked out from the facts in "
-            "their HR record matched against the patterns of "
-            "everyone who left voluntarily and everyone who "
-            "stayed."
+            "That chance applies a pattern counted across "
+            "the file — everyone who left voluntarily and "
+            "everyone who stayed — to the columns in their "
+            "row in the file. For one person that is an "
+            "assumption, not a known reason."
         )
         st.download_button(
             "Download the people-at-high-risk list",
@@ -372,7 +389,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "department, how many of them left voluntarily, the "
         "percentage of the department who left voluntarily, "
         "and the replacement money at risk over the next 12 "
-        "months. The counts come from the records; the "
+        "months. The counts come from the file; the "
         "money adds up, for everyone still here in the "
         "department, their chance of leaving voluntarily "
         "within a year weighted by their yearly salary."
@@ -386,13 +403,16 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     )
     st.markdown(f"{len(departments):,} departments.")
 
-    st.subheader("Who left, by group")
+    st.subheader("Who left by group — age, race and gender")
     st.markdown(
-        "Who left, grouped by gender and by race — the same "
-        "group tables as the Why People Leave page. Gender "
-        "and race come from those columns in the records "
-        "file; each row counts the people in the group, how "
-        "many left, and the percentage who left."
+        "Group here means age, race and gender — nothing "
+        "else. The same group tables as the People who "
+        "left and why people might leave page.\n\n"
+        "Age, race and gender come from those columns in "
+        "the file. Each row counts the people in the "
+        "group, how many left, and the percentage who "
+        "left — the people who left in the group divided "
+        "by everyone in the group."
     )
     groups = group_tables_frame(frames)
     st.download_button(
