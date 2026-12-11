@@ -3,16 +3,16 @@
 Order on the page (Dec 10, 2026 evening round): first the
 general material — what the risk percentage is and how it is
 worked out, the risk groups explained in full, the honest
-test, and why people leave in general — and only then an
+test, and what pushes people toward leaving — and only then an
 individual employee or a whole department. For one person:
 their story in plain words, their forecast, the reasons
 behind their percentage, what to do, why employees stay
 (published research), and what if one thing changed.
 
-People may be asked why they are leaving, but most don't
-say, and the reason is not in these records — so nothing
-here comes from what people said; it is worked out from
-patterns in the records, from the facts in their HR record.
+The statistics point to why people leave: counted
+patterns across the file, applied to the columns in each
+person's row in the file. Applying a pattern to one person
+is an assumption about that person, labelled as such.
 Only people still here are shown. Age, gender and race are
 never reasons and never part of a percentage.
 """
@@ -38,6 +38,7 @@ from .reasons import (
     group_shap_reasons,
     manager_rate_text,
     panel_reasons,
+    reasons_column_sentence,
     salary_vs_typical_text,
 )
 from .recommendations import build_recommendations
@@ -47,6 +48,7 @@ from .ui import (
     echarts_document,
     echarts_html,
     js_fn,
+    page_intro,
     tier_badge,
 )
 
@@ -172,8 +174,8 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
 def _render_risk_intro(frames: dict, models: dict) -> None:
     """All of the risk material, before any individual: what
     the percentage is, how it is worked out, the risk groups
-    in full, the honest test, and why people leave in
-    general."""
+    in full, the honest test, and what pushes people
+    toward leaving in general."""
     # Kept defined in overview (self-contained there); imported
     # here so this page carries the full explanation itself.
     from .overview import (
@@ -182,26 +184,39 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
     )
 
     st.subheader("What the risk percentage is")
+    page_intro(
+        "Every person still here gets one percentage: "
+        "their chance of leaving voluntarily within one "
+        "year.")
     st.markdown(
-        "Every person still here gets one percentage: their "
-        "chance of leaving voluntarily within one year. It "
-        "is worked out from patterns in the records — "
-        "everyone who left voluntarily, everyone who stayed, "
-        "and what the voluntary leavers had in common — "
-        "applied to the facts in their HR record: their "
-        "salary, their overtime, how long they have been in "
-        "the job, what their benefits cost, their department "
-        "and job level, and how many of their manager's "
-        "other people left voluntarily. People may be asked "
-        "why they are leaving, but most don't say, and the "
-        "reason is not in these records — so nothing here "
-        "comes from what people said. There are no ratings "
-        "and no survey scores, and age, gender and race are "
+        "**Where the pattern comes from.** The statistics "
+        "point to why people leave. The pattern is counted "
+        "across the file: everyone who left voluntarily, "
+        "everyone who stayed, and what the voluntary "
+        "leavers had in common.\n\n"
+        "**What a person's information is.** The file has "
+        "one row per person. That person's information is "
+        "the columns in their row in the file — nothing "
+        "else. The columns used are their salary, their "
+        "overtime, how long they have been in the job, "
+        "what their benefits cost, their department and "
+        "job level, and how many of their manager's other "
+        "people left voluntarily.\n\n"
+        "**How the percentage is worked out.** The counted "
+        "pattern is applied to those columns in that "
+        "person's row. Applying a pattern counted across "
+        "the file to one person is an assumption about "
+        "that person, not a known reason for them.\n\n"
+        "**What is never in it.** There are no ratings "
+        "and no survey scores. Age, gender and race are "
         "never part of a person's percentage; they are "
-        "checked on the Fairness Audit page. The percentage "
-        "tells you how likely someone is to leave; the "
-        "reasons under each person below tell you why, and "
-        "they differ for every person.")
+        "checked on the Fairness Audit page.\n\n"
+        "The percentage tells you how likely someone is "
+        "to leave. The reasons under each person below "
+        "point to why, and they differ for every person.")
+    _reasons = reasons_column_sentence(frames["df"].columns)
+    if _reasons:
+        st.markdown(_reasons)
 
     _render_risk_tier_legend(frames["risk"])
 
@@ -209,25 +224,33 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
     _render_classifier_metrics(frames, models)
 
     st.divider()
-    st.subheader("Why people leave — in general")
+    st.subheader("What pushes people toward leaving — in general")
     st.markdown(
-        "Across the records, the facts that push people "
-        "toward leaving voluntarily are a manager whose "
-        "other people keep leaving (counted from the "
-        "records, not a rating), regular overtime, a salary "
-        "below typical pay for their job level, a benefits "
-        "package with a low dollar value, and being in the "
-        "first two years of the job. Salary belongs on this "
-        "side: it is a reason people leave, not a reason "
-        "they stay, and neither is simply having been in "
-        "the job a long time. Work-life balance cuts both "
-        "ways — good balance is a reason employees stay, "
-        "and regular overtime, its opposite in the records, "
-        "pushes them out. What keeps people here — their "
-        "manager, feeling appreciated, culture, benefits, "
-        "learning and development, their team, and "
-        "work-life balance — is set out with its published "
-        "research under each person below.")
+        "Across the file, the columns that push people "
+        "toward leaving voluntarily are these.\n\n"
+        "A manager whose other people keep leaving — "
+        "counted from the file, not a rating. Regular "
+        "overtime. A salary below typical pay for their "
+        "job level. A benefits package with a low dollar "
+        "value. Being in the first two years of the job."
+        "\n\n**Years in the job, in plain words.** It "
+        "comes from the years-at-the-company column in "
+        "each person's row in the file. 0 means they had "
+        "not finished their first year; 1 means they "
+        "were in their second year.\n\n"
+        "Salary belongs on this side: it is a reason "
+        "people leave, not a reason they stay. Simply "
+        "having been in the job a long time is not a "
+        "reason people stay either.\n\n"
+        "Work-life balance cuts both ways. Good balance "
+        "is a reason employees stay, and regular "
+        "overtime, its opposite in the file, pushes them "
+        "out.\n\n"
+        "What keeps people here — their manager, feeling "
+        "appreciated, culture, benefits, learning and "
+        "development, their team, and work-life balance "
+        "— is set out with its published research under "
+        "each person below.")
 
 # ---------------------------------------------------------------------------
 # Sub-sections
@@ -597,7 +620,7 @@ def _render_employee_header(frames: dict, emp_id: int,
         _header_card(
             "Chance of leaving voluntarily within 1 year",
             f"{figures['prob_pct']:.1f}%",
-            sub="worked out from patterns in the records, "
+            sub="worked out from patterns counted across the file, "
                 "as explained at the top of this page")
     with header[2]:
         _header_card(
@@ -611,12 +634,12 @@ def _render_employee_header(frames: dict, emp_id: int,
                 "here, highest risk first")
 
     # The detail line is assembled from the parts this person's
-    # HR record actually carries; an uploaded file may have no
+    # row in the file actually has; an uploaded file may have no
     # job role, no job level, no manager, no overtime or no
     # benefits figure — those parts are simply left out,
     # never filled in.
     st.markdown(
-        "The facts in their HR record — the same facts the "
+        "The columns in their row in the file — the same facts the "
         "percentage and the reasons below are worked out "
         "from:")
     parts = [f"**Department:** {decode_onehot(emp_row, 'Department')}"]
@@ -845,16 +868,22 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
     line means — said once, above the chart."""
     st.subheader("How likely is this person to still be here, year by year?")
     st.markdown(
-        "This forecast is worked out from the records: how "
-        "long people with similar facts in their HR record "
-        "stayed before leaving voluntarily, set against the "
-        "people who stayed. The blue line is this person's "
-        "chance of still being here as the years pass — it "
-        "starts at 100% today and falls as the years go by, "
-        "and where it crosses the dashed halfway line is "
-        "the \u201ctime until they might leave\u201d figure "
-        "above. The red dashed line marks how long they "
-        "have already been here, counted from their record.")
+        "This forecast is worked out from the file.\n\n"
+        "It counts how long people whose rows in the "
+        "file look similar — similar salary, overtime, "
+        "years in the job, benefits cost and manager "
+        "count — stayed before leaving voluntarily, set "
+        "against the people who stayed.\n\n"
+        "The blue line is this person's chance of still "
+        "being here as the years pass. It starts at 100% "
+        "today and falls as the years go by. Where it "
+        "crosses the dashed halfway line is the "
+        "\u201ctime until they might leave\u201d figure "
+        "above.\n\n"
+        "The red dashed line marks how long they have "
+        "already been here, from the "
+        "years-at-the-company column in their row in "
+        "the file.")
     direction_line(
         "Hover over the blue line to find out the chance of "
         "still being here at each year.")
@@ -890,7 +919,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 # The grouping itself lives in dashboard_lib.reasons (shared
 # with the Exit Story): raw model columns are summed into
 # real-world reasons and labelled in plain English with the
-# person's value from their HR record. Age, gender and race
+# person's value from their row in the file. Age, gender and race
 # are never reasons; job level appears only as a push toward
 # leaving; salary and years in the job are leave-side only.
 # The chart is an animated ECharts vertical bar chart.
@@ -902,32 +931,35 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 # can follow. Keyed by the group keys of dashboard_lib.reasons.
 _REASON_DEFINITIONS = {
     "Their manager": (
-        "That is counted from the records: of all the other "
+        "That is counted from the file: of all the other "
         "people who report to the same manager, that many "
         "left voluntarily. It is a count of people leaving, "
         "not a rating of the manager."),
     "MonthlyIncome": (
-        "Their salary each month, from their HR record. "
+        "Their salary each month, from their row in the file. "
         "Salary is a leave-side fact: a low salary pushes "
         "people out."),
     "CompaRatio": (
         "Typical pay is the middle (median) salary among "
-        "people at their job level in these records, so "
+        "people at their job level in this file, so "
         "this says how their salary compares with what "
         "people at their level are typically paid."),
     "OverTime": (
         "Whether they regularly work overtime, from their "
-        "HR record. Good work-life balance is a reason "
+        "row in the file. Good work-life balance is a reason "
         "employees stay; regular overtime is its opposite "
-        "in the records."),
+        "in the file."),
     "BenefitsCost": (
         "The dollar value of their benefits package each "
         "year — a higher figure means richer cover. The "
-        "records carry the dollar value only."),
+        "file carries the dollar value only."),
     "YearsAtCompany": (
-        "How long they have been in this job. The first "
-        "two years are when people are most likely to "
-        "leave voluntarily."),
+        "How long they have been in this job, from the "
+        "years-at-the-company column in their row in "
+        "the file: 0 means they had not finished their "
+        "first year, 1 means they were in their second "
+        "year. The first two years are when people are "
+        "most likely to leave voluntarily."),
     "JobLevel": "Their job level — how senior their job is.",
     "Department": "The department they work in.",
     "JobRole": "The job they do.",
@@ -974,7 +1006,7 @@ def _reason_detail(name: str, value: str, key: str) -> str:
     """The line a reasons-bar click pins: the reason, this
     person's own value for it, and what the reason is."""
     definition = _REASON_DEFINITIONS.get(
-        key, "One of the facts in their HR record.")
+        key, "One of the columns in their row in the file.")
     head = f"{name} — {value}" if str(value) else str(name)
     return f"{head}. {definition}"
 
@@ -1121,7 +1153,7 @@ def _panel_bars(contrib: pd.DataFrame,
     """One panel frame as vertical-chart bars: pushes plot
     their strength; holds plot its size (their pull is
     negative). Each bar carries the person's value from
-    their HR record and the detail line its click pins."""
+    their row in the file and the detail line its click pins."""
     bars = []
     for r in contrib.itertuples():
         shap = float(r.shap)
@@ -1150,7 +1182,7 @@ def _render_why_employees_stay() -> None:
         "been in the job a long time is not a reason people "
         "stay either. Work-life balance appears on both "
         "sides — good balance holds people here, and "
-        "regular overtime, its opposite in the records, "
+        "regular overtime, its opposite in the file, "
         "pushes them out.")
     for label, line in STAY_RESEARCH:
         st.markdown(f"- **{label}** — {line}")
@@ -1169,19 +1201,26 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
     is rendered separately, after the actions."""
     st.subheader("Why this person might leave")
     st.markdown(
-        "Each bar is one fact in this person's HR record — "
-        "their salary, their overtime, how long they have "
-        "been in the job, their benefits, their manager — "
-        "and the writing on top of the bar is their value "
-        "for that fact. The longer the bar, the stronger "
-        "that fact pushes them toward leaving voluntarily; "
-        "the bars are in order, strongest push first. The "
-        "manager bar counts people: it says how many of "
+        "The statistics point to why this person might "
+        "leave.\n\n"
+        "Each bar is one column in this person's row in "
+        "the file — their salary, their overtime, how "
+        "long they have been in the job, their benefits "
+        "cost, their manager. The writing on top of the "
+        "bar is their value in that column.\n\n"
+        "The longer the bar, the stronger that column "
+        "pushes them toward leaving voluntarily. The "
+        "bars are in order, strongest push first.\n\n"
+        "The manager bar counts people: how many of "
         "their manager's other people have already left "
-        "voluntarily, out of how many — so a long manager "
+        "voluntarily, out of how many. A long manager "
         "bar means that manager has multiple people "
-        "leaving. Age, gender and race are never reasons; "
-        "they are checked on the Fairness Audit page.")
+        "leaving.\n\n"
+        "These bars apply a pattern counted across the "
+        "file to this one person. That is an assumption "
+        "about this person, not a known reason.\n\n"
+        "Age, gender and race are never reasons; they "
+        "are checked on the Fairness Audit page.")
     direction_line(
         "Click a bar to find out more about that reason.")
 
@@ -1199,7 +1238,7 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
         st.markdown(_panel_in_words(push))
     else:
         st.markdown(
-            "Nothing in the facts in their HR record is "
+            "Nothing in the columns in their row in the file is "
             "pushing this person toward leaving.")
 
 
@@ -1227,18 +1266,18 @@ def _render_recommendations(
     recs = build_recommendations(emp_row, shap_series, df)
     if not recs:
         st.info(
-            "None of the standard warning signs in their HR "
-            "record apply to this person, even though their "
+            "None of the standard warning signs in their "
+            "row in the file apply to this person, even though their "
             "percentage is high. Look at the reasons in the "
             "chart above and consider a one-to-one "
-            "conversation to surface issues the records do "
-            "not capture."
+            "conversation to surface issues that are not "
+            "in the columns in the file."
         )
         return
 
     st.markdown(
         "In order, biggest push first — ranked by how "
-        "strongly each fact in their HR record pushes this "
+        "strongly each column in their row in the file pushes this "
         "person toward leaving voluntarily, the same "
         "strengths as the bars above. Each action gives "
         "its numbers and how they were worked out.")
@@ -1412,7 +1451,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
     with cards[0]:
         _header_card(
             "People still here", f"{figures['headcount']:,}",
-            sub=f"counted from the records for {dept}")
+            sub=f"counted from the file for {dept}")
     with cards[1]:
         _header_card(
             "In the High Risk group",
@@ -1433,14 +1472,15 @@ def _render_department_view(frames: dict, models: dict) -> None:
 
     st.subheader(f"Top reasons people in {dept} might leave")
     st.markdown(
-        "Each bar is one fact in the HR records of the "
-        "people still here in this department — their "
-        "manager, their salary, their overtime, their "
-        "benefits. The longer the bar, the stronger that "
-        "fact pushes this department's people toward "
-        "leaving voluntarily on average; the bars are in "
-        "order, strongest first. Age, gender and race are "
-        "never reasons.")
+        "Each bar is one column in the rows in the file "
+        "of the people still here in this department — "
+        "their manager, their salary, their overtime, "
+        "their benefits cost.\n\n"
+        "The longer the bar, the stronger that column "
+        "pushes this department's people toward leaving "
+        "voluntarily on average. The bars are in order, "
+        "strongest first.\n\n"
+        "Age, gender and race are never reasons.")
     direction_line(
         "Click a bar to find out more about that reason.")
     weights = department_reason_weights(frames, models, dept)
@@ -1463,7 +1503,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
             height=336)
     else:
         st.markdown(
-            "Nothing in the facts in their HR records is "
+            "Nothing in the columns in their rows in the file is "
             "pushing this department's people toward "
             "leaving.")
 
@@ -1471,7 +1511,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
     st.markdown(
         "Everyone who has been in this department, grouped "
         "by how many of their manager's other people left "
-        "voluntarily — counted from the records, not a "
+        "voluntarily — counted from the file, not a "
         "rating. \u201cUnder 10%\u201d means fewer than "
         "one in ten of that manager's other people left "
         "voluntarily; \u201c25% or more\u201d means at "

@@ -10,11 +10,15 @@ content, state coverage; Web Accessibility skill — real
 buttons, aria labels, visible focus, 4.5:1 contrast, answers
 as text):
 
-* A pill button labelled "Ask Chat" sits fixed at the
-  bottom right of the screen, offset above Streamlit's Manage
-  app button. Clicking it (or pressing it again, the panel's
-  X, or Escape) opens / closes a 480x640px panel (capped at
-  85% of the viewport height). The panel is a fixed-height
+* A small pill button labelled "Have a question? Ask"
+  sits fixed at the bottom right of the screen
+  (right:22px, bottom:22px, ~42px tall, chat-bubble
+  glyph — matching the Pay Equity app, Melissa Dec 11,
+  2026 midday round item 4). Clicking it (or pressing it
+  again — it reads "✕ Close" while open — the panel's X,
+  or Escape) opens / closes the drawer above it: the
+  drawer's bottom edge sits at bottom:80px, at most
+  440px wide and 72vh tall. The panel is a fixed-height
   flex column: the header (the title and the X — no company
   line) and the composer never move, and the
   message list scrolls INSIDE the panel, so the X stays
@@ -38,10 +42,9 @@ as text):
 * Answers lead with the conclusion in one plain sentence,
   then the one or two figures that back it — never a data
   dump (Melissa's 5,000-foot rule).
-* Role scoping is structural: a CEO/Finance pack contains no
-  person records at all, so the widget cannot name an
-  individual from it — there is nothing in the document to
-  leak.
+* Role scoping is structural: a pack without person rows
+  cannot name an individual — there is nothing in the
+  document to leak.
 * Palette is the app's: blue #1F6FD6, orange #E8833A, ink on
   white. No gradients, no glass effects.
 """
@@ -68,8 +71,8 @@ _PLACEMENT_CSS = """
 <style>
 .st-key-ask_widget {
   position: fixed !important;
-  right: 16px !important;
-  bottom: 16px !important;
+  right: 22px !important;
+  bottom: 22px !important;
   z-index: 999999 !important;
   width: auto !important;
   height: auto !important;
@@ -93,17 +96,21 @@ _WIDGET_CSS = """
 html,body{margin:0;padding:0;background:transparent;height:100%;
   overflow:hidden;
   font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-#ask-btn{position:absolute;right:0;bottom:0;height:64px;
-  width:210px;
-  padding:0 24px;border-radius:999px;border:3px solid #FFFFFF;
+#ask-btn{position:absolute;right:8px;bottom:8px;height:42px;
+  width:fit-content;
+  padding:0 18px;border-radius:999px;border:2px solid #10243E;
   background:var(--blue);
-  color:#FFFFFF;font-size:19px;font-weight:700;cursor:pointer;
-  box-shadow:0 4px 16px rgba(16,36,62,.35);display:flex;
-  align-items:center;justify-content:center;gap:2px;white-space:nowrap;}
+  color:#FFFFFF;font-size:17px;line-height:1.3;font-weight:700;
+  cursor:pointer;
+  box-shadow:0 6px 18px rgba(16,36,62,.42);display:flex;
+  align-items:center;justify-content:center;gap:9px;white-space:nowrap;}
+#ask-btn svg{width:1.15em;height:1.15em;flex:0 0 auto;fill:#FFFFFF;}
+#ask-btn.open svg{display:none;}
 #ask-btn:hover{background:#185AAE;}
 #ask-btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;}
-#panel{position:absolute;right:0;bottom:0;width:100%;height:100%;
-  max-width:480px;max-height:640px;background:var(--paper);
+#panel{position:absolute;right:0;bottom:58px;width:100%;
+  height:calc(100% - 58px);
+  max-width:440px;max-height:72vh;background:var(--paper);
   border:1px solid var(--line);border-radius:14px;
   box-shadow:0 10px 34px rgba(16,36,62,.30);display:none;
   flex-direction:column;overflow:hidden;
@@ -127,6 +134,8 @@ html,body{margin:0;padding:0;background:transparent;height:100%;
   display:flex;align-items:center;justify-content:space-between;}
 #panel header .title{font-size:16px;font-weight:700;}
 #panel header .sub{font-size:12px;opacity:.92;}
+#scope{flex:0 0 auto;padding:9px 14px 0 14px;font-size:13px;
+  line-height:1.45;color:var(--ink);}
 #close-btn{background:#FFFFFF;color:var(--ink);border:none;
   border-radius:8px;width:32px;height:32px;font-size:18px;font-weight:700;
   cursor:pointer;line-height:1;}
@@ -183,25 +192,32 @@ const msgs = $("msgs"), chipsBox = $("chips"), input = $("q");
 // host rewrites the frame's style on a rerun.
 const frame = window.frameElement;
 let isOpen = false;
-let wantHeight = "80px";
+let wantHeight = "58px";
 function placeFrame(){
   if(!frame) return;
   try{
-    // Open height: 640px, capped at 85% of the viewport where
-    // the parent height is readable (same-origin frames).
-    let h = 640;
+    // The pill sits at right:22px bottom:22px, ~42px tall
+    // (8px of frame around it for its shadow, so the frame
+    // itself sits at 14px). Open, the frame grows up and
+    // left from the same corner: the drawer is at most
+    // 440px wide and 72vh tall, its bottom edge at
+    // bottom:80px — 58px above the pill's frame edge —
+    // with the pill still showing under it as "✕ Close".
+    let drawerW = 440, drawerH = 640;
     try{
+      const vw = window.parent.innerWidth || 0;
       const vh = window.parent.innerHeight || 0;
-      if(vh) h = Math.min(640, Math.floor(vh * 0.85));
+      if(vw) drawerW = Math.min(440, Math.floor(vw * 0.94));
+      if(vh) drawerH = Math.min(640, Math.floor(vh * 0.72));
     }catch(e){}
-    wantHeight = (isOpen ? h : 80) + "px";
+    wantHeight = (isOpen ? drawerH + 58 : 58) + "px";
     frame.style.position = "fixed";
-    frame.style.right = "16px";
-    frame.style.bottom = isOpen ? "16px" : "92px";
+    frame.style.right = isOpen ? "22px" : "14px";
+    frame.style.bottom = isOpen ? "22px" : "14px";
     frame.style.zIndex = "1000000";
     frame.style.border = "none";
     frame.style.background = "transparent";
-    frame.style.width = isOpen ? "480px" : "226px";
+    frame.style.width = (isOpen ? drawerW : 288) + "px";
     frame.style.height = wantHeight;
   }catch(e){}
 }
@@ -218,12 +234,13 @@ function setOpen(open){
     panel.classList.add("closing");
     setTimeout(() => panel.classList.remove("closing"), 230);
   }
-  $("ask-btn").style.display = open ? "none" : "flex";
+  $("ask-btn").classList.toggle("open", open);
+  $("ask-label").textContent = open ? "✕ Close" : "Have a question? Ask";
   $("ask-btn").setAttribute("aria-expanded", open ? "true" : "false");
   placeFrame();
   if(open){ input.focus(); }
 }
-$("ask-btn").addEventListener("click", () => setOpen(true));
+$("ask-btn").addEventListener("click", () => setOpen(!isOpen));
 $("close-btn").addEventListener("click", () => setOpen(false));
 document.addEventListener("keydown", (e) => {
   if(e.key === "Escape" && isOpen) setOpen(false);
@@ -350,6 +367,23 @@ function resolvePerson(nameText){
                              .map(x => x.p.name)};
 }
 
+// The reasons framing (item 19): the statistics point to
+// why, from counted patterns across the file. A sentence
+// about a reasons column appears only when the loaded file
+// actually carries one, naming it; otherwise no such
+// sentence at all.
+function reasonsColumnLine(){
+  if(!PACK.reasons_column) return "";
+  return " This file also carries a '" + PACK.reasons_column +
+    "' column, so the reason each person gave is in the " +
+    "file alongside the counted patterns.";
+}
+const STATISTICS_LINE = "The statistics point to why: " +
+  "counted patterns across the file — everyone who left " +
+  "voluntarily compared with everyone who stayed, and " +
+  "what the leavers had in common in the columns the " +
+  "file carries.";
+
 // --- answer families (same routing order as the Python answerer;
 // every answer leads with its conclusion)
 function deptAnswer(d){
@@ -362,8 +396,9 @@ function deptAnswer(d){
     "It has lost " + d.left + " of its " + d.people + " people — " +
     pct1(d.pct) + " against " + pct1(PACK.company_pct) +
     " across the whole company. Those percentages are counted " +
-    "from the records: the people marked as left, divided by " +
-    "everyone in the department. About " + Math.round(d.expected) +
+    "from the file: the people marked as left in the Left " +
+    "column, divided by everyone in the department. About " +
+    Math.round(d.expected) +
     " more are expected to leave voluntarily in the next 12 " +
     "months — that adds up the chance of leaving of everyone " +
     "still there — putting about " + money(d.money) +
@@ -384,29 +419,34 @@ function personAnswer(p){
     return head + "\\n\\nFor their full reasons, open them in the " +
       "Risk Explorer.";
   let out = head;
-  out += "\\n\\nThat chance is worked out from the facts in " +
-    "their HR record — salary compared with typical pay for " +
-    "their job level, regular overtime, years in the job, " +
-    "benefits cost in dollars, and how many of their " +
-    "manager's other people left voluntarily — matched " +
-    "against the patterns of everyone who left voluntarily " +
-    "and everyone who stayed. Gender, age and race are " +
-    "never part of it.";
+  out += "\\n\\nThat chance is worked out from their row in " +
+    "the file, using the columns the file carries: Monthly " +
+    "pay (their salary, compared with typical pay for their " +
+    "job level), Works overtime, Years at company, Benefits " +
+    "cost in dollars a year, and how many of their " +
+    "manager's other people are marked as left voluntarily. " +
+    "Their row is matched against the counted patterns of " +
+    "everyone who left voluntarily and everyone who stayed; " +
+    "applying that pattern to one person is an assumption, " +
+    "not a known reason they will leave. Gender, age and " +
+    "race are never part of it.";
   out += "\\n\\n" + (detail.push_labels.length
-    ? "What's pushing them out, from the facts in their HR " +
-      "record: " + detail.push_labels.join("; ") + "."
-    : "Nothing in the records is pushing this person toward leaving.");
+    ? "What's pushing them out, from their row in the " +
+      "file: " + detail.push_labels.join("; ") + "."
+    : "No strong push toward leaving stands out in their " +
+      "row in the file.");
   if(detail.manager_count_text &&
      detail.push_labels.some(l => /manager/i.test(l)))
     out += "\\n\\nThe manager number counted out: " +
       detail.manager_count_text + ". That is counted from " +
-      "the records — it means this manager has already lost " +
+      "the Manager and How they left columns in the file — " +
+      "it means this manager has already lost " +
       "several people, which is why it pushes this person's " +
       "chance up.";
   out += "\\n\\nWhy employees stay — published research says " +
     "people stay for: " + (PACK.stay_factors || []).join("; ") +
     ". That is research about people generally, not numbers " +
-    "from these records.";
+    "from this file.";
   out += "\\n\\n" + detail.fix_line;
   return out;
 }
@@ -418,9 +458,11 @@ function attentionAnswer(){
     return "**Start with the people at the top of the risk " +
       "list** — the highest chance of leaving voluntarily " +
       "within a year, among people still here. Each chance " +
-      "is worked out from the facts in their HR record " +
-      "matched against the patterns of everyone who left " +
-      "voluntarily and everyone who stayed:\\n\\n" +
+      "is worked out from their row in the file, matched " +
+      "against the counted patterns of everyone who left " +
+      "voluntarily and everyone who stayed; applying a " +
+      "pattern to one person is an assumption, not a known " +
+      "reason they will leave:\\n\\n" +
       lines.join("\\n");
   }
   const lines = (PACK.attention_departments || []).map(d => "- **" +
@@ -443,9 +485,9 @@ function changedAnswer(){
   let out = "**Across the years in the data, the percentage who left has " + c.direction +
     "** — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
     pct1(c.last_pct) + " in " + c.last_year + ". Each year's " +
-    "percentage is counted from the records: the people who " +
-    "left in that year, divided by everyone employed during " +
-    "that year. " + c.direction_line;
+    "percentage is counted from the file: the people whose " +
+    "Year left column says that year, divided by everyone " +
+    "employed during that year. " + c.direction_line;
   if(c.rise_line) out += "\\n\\n" + c.rise_line;
   if(c.fall_line) out += "\\n\\n" + c.fall_line;
   return out;
@@ -465,7 +507,8 @@ function costAnswer(){
   return "**People who left have cost about " +
     money(b.total_cost) + " in replacement costs.** " + totals +
     " That cost is priced at one year's salary for each " +
-    "person who left, from the salary in their record. " +
+    "person who left, from the Monthly pay column in the " +
+    "file. " +
     "Looking ahead, about " +
     Math.round(b.forecast_leavers) + " people still here are " +
     "expected to leave voluntarily in the next 12 months — " +
@@ -502,15 +545,13 @@ function payAnswer(){
   return "**" + p.people.toLocaleString("en-US") +
     " people still here are paid a salary below typical " +
     "pay for their job level.** Typical pay is the middle " +
-    "salary of the people at that job level in these " +
-    "records, and the count compares each person still " +
-    "here's salary in the records with that middle figure. " +
-    "A salary below typical pay is one of the facts the " +
-    "people who left voluntarily had in common — salary is " +
-    "on the leaving side. People may be asked why they are " +
-    "leaving, but most don't say, and the reason is not in " +
-    "these records — so nothing here comes from what people " +
-    "said. It is worked out from patterns in the records." +
+    "salary of the people at that Job level in the file, " +
+    "and the count compares each person still here's " +
+    "salary in the Monthly pay column with that middle " +
+    "figure. A salary below typical pay is one of the " +
+    "things the people who left voluntarily had in common " +
+    "— salary is on the leaving side. " + STATISTICS_LINE +
+    reasonsColumnLine() +
     "\\n\\n" + p.pointer;
 }
 
@@ -522,41 +563,43 @@ function stayAnswer(){
     ? Math.round(s.first_two / s.total_leavers * 100) : 0;
   return "**The typical person here has been at the company " +
     s.median_years.toFixed(1) + " years** — the middle value " +
-    "of the years-at-the-company column in the records. The " +
+    "of the Years at company column in the file. The " +
     "people who left mostly went early: of the " +
     s.total_leavers.toLocaleString("en-US") +
     " people who left, " + s.first_two.toLocaleString("en-US") +
     " (" + p2 + "%) went within their first two years, and " +
     s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
-    "their first year alone, counted from the records. The " +
+    "their first year alone, counted from that column. The " +
     "first two years are where keeping people is won or " +
     "lost.\\n\\nWhy employees stay — published research says " +
     "people stay for: " + (PACK.stay_factors || []).join("; ") +
     ". That is research about people generally, not numbers " +
-    "from these records.";
+    "from this file.";
 }
 function reasonsAnswer(){
   // PACK.reasons is the GROUPED drivers list — built by
   // ask.build_fact_pack from grouped_global_importance, the
-  // same computation the Why People Leave drivers chart
+  // same computation the People who left and why people
+  // might leave drivers chart
   // draws — so this answer lists the chart's reasons, never
   // raw model features, and never a removed reason.
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
   const head = "**The biggest things the people who left " +
     "voluntarily had in common are: " + listing + ".** " +
-    "People may be asked why they are leaving, but most " +
-    "don't say, and the reason is not in these records — so " +
-    "nothing here comes from what people said. It is worked " +
-    "out from patterns in the records: everyone who left " +
-    "voluntarily compared with everyone who stayed, ranking " +
-    "the facts in their HR records — salary compared with " +
-    "typical pay for their job level, regular overtime, " +
-    "benefits cost in dollars, years in the job, and how " +
-    "many of each manager's other people left voluntarily — " +
-    "by how strongly each separated the leavers from the " +
-    "stayers. There are no ratings and no survey scores " +
-    "behind these — every fact is a hard record.";
+    STATISTICS_LINE + reasonsColumnLine() +
+    " The list is worked out by comparing everyone who " +
+    "left voluntarily with everyone who stayed and ranking " +
+    "the columns the file carries — Monthly pay (salary " +
+    "compared with typical pay for their job level), Works " +
+    "overtime, Benefits cost in dollars a year, Years at " +
+    "company, and how many of each manager's other people " +
+    "are marked as left voluntarily — by how strongly each " +
+    "separated the leavers from the stayers. There are no " +
+    "ratings and no survey scores behind these — every " +
+    "reason comes from a column in the file. Applying the " +
+    "pattern to one person is an assumption, not a known " +
+    "reason that person will leave.";
   // The manager line is only added when the manager really is
   // the top reason in this data.
   if(!PACK.manager_top) return head;
@@ -564,17 +607,24 @@ function reasonsAnswer(){
     "is the single biggest reason — people leave managers.";
 }
 function benefitsAnswer(){
-  const lines = PACK.benefits.tiers.map(t => "- " + t.name + ": " +
+  if(PACK.benefits && PACK.benefits.in_file === false)
+    return "This file has no Benefits cost column, so " +
+      "better benefits cannot be tested from it. Add that " +
+      "column — what each person's package is worth in " +
+      "dollars a year — and the app can work it out from " +
+      "the file.";
+  const lines = PACK.benefits.tiers.map(t => "- " +
     money(t.cost) + " a year");
-  return "**Benefits are in the records as what each person's " +
+  return "**The Benefits cost column says what each person's " +
     "package is worth in dollars a year** — no rating, and " +
-    "the records do not say what the cover includes. The " +
-    "packages average about " + money(PACK.benefits.blended) +
-    " per person per year. Better benefits — a richer " +
-    "package worth more dollars a year — is one of the " +
-    "what-if levers, because a low-value package is one of " +
-    "the facts the people who left voluntarily had in " +
-    "common.\\n\\nThe package values in the records:\\n" +
+    "that column does not say what the cover includes. " +
+    "People still here average about " +
+    money(PACK.benefits.blended) +
+    " per person per year, counted from that column. " +
+    "Better benefits — a richer package worth more dollars " +
+    "a year — is one of the what-if levers, because a " +
+    "low-value package is one of the things the people who " +
+    "left voluntarily had in common.\\n\\nThe package values in that column:\\n" +
     lines.join("\\n");
 }
 function whatifAnswer(lever){
@@ -584,14 +634,15 @@ function whatifAnswer(lever){
     w.people.toLocaleString("en-US") + " people) were " +
     w.change_text + ", expect ";
   const tail = " How that is worked out: each of those real " +
-    "people still here is re-scored with just that one fact " +
-    "in their HR record changed and their chance of leaving " +
-    "voluntarily within a year worked out again; the drops " +
-    "in chance add up to the fewer leavers, and weighting " +
-    "each drop by that person's yearly salary gives the " +
-    "dollars. That is an estimate from patterns in the " +
-    "records, not a promise, and it does not subtract what " +
-    "the change itself would cost.";
+    "people still here is re-scored with just that one " +
+    "thing in their row in the file changed and their " +
+    "chance of leaving voluntarily within a year worked " +
+    "out again; the drops in chance add up to the fewer " +
+    "leavers, and weighting each drop by that person's " +
+    "yearly salary gives the dollars. That is an estimate " +
+    "from counted patterns in the file, not a promise, " +
+    "and it does not subtract what the change itself " +
+    "would cost.";
   if(w.avoided >= 0){
     const avoided = Math.round(w.avoided).toString();
     return "**That change would keep about " + avoided +
@@ -726,8 +777,8 @@ for(const s of PACK.suggestions){
   b.addEventListener("click", () => ask(s));
   chipsBox.appendChild(b);
 }
-addMsg("Ask anything about the numbers in this app: who might " +
-  "leave, what it costs, which department needs attention first.",
+addMsg("Ask anything about this app — the pages, the " +
+  "numbers, the file, saving and quarters.",
   "bot");
 """
 
@@ -748,13 +799,22 @@ def build_chat_document(pack: dict) -> str:
         "initial-scale=1\">\n"
         f"<style>{_WIDGET_CSS}</style>\n</head>\n<body>\n"
         "<button id=\"ask-btn\" type=\"button\" "
-        "aria-label=\"Open chat\" "
+        "aria-label=\"Have a question? Ask\" "
         "aria-expanded=\"false\" aria-controls=\"panel\">"
-        "Ask Chat</button>\n"
-        "<section id=\"panel\" role=\"dialog\" aria-label=\"Ask Chat\">\n"
-        "<header><div><div class=\"title\">Ask Chat</div></div>"
+        "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">"
+        "<path d=\"M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 "
+        "4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/></svg>"
+        "<span id=\"ask-label\">Have a question? Ask</span>"
+        "</button>\n"
+        "<section id=\"panel\" role=\"dialog\" "
+        "aria-label=\"Have a question? Ask\">\n"
+        "<header><div><div class=\"title\">"
+        "Have a question? Ask</div></div>"
         "<button id=\"close-btn\" type=\"button\" "
         "aria-label=\"Close chat\">&times;</button></header>\n"
+        "<div id=\"scope\">Ask anything about this app — "
+        "the pages, the numbers, the file, saving and "
+        "quarters.</div>\n"
         "<div id=\"msgs\" aria-live=\"polite\"></div>\n"
         "<div id=\"typing\" aria-hidden=\"true\">"
         "<span class=\"dot\"></span><span class=\"dot\"></span>"
@@ -832,4 +892,4 @@ def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     st.markdown(_PLACEMENT_CSS, unsafe_allow_html=True)
     with st.container(key="ask_widget"):
         components.html(
-            build_chat_document(pack), height=80, scrolling=False)
+            build_chat_document(pack), height=58, scrolling=False)

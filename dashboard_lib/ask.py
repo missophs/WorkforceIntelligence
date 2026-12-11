@@ -92,8 +92,9 @@ SAVING_ANSWER = (
     "or just the number), the app works the quarters out "
     "from the saved file. Pick "
     "the year in the sidebar, then the whole year or Q1, "
-    "Q2, Q3 or Q4, and the Overview and Why People Leave "
-    "figures re-work themselves for that quarter. A "
+    "Q2, Q3 or Q4, and the Overview and People who left "
+    "and why people might leave figures re-work "
+    "themselves for that quarter. A "
     "quarter lines up against the quarter before it, and "
     "a year against the year before. If the file has no "
     "Quarter column, you just see the year — quarters "
@@ -104,32 +105,69 @@ SAVING_ANSWER = (
 )
 
 FALLBACK_OPENING = (
-    "I can only answer from the numbers in this app. Try one of these:"
+    "I can answer anything about this app — the pages, the "
+    "numbers, the file, saving and quarters. Try one of these:"
 )
 
 # The pointer to the full pay audit — the same verbatim wording the
 # Pay & Equity page ends with. Do not reword.
-# The asked framing (Dec 10 evening round, item 1): people
-# may be asked, most don't say, the reason is not in the
-# records. Never claim people were not asked. The JS carries
-# the same words.
-ASKED_LINE = (
-    "People may be asked why they are leaving, but most "
-    "don't say, and the reason is not in these records — so "
-    "nothing here comes from what people said. It is worked "
-    "out from patterns in the records."
+# The reasons framing (Dec 11, 2026 midday round, item 19):
+# the statistics point to why — counted patterns across the
+# file, one row per person, in the columns the file carries.
+# Static text never asserts whether the file has a reasons
+# column; when the loaded file does carry one, the answers
+# that talk about reasons say so, naming the column (see
+# _reasons_column_sentence). When it does not, no sentence
+# about a reasons column appears at all. The JS carries the
+# same words and the same dynamic sentence.
+STATISTICS_LINE = (
+    "The statistics point to why: counted patterns across "
+    "the file — everyone who left voluntarily compared "
+    "with everyone who stayed, and what the leavers had "
+    "in common in the columns the file carries."
 )
+# Kept as an alias for anything still importing the old name.
+ASKED_LINE = STATISTICS_LINE
+
+
+def _reasons_column(df: pd.DataFrame) -> str | None:
+    """The file's reasons column, if it carries one.
+
+    A column whose name says "reason" (for example "Reason
+    for leaving"). None when the file has no such column —
+    and then no answer mentions one."""
+    for column in df.columns:
+        if "reason" in str(column).lower():
+            return str(column)
+    return None
+
+
+def _reasons_column_sentence(frames: dict) -> str:
+    """One sentence naming the reasons column — only when
+    the loaded file actually carries one, else empty."""
+    column = _reasons_column(frames["df"])
+    if not column:
+        return ""
+    return (
+        f" This file also carries a '{column}' column, so "
+        f"the reason each person gave is in the file "
+        f"alongside the counted patterns.")
 
 # How a chance is worked out, in plain words, wherever a
 # percentage is quoted.
 CHANCE_HOW_LINE = (
-    "That chance is worked out from the facts in their HR "
-    "record — salary compared with typical pay for their job "
-    "level, regular overtime, years in the job, benefits "
-    "cost in dollars, and how many of their manager's other "
-    "people left voluntarily — matched against the patterns "
-    "of everyone who left voluntarily and everyone who "
-    "stayed. Gender, age and race are never part of it."
+    "That chance is worked out from their row in the file, "
+    "using the columns the file carries: Monthly pay "
+    "(their salary, compared with typical pay for their "
+    "job level), Works overtime, Years at company, "
+    "Benefits cost in dollars a year, and how many of "
+    "their manager's other people are marked as left "
+    "voluntarily. Their row is matched against the "
+    "counted patterns of everyone who left voluntarily "
+    "and everyone who stayed; applying that pattern to "
+    "one person is an assumption, not a known reason "
+    "they will leave. Gender, age and race are never "
+    "part of it."
 )
 
 PAY_POINTER = (
@@ -314,11 +352,12 @@ def _fallback(frames: dict, role: str) -> str:
 def _dept_checks(df: pd.DataFrame, sub: pd.DataFrame) -> list:
     """The department-answer driver checks: (phrase, department
     value, company value) for each fact BOTH frames carry — an
-    uploaded file may have no manager ratings or no overtime
+    uploaded file may have no Manager column or no overtime
     column, and a check is only run when its column exists.
     The salary check always runs (typical pay for each job
-    level is the middle salary at that level in the records,
-    built from the file's own pay for an upload)."""
+    level is the middle salary at that Job level among the
+    people in the file, built from the Monthly pay column
+    for an upload)."""
     checks = []
     if "ManagerLeaveRate" in df and "ManagerTeamSize" in df:
         def _mgr_pct(frame):
@@ -381,8 +420,9 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
         f"It has lost {left} of its {n} people — "
         f"{pct:.1f}%, against {company_pct:.1f}% across the "
         f"company. Those percentages are counted from the "
-        f"records: the people marked as left, divided by "
-        f"everyone in the department. About {expected:.0f} "
+        f"file: the people marked as left in the Left "
+        f"column, divided by everyone in the department. "
+        f"About {expected:.0f} "
         f"more people there are expected to leave "
         f"voluntarily in the next 12 months — that adds up "
         f"the chance of leaving of everyone still there — "
@@ -434,10 +474,12 @@ def _attention_answer(frames: dict, role: str) -> str:
     lines = ["**Start with the people at the top of the risk "
              "list** — the highest chance of leaving "
              "voluntarily within a year, among people still "
-             "here. Each chance is worked out from the facts "
-             "in their HR record matched against the patterns "
-             "of everyone who left voluntarily and everyone "
-             "who stayed:"]
+             "here. Each chance is worked out from their row "
+             "in the file, matched against the counted "
+             "patterns of everyone who left voluntarily and "
+             "everyone who stayed; applying a pattern to "
+             "one person is an assumption, not a known "
+             "reason they will leave:"]
     for emp_id, row in top.iterrows():
         lines.append(
             f"- **{df.loc[emp_id, 'Name']}** "
@@ -482,8 +524,9 @@ def _employee_parts(frames: dict, models: dict, emp_id: int) -> dict:
     # The manager count in plain numbers (Dec 10 evening
     # round, item 18): "10 of their manager's 13 other
     # people left voluntarily (77%)" — counted from the
-    # records, only when there are enough other people to
-    # count. Empty when the records carry no manager.
+    # Manager and How they left columns, only when there
+    # are enough other people to count. Empty when the
+    # file carries no Manager column.
     manager_count_text = ""
     if "ManagerLeaveRate" in emp_row.index:
         try:
@@ -529,8 +572,8 @@ def _employee_answer(frames: dict, models: dict, emp_id: int) -> str:
     lines.append(CHANCE_HOW_LINE)
     if p["push_labels"]:
         lines.append(
-            "What's pushing them out, from the facts in "
-            "their HR record: "
+            "What's pushing them out, from their row in "
+            "the file: "
             + "; ".join(p["push_labels"]) + ".")
         if p.get("manager_count_text") and any(
                 "manager" in label.lower()
@@ -538,13 +581,14 @@ def _employee_answer(frames: dict, models: dict, emp_id: int) -> str:
             lines.append(
                 "The manager number counted out: "
                 + p["manager_count_text"]
-                + ". That is counted from the records — it "
+                + ". That is counted from the Manager and "
+                "How they left columns in the file — it "
                 "means this manager has already lost several "
                 "people, which is why it pushes this person's "
                 "chance up.")
     else:
-        lines.append("Nothing in the records is pushing this person "
-                     "toward leaving.")
+        lines.append("No strong push toward leaving stands "
+                     "out in their row in the file.")
     # The stay side is published research, not this person's
     # scores (Addition 6): the same line for every person.
     lines.append(_stay_research_line())
@@ -573,7 +617,7 @@ def _stay_research_line() -> str:
         "Why employees stay — published research says "
         "people stay for: " + "; ".join(_stay_factors())
         + ". That is research about people generally, not "
-        "numbers from these records.")
+        "numbers from this file.")
 
 
 def _changed_answer(frames: dict) -> str:
@@ -603,9 +647,9 @@ def _changed_answer(frames: dict) -> str:
         f"{float(first['Turnover']):.1f}% in {int(first['Year'])} "
         f"to {float(last['Turnover']):.1f}% in "
         f"{int(last['Year'])}. Each year's percentage is "
-        f"counted from the records: the people who left in "
-        f"that year, divided by everyone employed during "
-        f"that year. "
+        f"counted from the file: the people whose Year "
+        f"left column says that year, divided by everyone "
+        f"employed during that year. "
     )
     changed = what_changed(df)
     parts = [head + changed["direction_line"]]
@@ -626,7 +670,7 @@ _LEVER_KEYWORDS = [
 
 _LEVER_GROUP_TEXT = {
     "manager": "everyone still here whose manager had already lost many people",
-    "benefits": "everyone still here whose benefits package is not already the richest in the records",
+    "benefits": "everyone still here whose benefits package is not already the richest in the file",
     "pay": "everyone still here paid a salary below typical pay for their job level",
     "overtime": "everyone still here who works regular overtime",
 }
@@ -638,14 +682,14 @@ _LEVER_CHANGE_TEXT = {
     "benefits": ("given better benefits — a richer package "
                  "worth more dollars a year"),
     "pay": ("given a salary increase up to typical pay for "
-            "their job level (the middle salary at that job "
-            "level in these records)"),
+            "their job level (the middle salary at that Job "
+            "level among the people in the file)"),
     "overtime": "taken off regular overtime",
 }
 
 _LEVER_NOT_APPLICABLE = {
     "pay": "their salary is already at or above typical pay for their job level",
-    "benefits": "their benefits package is already the richest in the records",
+    "benefits": "their benefits package is already the richest in the file",
     "overtime": "they do not work regular overtime",
     "manager": "their manager's people already stay, or the team is too small to count",
 }
@@ -723,14 +767,14 @@ def _what_if_answer(frames: dict, models: dict, role: str,
         f"people) were {_LEVER_CHANGE_TEXT[lever]}, expect "
         f"{outcome}. How that is worked out: each of those "
         f"real people still here is re-scored with just that "
-        f"one fact in their HR record changed and their "
-        f"chance of leaving voluntarily within a year worked "
-        f"out again; the drops in chance add up to the fewer "
-        f"leavers, and weighting each drop by that person's "
-        f"yearly salary gives the dollars. That is an "
-        f"estimate from patterns in the records, not a "
-        f"promise, and it does not subtract what the change "
-        f"itself would cost."
+        f"one thing in their row in the file changed and "
+        f"their chance of leaving voluntarily within a "
+        f"year worked out again; the drops in chance add "
+        f"up to the fewer leavers, and weighting each drop "
+        f"by that person's yearly salary gives the dollars. "
+        f"That is an estimate from counted patterns in the "
+        f"file, not a promise, and it does not subtract "
+        f"what the change itself would cost."
     )
 
 
@@ -806,7 +850,8 @@ def _cost_answer(frames: dict) -> str:
         f"${n['total_cost']:,.0f} in replacement costs.** "
         f"{_totals_sentence(frames, n)} That cost is priced "
         f"at one year's salary for each person who left, "
-        f"from the salary in their record. Looking ahead, "
+        f"from the Monthly pay column in the file. Looking "
+        f"ahead, "
         f"about {n['forecast_leavers']:.0f} people still "
         f"here are expected to leave voluntarily in the "
         f"next 12 months — that adds up the chance of "
@@ -829,8 +874,9 @@ def _fairness_how_line() -> str:
     """What the audit runs on and what each check compares,
     in plain words, with the pass/flag limits."""
     return (
-        "How it works: the gender, age and race come from "
-        "those columns in the records file. For each one, "
+        "How it works: gender, age and race come from the "
+        "Gender, Age and Race columns in the file, when "
+        "the file has them. For each one, "
         "the audit runs three checks on the prediction. "
         "Equal treatment compares the groups' average "
         "chances of leaving — it flags if the highest "
@@ -911,12 +957,13 @@ def _pay_answer(frames: dict) -> str:
         f"**{numbers['people']:,} people still here are "
         f"paid a salary below typical pay for their job "
         f"level.** Typical pay is the middle salary of the "
-        f"people at that job level in these records, and "
-        f"the count compares each person still here's "
-        f"salary in the records with that middle figure. "
-        f"A salary below typical pay is one of the facts "
-        f"the people who left voluntarily had in common — "
-        f"salary is on the leaving side. {ASKED_LINE}"
+        f"people at that Job level in the file, and the "
+        f"count compares each person still here's salary "
+        f"in the Monthly pay column with that middle "
+        f"figure. A salary below typical pay is one of the "
+        f"things the people who left voluntarily had in "
+        f"common — salary is on the leaving side. "
+        f"{STATISTICS_LINE}{_reasons_column_sentence(frames)}"
         f"\n\n{PAY_POINTER}")
 
 
@@ -932,13 +979,13 @@ def _stay_answer(frames: dict) -> str:
     return (
         f"**The typical person here has been at the company "
         f"{median_years:.1f} years** — the middle value of "
-        f"the years-at-the-company column in the records. "
+        f"the Years at company column in the file. "
         f"The people who left mostly went early: of the "
         f"{total:,} people who left, {first_two:,} "
         f"({first_two / total * 100:.0f}%) went within their "
         f"first two years, and {first_year:,} "
         f"({first_year / total * 100:.0f}%) in their first "
-        f"year alone, counted from the records. The first "
+        f"year alone, counted from that column. The first "
         f"two years are where keeping people is won or "
         f"lost.\n\n" + _stay_research_line()
     )
@@ -964,7 +1011,8 @@ def _reasons_answer(frames: dict, models: dict) -> str:
 
     The list is the GROUPED drivers list — the same
     :func:`dashboard_lib.overview.grouped_global_importance`
-    the Why People Leave drivers chart draws, same order, same
+    the People who left and why people might leave drivers
+    chart draws, same order, same
     source — never the raw grouped_mean_abs ranking. The raw
     ranking still carries the reasons Melissa removed from
     every reasons list ("Total years worked", "Companies
@@ -989,17 +1037,21 @@ def _reasons_answer(frames: dict, models: dict) -> str:
     return (
         f"**The biggest things the people who left "
         f"voluntarily had in common are: {listing}.**"
-        f"{closing} {ASKED_LINE} The list is worked out by "
-        f"comparing everyone who left voluntarily with "
-        f"everyone who stayed and ranking the facts in "
-        f"their HR records — salary compared with typical "
-        f"pay for their job level, regular overtime, "
-        f"benefits cost in dollars, years in the job, and "
-        f"how many of each manager's other people left "
+        f"{closing} {STATISTICS_LINE}"
+        f"{_reasons_column_sentence(frames)} The list is "
+        f"worked out by comparing everyone who left "
+        f"voluntarily with everyone who stayed and ranking "
+        f"the columns the file carries — Monthly pay "
+        f"(salary compared with typical pay for their job "
+        f"level), Works overtime, Benefits cost in dollars "
+        f"a year, Years at company, and how many of each "
+        f"manager's other people are marked as left "
         f"voluntarily — by how strongly each separated the "
         f"leavers from the stayers. There are no ratings "
-        f"and no survey scores behind these — every fact "
-        f"is a hard record."
+        f"and no survey scores behind these — every reason "
+        f"comes from a column in the file. Applying the "
+        f"pattern to one person is an assumption, not a "
+        f"known reason that person will leave."
     )
 
 
@@ -1008,29 +1060,31 @@ def _benefits_answer(frames: dict) -> str:
     if "BenefitsCost" in df:
         current = df[df["Attrition"] != 1]
         avg = float(current["BenefitsCost"].mean())
-        low = int((current["BenefitsCost"] <= 7800).sum())
+        values = sorted(
+            float(v) for v in df["BenefitsCost"].dropna().unique())
+        lowest = values[0] if values else 0.0
+        low = int((current["BenefitsCost"] <= lowest).sum())
+        values_text = ", ".join(f"${v:,.0f}" for v in values)
         return (
-            f"**Benefits are in the records as what each "
+            f"**The Benefits cost column says what each "
             f"person's package is worth in dollars a year** "
-            f"— no rating, and the records do not say what "
-            f"the cover includes. People still here average "
-            f"**${avg:,.0f}** a year, counted from that "
-            f"column, and {low:,} have the lowest-value "
-            f"package ($7,800 a year). The package values "
-            f"in the records are $7,800, $14,200, $15,600 "
-            f"and $19,500 a year. Better benefits — a "
+            f"— no rating, and that column does not say "
+            f"what the cover includes. People still here "
+            f"average **${avg:,.0f}** a year, counted from "
+            f"that column, and {low:,} have the "
+            f"lowest-value package (${lowest:,.0f} a year). "
+            f"The package values in that column are "
+            f"{values_text} a year. Better benefits — a "
             f"richer package worth more dollars a year — "
             f"is one of the what-if levers, because a "
-            f"low-value package is one of the facts the "
+            f"low-value package is one of the things the "
             f"people who left voluntarily had in common.")
-    blended = round(benefits_blended_cost(), -1)
     return (
-        f"This file doesn't include benefits cost, so "
-        f"better benefits cannot be tested from it. In "
-        f"the loaded records the packages are worth from "
-        f"$7,800 to $19,500 a year, averaging about "
-        f"${blended:,.0f} — dollars a year only; the "
-        f"records do not say what the cover includes.")
+        "This file has no Benefits cost column, so "
+        "better benefits cannot be tested from it. Add "
+        "that column — what each person's package is "
+        "worth in dollars a year — and the app can work "
+        "it out from the file.")
 
 # ---------------------------------------------------------------------------
 # The answerer — intent patterns over the families above
@@ -1175,7 +1229,7 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
     Built once per (tenant, role) from the same data paths the
     answer families above use, so the widget and the Python
     reference implementation quote the same figures. Every
-    invited role gets the full pack, person records
+    invited role gets the full pack, person rows
     included (Dec 11, 2026).
     """
     df, risk = frames["df"], frames["risk"]
@@ -1186,6 +1240,10 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
         "restriction_line": ROLE_RESTRICTION_LINE,
         "saving_answer": SAVING_ANSWER,
         "fallback_opening": FALLBACK_OPENING,
+        # The file's reasons column by name, or None: the
+        # widget names it in reasons answers only when the
+        # loaded file actually carries one (item 19).
+        "reasons_column": _reasons_column(df),
         "suggestions": suggested_questions(frames, role),
     }
 
@@ -1344,8 +1402,9 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
 
     # Top reasons (the _reasons_answer computation): the
     # GROUPED drivers list from grouped_global_importance —
-    # the same list, order and source the Why People Leave
-    # drivers chart uses for the active dataset. The widget's
+    # the same list, order and source the People who left
+    # and why people might leave drivers chart uses for the
+    # active dataset. The widget's
     # reasonsAnswer renders exactly this list, so both chat
     # implementations answer from the chart's reasons, and
     # the removed reasons (total years worked, companies
@@ -1365,15 +1424,35 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
     # monthly pay / salary on the stay side.
     pack["stay_factors"] = _stay_factors()
 
-    # Benefits tiers (tuples of name, cost, share).
-    pack["benefits"] = {
-        "blended": float(round(benefits_blended_cost(), -1)),
-        "tiers": [
-            {"name": str(name), "cost": float(cost),
-             "share": float(share)}
-            for name, cost, share in BENEFITS_TIERS
-        ],
-    }
+    # Benefits package values: counted from the Benefits
+    # cost column when the file carries one, so the widget
+    # only ever lists values that are in the file.
+    if "BenefitsCost" in df:
+        _current = df[df["Attrition"] != 1]
+        _values = sorted(
+            float(v) for v in df["BenefitsCost"].dropna().unique())
+        pack["benefits"] = {
+            "in_file": True,
+            "blended": float(_current["BenefitsCost"].mean())
+            if len(_current) else 0.0,
+            "tiers": [
+                {"name": f"Package worth ${v:,.0f} a year",
+                 "cost": v,
+                 "share": float(
+                     (df["BenefitsCost"] == v).mean())}
+                for v in _values
+            ],
+        }
+    else:
+        pack["benefits"] = {
+            "in_file": False,
+            "blended": float(round(benefits_blended_cost(), -1)),
+            "tiers": [
+                {"name": str(name), "cost": float(cost),
+                 "share": float(share)}
+                for name, cost, share in BENEFITS_TIERS
+            ],
+        }
 
     if _full_view(role):
         # Attention list + full detail for the 25 riskiest people,
@@ -1444,10 +1523,11 @@ def render_ask_the_data(frames: dict, models: dict, role: str) -> None:
     history: list[dict] = st.session_state.setdefault("ask_history", [])
 
     st.markdown(
-        "Ask a question about these numbers, in plain "
-        "words, and the app answers from the same figures shown on "
-        "the other pages — worked out live from the figures. Tap a "
-        "suggested question or type your own below."
+        "Ask anything about this app — the pages, the "
+        "numbers, the file, saving and quarters — in plain "
+        "words, and the app answers from the same figures "
+        "shown on the other pages. Tap a suggested question "
+        "or type your own below."
     )
 
     for message in history:
@@ -1462,7 +1542,7 @@ def render_ask_the_data(frames: dict, models: dict, role: str) -> None:
                 chip, key=f"ask_chip_{tenant_id}_{role}_{i}"):
             pending = chip
 
-    typed = st.chat_input("Ask about these numbers…")
+    typed = st.chat_input("Ask anything about this app…")
     question = typed or pending
     if question:
         history.append({"role": "user", "content": question})
