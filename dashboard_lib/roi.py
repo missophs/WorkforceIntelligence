@@ -310,8 +310,12 @@ def render_roi_calculator(frames, models=None):
         "salary times the replacement guess on the slider "
         "above, currently "
         f"{replacement:.1f} times yearly pay — and adds "
-        "that up over everyone still here. Move either "
-        "slider and the money, and every lever below, "
+        "that up over everyone still here. "
+        "The money at risk is what it looks like if people "
+        "keep leaving at the same rate as in the file and "
+        "nothing changes; if fewer people leave, the money "
+        "is less. It is an assumption about next year, not a "
+        "promise. Move either slider and the money, and every lever below, "
         "moves with it; the guesses are labelled because "
         "they are guesses, not counted from the file.")
     levers = figures["levers"]

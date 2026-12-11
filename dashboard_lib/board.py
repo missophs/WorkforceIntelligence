@@ -2415,7 +2415,12 @@ def render_board_view(frames: dict, role: str = "hr",
             "everyone in the file — and applies it to the "
             "people still here over the next 12 months. The "
             "money at risk is that same rate applied to one "
-            "year of salary for everyone still here.\n\n"
+            "year of salary for everyone still here. That is "
+            "what the money looks like if people keep leaving "
+            "at the same rate as in the file and nothing "
+            "changes; if fewer people leave, the money is "
+            "less. It is an assumption about next year, not a "
+            "promise.\n\n"
             "The statistics point to why people might leave: "
             "patterns counted across the whole file, from the "
             "columns the file carries. Applying a pattern "
@@ -2524,7 +2529,11 @@ def _render_kpis(n: dict, yf: dict | None = None) -> None:
         "person still here's chance multiplied by one year of "
         "their salary, added up. The forecast cards always "
         "cover the next 12 months, whichever year is picked "
-        "in the sidebar.")
+        "in the sidebar. The forecast is what the money "
+        "looks like if people keep leaving at the same rate "
+        "as in the file and nothing changes; if fewer people "
+        "leave, the money is less. It is an assumption about "
+        "next year, not a promise.")
 
 
 def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
@@ -2585,7 +2594,11 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
         "The money at risk applies that same rate to one year "
         "of salary for everyone still here. The forecast "
         "cards always cover the next 12 months, whichever "
-        "year is picked in the sidebar.")
+        "year is picked in the sidebar. The forecast is what "
+        "the money looks like if people keep leaving at the "
+        "same rate as in the file and nothing changes; if "
+        "fewer people leave, the money is less. It is an "
+        "assumption about next year, not a promise.")
     if yf is None:
         # Under the cards, each year individually first and
         # all the years together after it (Melissa, Dec 11,
@@ -2776,16 +2789,24 @@ def _render_file_sections(parsed: dict,
     st.subheader("Where the money is at risk")
     _vol = bool(fn.get("left_split"))
     st.markdown(
-        "Each building is a department from this file. Taller "
-        "means more replacement money at risk there over the "
-        "next 12 months, worked out as the department's "
+        "This is a prediction about the next 12 months, not "
+        "people who already left. Each building is a "
+        "department from this file, and taller means more "
+        "replacement money at risk there. It is worked out "
+        "from the past: the department's "
         + ("voluntary leaving rate (people who left "
-           "voluntarily divided by everyone in the department) "
+           "voluntarily divided by everyone in the department, "
+           "counted from the file) "
            if _vol else
            "leaving rate (people marked as left divided by "
-           "everyone in the department) ")
+           "everyone in the department, counted from the file) ")
         + "applied to one year of salary for everyone still "
-        "in that department. Orange marks the department "
+        "in that department. This is what the money looks "
+        "like if the department keeps losing people at the "
+        "same rate as in the file and nothing changes; if "
+        "fewer people leave, the money is less. It is an "
+        "assumption about next year, not a promise. Orange "
+        "marks the department "
         "losing the biggest percentage of its people"
         + (" to voluntary departures." if _vol else ".")
         + " The table under the buildings carries the same "
@@ -2967,7 +2988,11 @@ def _render_forecast(n: dict) -> None:
         "Adding those chances up gives the expected number of "
         "people leaving; multiplying each chance by one year "
         "of that person's salary and adding up gives the "
-        "replacement money at risk. The first table is that "
+        "replacement money at risk. That is what the money "
+        "looks like if people keep leaving at the same rate "
+        "as in the file and nothing changes; if fewer people "
+        "leave, the money is less. It is an assumption about "
+        "next year, not a promise. The first table is that "
         "money added up by department, biggest three "
         "departments only."
     )

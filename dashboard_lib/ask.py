@@ -428,7 +428,12 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
         f"the chance of leaving of everyone still there — "
         f"putting about **${money:,.0f}** of replacement "
         f"cost at risk, which weights each person's chance "
-        f"by their yearly salary. {driver_text}"
+        f"by their yearly salary. That is what the money "
+        f"looks like if the department keeps losing people "
+        f"at the same rate as in the file and nothing "
+        f"changes; if fewer people leave, the money is "
+        f"less. It is an assumption about next year, not a "
+        f"promise. {driver_text}"
     )
 
 
@@ -858,7 +863,11 @@ def _cost_answer(frames: dict) -> str:
         f"leaving of everyone still here — putting about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement "
         f"cost at risk, which weights each person's chance "
-        f"by their yearly salary."
+        f"by their yearly salary. That is what the money "
+        f"looks like if people keep leaving at the same "
+        f"rate as in the file and nothing changes; if fewer "
+        f"people leave, the money is less. It is an "
+        f"assumption about next year, not a promise."
     )
 
 
