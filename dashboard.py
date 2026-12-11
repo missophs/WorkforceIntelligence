@@ -201,14 +201,16 @@ _INPUT_LINE = (
     "**Your people file** — drop a file with one row per "
     "person into the upload box at the top of this page, "
     "and every page works its numbers out from that file "
-    "instead. The columns the app reads are the facts in "
+    "instead.\n\n"
+    "The columns the app reads are the facts in "
     "each person's HR record: name, department, monthly "
     "pay (their salary), years at the company, and whether "
     "they left — plus, when the file has them, job role, "
     "job level, manager, gender, age, race, regular "
     "overtime, benefits cost in dollars a year, the year "
-    "they left, the quarter they left (1, 2, 3 or 4, when "
-    "the file records it), and how they left (voluntary: "
+    "they left, the quarter they left (Q1, Q2, Q3 or Q4, "
+    "or just the number, when the file records it), and "
+    "how they left (voluntary: "
     "they decided "
     "to go; involuntary: the company ended it). Gender, age "
     "and race come from those columns in the file and are "
@@ -266,7 +268,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "package in dollars, and how many of their manager's "
             "other people left voluntarily — against the patterns "
             "of everyone who left voluntarily and everyone who "
-            "stayed. Narrow the list with the filters at the top "
+            "stayed.\n\n"
+            "Narrow the list with the filters at the top "
             "of that page, then pick a person to see their "
             "percentage, their reasons, what to do, and the "
             "what-if tests: a salary increase up to typical pay "
@@ -332,18 +335,21 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     Sits at the BOTTOM of the Overview page (Melissa's 5,000-foot
     rule: the page's first screen is the company summary, not
     instructions). Only the pages this visitor's role can see
-    are listed, as bullets (Melissa, Dec 8, 2026: bullets, not
-    a numbered list), plus the Ask line.
+    are listed, plus the Ask line. Each section is its own
+    spaced block with a bold heading (Melissa, Dec 11, 2026:
+    the sections had collapsed into one long paragraph —
+    single newlines in markdown do not start a new paragraph,
+    so sections are joined with blank lines, never "\\n").
     """
     steps = _start_here_steps(meta)
-    lines = [f"• {_INPUT_LINE}", f"• {ONE_LIST_LINE}",
-             f"• {VOLUNTARY_KIND_LINE}",
-             "• **Saved files** — your file is saved in the "
+    lines = [_INPUT_LINE, ONE_LIST_LINE,
+             VOLUNTARY_KIND_LINE,
+             "**Saved files** — your file is saved in the "
              "cloud, privately: sign in and your numbers "
              "are where you left them, and nothing is "
              "stored on your computer. Only people invited "
              "by name can sign in, and everyone invited — "
-             "CEO, Finance and HR — sees everything. Save "
+             "CEO, Finance and HR — sees everything.\n\nSave "
              "a file as the main file, as a quarter (pick "
              "the year, then the quarter), as a whole "
              "year, or as a trial copy to play with. Saved "
@@ -353,13 +359,13 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
              "quarters exist. Saved files stay saved — "
              "there is no delete button, so a quarter can "
              "always be looked back at."]
-    lines += [f"• {steps[key]}" for key in visible]
-    lines.append(f"• {_ASK_LINE}")
+    lines += [steps[key] for key in visible]
+    lines.append(_ASK_LINE)
     # How the prediction itself works, in plain words (Dec 9,
     # the upload-drives-everything build): the model goes by
     # what happened, not by what people say.
     lines.append(
-        "• **How can it predict this?** People may be asked "
+        "**How can it predict this?** People may be asked "
         "why they are leaving, but most don't say, and the "
         "reason is not in these records — so nothing here "
         "comes from what people said. It goes by what "
@@ -372,7 +378,7 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
         "each manager's other people left voluntarily. "
         "Gender, age and race are in the records too, but "
         "they are never reasons for a person's percentage; "
-        "they are only checked on the Fairness Audit page. "
+        "they are only checked on the Fairness Audit page.\n\n"
         "A person's percentage is how strongly the facts in "
         "their HR record match the leavers' pattern — a "
         "pattern match, not a certainty — which is why the "
@@ -382,7 +388,10 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
         "survey scores anywhere in this. "
         f"{PERCENTAGE_REASONS_SENTENCE}"
     )
-    body = "\n".join(lines)
+    # Blank line between sections: a single "\n" in markdown
+    # is a space, not a paragraph break — that is what
+    # collapsed the guide into one wall of text.
+    body = "\n\n".join(lines)
     st.info(
         "**How to use the dashboard**\n\n"
         "Use the page buttons at the top of this page, in order. "
