@@ -93,7 +93,8 @@ SAVING_ANSWER = (
     "saved quarters exist. Saved files stay saved — "
     "there is no delete button, so a quarter can always "
     "be looked back at. If the file itself has a "
-    "'Quarter left' column, the figures can also be read "
+    "'Quarter left' column (written Q1, Q2, Q3 or Q4, or "
+    "just the number), the figures can also be read "
     "by quarter inside the file; without one, they read "
     "by year. The risk percentages always cover the "
     "next 12 months, whichever period is picked."
@@ -421,7 +422,7 @@ def _attention_answer(frames: dict, role: str) -> str:
                 f"replacement money at risk, {count} "
                 f"{'person' if count == 1 else 'people'} in the "
                 f"High Risk group.")
-        return "\n".join(lines)
+        return lines[0] + "\n\n" + "\n".join(lines[1:])
     # Current employees only: the list is who to act on, so it
     # never names someone who has already left.
     current = risk[risk["Attrition"] == 0]
@@ -442,7 +443,7 @@ def _attention_answer(frames: dict, role: str) -> str:
             f"{float(row['AttritionProb1Yr']) * 100:.1f}% chance "
             f"of leaving voluntarily within a year, "
             f"{row['RiskTier']}.")
-    return "\n".join(lines)
+    return lines[0] + "\n\n" + "\n".join(lines[1:])
 
 
 def _employee_parts(frames: dict, models: dict, emp_id: int) -> dict:

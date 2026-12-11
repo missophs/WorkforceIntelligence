@@ -432,7 +432,7 @@ function attentionAnswer(){
     "each person still here's chance of leaving voluntarily " +
     "within a year by their yearly salary. The High Risk " +
     "count is the people still here in the highest risk " +
-    "group on the Risk Explorer page:\\n" + lines.join("\\n");
+    "group on the Risk Explorer page:\\n\\n" + lines.join("\\n");
 }
 function changedAnswer(){
   const c = PACK.changed;
@@ -609,7 +609,7 @@ function whatifAnswer(lever){
 }
 function fallbackAnswer(){
   const top = PACK.departments[0];
-  return PACK.fallback_opening + "\\n" +
+  return PACK.fallback_opening + "\\n\\n" +
     PACK.suggestions.map(s => "- " + s).join("\\n") +
     "\\n\\nYou can also ask about a department — for example, " +
     "\\"Why is " + top.name + " losing people?\\"";

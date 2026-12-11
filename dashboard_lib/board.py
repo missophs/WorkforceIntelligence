@@ -1072,20 +1072,20 @@ FILE_COLUMNS = [
 # one list of everyone, leavers included as marked rows. The
 # upload block shows it and the dashboard guide repeats it.
 ONE_LIST_LINE = (
-    "Your file is one list of everyone who worked at the "
-    "company during the period: people who left are still "
-    "rows in the list, marked as left, with the year they "
-    "left — the app counts the marked rows, and counts them "
-    "by that year column for the year-by-year figures. If "
-    "the file also has a 'Quarter left' column (1, 2, 3 or "
-    "4), the figures can be read by quarter as well as by "
-    "year."
+    "**One list, everyone in it.** Your file is one list "
+    "of everyone who worked at the company during the "
+    "period. People who left stay in the list, marked as "
+    "left. The 'Year left' column says which year they "
+    "left, and a 'Quarter left' column, when the file has "
+    "one, says which quarter — written Q1, Q2, Q3 or Q4, "
+    "or just the number."
 )
 
 # What the "How they left" column means, in plain words
 # (Dec 9, Addition 4B).
 VOLUNTARY_KIND_LINE = (
-    "If you know it, the 'How they left' column says how "
+    "**How they left.** If you know it, the 'How they "
+    "left' column says how "
     "each person who left went: voluntary means they "
     "decided to go; involuntary means the company ended it."
 )
