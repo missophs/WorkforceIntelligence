@@ -713,12 +713,12 @@ HOW_THIS_WORKS = (
     "to save it ranks the levers by the dollars each one "
     "protects. Export takes the lists out as spreadsheets.\n\n"
     "**Saving and quarters.** One file is saved once a year "
-    "in the cloud, privately — that is the only saving. "
-    "Quarters are never saved: if the staff list carries a "
-    "Quarter column (Q1, Q2, Q3 or Q4), the app deciphers "
-    "the quarters itself and you pick the whole year or a "
-    "quarter to look at. Without that column, you just see "
-    "the year."
+    "in the cloud, privately, and the quarters are part of "
+    "that saved file. If the staff list carries a Quarter "
+    "column (Q1, Q2, Q3 or Q4), the app works the quarters "
+    "out from the saved file, and you pick the whole year "
+    "or a quarter in the sidebar. Without that column, you "
+    "just see the year."
 )
 
 HERO_NAVY = "#10243E"
@@ -2165,8 +2165,7 @@ def render_year_picker(parsed: dict | None,
                 "Pick Q1, Q2, Q3 or Q4 to see that quarter's "
                 "numbers, or Whole year for the year's totals. "
                 "The app works the quarters out itself from "
-                "the file's Quarter column — quarters are for "
-                "looking, never saved separately.")
+                "the file's Quarter column.")
         elif choice not in (None, ALL_YEARS_OPTION):
             st.markdown(
                 "Quarters appear here when the staff list "
@@ -2587,10 +2586,10 @@ def _render_input_block(parsed: dict | None,
 def _render_saving_controls(parsed: dict | None,
                             file_mode: bool) -> None:
     """Saving in the cloud, in plain words (Dec 11, 2026,
-    simpler design): one file, saved once a year — that is
-    the only saving. Quarters are never saved; the app
-    deciphers them from the file's Quarter column when
-    someone picks what to look at. With no storage key in
+    simpler design): one file, saved once a year. The app
+    works the quarters out itself from the file's Quarter
+    column when someone picks what to look at. With no
+    storage key in
     the app's settings, one plain line says saving is not
     switched on yet and nothing else changes. There is no
     delete button: saved years stay."""
@@ -2601,12 +2600,12 @@ def _render_saving_controls(parsed: dict | None,
     st.markdown("**Saved files**")
     st.markdown(_storage.SAVING_LINE)
     st.markdown(
-        "One file is saved once a year — that is the only "
-        "saving. Quarters are not saved at all: if the staff "
-        "list carries a Quarter column (Q1, Q2, Q3 or Q4), "
-        "the app works the quarters out itself, and you pick "
-        "the whole year or a quarter in the sidebar to look "
-        "at it.")
+        "One file is saved once a year, and the quarters "
+        "are part of that saved file. If the staff list "
+        "carries a Quarter column (Q1, Q2, Q3 or Q4), the "
+        "app works the quarters out from the saved file, "
+        "and you pick the whole year or a quarter in the "
+        "sidebar.")
     message = st.session_state.pop("_save_message", None)
     if message:
         st.success(message)
@@ -2638,10 +2637,9 @@ def _render_saving_controls(parsed: dict | None,
                     "changed — try again in a moment.")
     else:
         st.markdown(
-            "No file has been saved yet. Drop a people file "
-            "in above, then save it below, and it will be "
-            "here for everyone invited, every time they "
-            "sign in.")
+            "Drop a people file in above, then save it "
+            "below, and it will be here for everyone "
+            "invited, every time they sign in.")
     if not file_mode:
         return
     st.markdown(

@@ -10,10 +10,10 @@ secrets). Nothing is stored on anyone's computer; invited
 people sign in and their numbers are where they left them.
 
 What is saved: one file, saved once a year (Melissa,
-Dec 11, 2026, simpler design). That is the only saving —
-quarters are never saved. The staff list itself carries a
-Quarter column (Q1, Q2, Q3, Q4) and the app deciphers the
-quarters from it when someone picks what to look at. The
+Dec 11, 2026, simpler design). The staff list itself
+carries a Quarter column (Q1, Q2, Q3, Q4) and the app
+works the quarters out itself from it when someone picks
+what to look at. The
 most recently saved year's file is what loads on sign-in
 for everyone invited. There is no delete anywhere: saved
 years stay, so any year can be looked back at. Index
@@ -238,8 +238,8 @@ def save_snapshot(backend, data: bytes, filename: str | None,
                   kind: str = "year", year: int | None = None,
                   saved_by: str = "",
                   today: str | None = None) -> dict:
-    """Save one year's people file — the only saving there
-    is. The original file is stored as it arrived, plus one
+    """Save one year's people file. The original file is
+    stored as it arrived, plus one
     line in the index saying which year it belongs to, when
     it was saved and who saved it. Saving the same year
     again adds a newer save for that year (the picker shows
