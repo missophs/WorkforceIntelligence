@@ -16,9 +16,10 @@ Honesty rules, enforced here:
   * Only the columns the file actually carries become
     features. A missing column is never invented — the model
     is trained on what is present, group checks run only for
-    group columns present, and pay bands are built from the
-    file's own pay (the median pay per job level, or per
-    department when the file has no job level).
+    group columns present, and typical pay for each job
+    level is built from the file's own pay (the middle
+    salary per job level, or per department when the file
+    has no job level).
   * A file with fewer than 50 people or fewer than 10 leavers
     is too small to train on: no model is built, and the
     analysis pages show the file's counts instead (see
@@ -75,7 +76,10 @@ class UploadModelError(RuntimeError):
 # model's outputs would go (Melissa's wording, Dec 9 task).
 COUNTS_ONLY_LINE = (
     "This file is too small to build the prediction model "
-    "from — these pages show the counts from the file."
+    "from — under 50 people, or under 10 leavers — so "
+    "these pages show the counts from the file only. No "
+    "risk percentages are shown, because there are not "
+    "enough people in the file to work them out honestly."
 )
 
 # Rating columns in a file are ignored silently: companies
@@ -127,8 +131,9 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
     Manager column), Attrition, the Department one-hots,
     MonthlyIncome, YearsAtCompany, EventObserved, SurvivalTime,
     IsCensored, ExitYear (blank when the file has no Year left),
-    and the pay-band columns (BandMidpoint / CompaRatio /
-    BandPosition) built from the file's own pay.
+    and the typical-pay columns (BandMidpoint / CompaRatio /
+    BandPosition) built from the file's own pay: typical pay
+    for a job level is the middle salary at that level.
     """
     df = pd.DataFrame(index=frame.index)
     df["Name"] = frame["Name"].astype(str)
@@ -164,6 +169,12 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
         df["ExitYear"] = _numeric(frame["Year left"])
     else:
         df["ExitYear"] = np.nan
+    if "Quarter left" in frame:
+        from .board import parse_quarter
+        df["ExitQuarter"] = frame["Quarter left"].map(
+            lambda v: parse_quarter(v) or np.nan)
+    else:
+        df["ExitQuarter"] = np.nan
 
     if "Job level" in frame:
         level = _numeric(frame["Job level"])
@@ -222,12 +233,14 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
             rate.fillna(float(vol.mean())), float(vol.mean()))
     df["MonthlyIncome_log"] = np.log1p(df["MonthlyIncome"])
     df["YearsAtCompany_log"] = np.log1p(df["YearsAtCompany"])
-    # Pay bands from the file's own pay: the middle is the
-    # median pay per job level when the file has job levels,
-    # else per department. Position uses the app's own band
-    # convention (below 80% of the middle is "Below band",
-    # above 120% is "Above band") — the same definition the
-    # built-in data's BandPosition column carries.
+    # Typical pay from the file's own pay: the middle salary
+    # per job level when the file has job levels, else per
+    # department. Position uses the app's own convention
+    # (below 80% of that middle figure, above 120% of it) —
+    # the same definition the built-in data's BandPosition
+    # column carries. Rendered wording says salary compared
+    # with typical pay for their job level, never band
+    # language outside the Pay & Equity page.
     if "JobLevel" in df:
         mid = df.groupby("JobLevel")["MonthlyIncome"].transform(
             "median")
@@ -367,7 +380,8 @@ def _logrank_rows(df: pd.DataFrame) -> pd.DataFrame:
                 event_observed_A=events[ga.to_numpy()],
                 event_observed_B=events[gb.to_numpy()])
             return float(res.test_statistic), float(res.p_value)
-        _add("Pay against band middle", _pay, False)
+        _add("Salary compared with typical pay for their "
+             "job level", _pay, False)
     if "GenderLabel" in df and df["GenderLabel"].nunique() >= 2:
         _add("Gender",
              lambda: _two("GenderLabel", "Female", "Male"), True)
@@ -385,7 +399,8 @@ def _logrank_rows(df: pd.DataFrame) -> pd.DataFrame:
 # plain-English names — the findings' "other reasons" list is
 # drawn from these, as the built-in findings draw theirs.
 _CHANGEABLE_REASON_NAMES = (
-    "Monthly pay", "Pay against the band middle",
+    "Salary", "Salary compared with typical pay for their "
+    "job level",
     "Benefits cost", "Works overtime", "Years in this job",
 )
 
@@ -431,26 +446,41 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "things the people who left had in common are "
             "ones a company can change.**")
         sentences.append(
-            "Nobody was asked why they left. This is counted "
-            "from the records: people whose manager had "
+            "People may be asked why they are leaving, but "
+            "most don't say, and the reason is not in this "
+            "file — so nothing here comes from what people "
+            "said. This is counted from patterns in the "
+            "file's records: people whose manager had "
             f"already lost the most people {verb} at "
             f"{float(hi.mean()) * 100:.0f}%, against "
             f"{float(lo.mean()) * 100:.0f}% for people whose "
-            "manager had lost the fewest. The manager number "
-            "is not a rating — it is how many of that "
-            "manager's other people actually left voluntarily.")
+            "manager had lost the fewest. Those percentages "
+            "are the people in each group who left, divided "
+            "by everyone in the group, and the manager "
+            "comes from the Manager column in the file. The "
+            "manager number is not a rating — it is counted: "
+            "how many of that manager's other people "
+            "actually left voluntarily, out of how many "
+            "other people they had.")
     elif top_key == "Their manager":
         headline = "**People leave managers.**"
         sentences.append(
-            "Nobody was asked why they left; this is worked "
-            "out from patterns in the records.")
+            "People may be asked why they are leaving, but "
+            "most don't say, and the reason is not in this "
+            "file — so nothing here comes from what people "
+            "said; this is worked out from patterns in the "
+            "file's records, comparing everyone who left "
+            "with everyone who stayed.")
     else:
         headline = (
             f"**What the people who left had in common most "
             f"was {top_name.lower()}.**")
         sentences.append(
-            "Nobody was asked why they left. Worked out "
-            "from patterns in the records, "
+            "People may be asked why they are leaving, but "
+            "most don't say, and the reason is not in this "
+            "file — so nothing here comes from what people "
+            "said. Worked out from patterns in the file's "
+            "records, "
             f"{top_name.lower()} separated the people who "
             f"{verb} from the people who stayed most "
             "strongly.")
@@ -475,9 +505,15 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         high = float(ev[ben >= 15600].mean()) * 100 if (ben >= 15600).any() else float("nan")
         if low == low and high == high:
             sentences.append(
-                f"Benefits cost matters too: people at the "
-                f"lowest benefits step {verb} at {low:.0f}%, "
-                f"against {high:.0f}% at the higher steps.")
+                f"Benefits matter too: people with the "
+                f"lowest-value benefits package in the file "
+                f"($7,800 a year or less) {verb} at "
+                f"{low:.0f}%, against {high:.0f}% for people "
+                f"with a richer package worth $15,600 a year "
+                f"or more. The file carries what each "
+                f"package is worth in dollars a year, not "
+                f"what the cover includes, so better "
+                f"benefits here means a package worth more.")
     from .board import _department_labels
     labels = _department_labels(df)
     turn = (pd.DataFrame({"Department": labels,
@@ -488,7 +524,10 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         hi1, hi2 = turn.index[-1], turn.index[-2]
         lo1, lo2 = turn.index[0], turn.index[1]
         sentences.append(
-            "It also varies a lot by department: highest "
+            "It also varies a lot by department (each "
+            "percentage is the people in that department "
+            "who left, divided by everyone in the "
+            "department, counted from the file): highest "
             f"in {hi1} ({turn.loc[hi1, 'mean'] * 100:.0f}% of "
             f"{int(turn.loc[hi1, 'size'])} people) and {hi2} "
             f"({turn.loc[hi2, 'mean'] * 100:.0f}%); lowest in "
@@ -505,14 +544,20 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             f"About {float(early.mean()) * 100:.0f}% of people "
             f"in their first two years {verb}, against "
             f"{float(later.mean()) * 100:.0f}% of everyone "
-            "else, so money spent on onboarding and early-career "
-            "support does the most good.")
+            "else — counted from the years-at-the-company "
+            "and Left columns in the file — so money spent "
+            "on onboarding and early support does the most "
+            "good.")
 
     # --- Finding 3: the fair model --------------------------
     if has_protected:
         points.append(
             "**Leaving gender, age and race out loses "
-            "nothing.** The accuracy score — how well "
+            "nothing.** Those three come from the Gender, "
+            "Age and Race columns in the file, and they are "
+            "never reasons for a person's percentage — only "
+            "checked on the Fairness Audit page. The "
+            "accuracy score — how well "
             "people are ranked by risk, where 0.5 is "
             f"guessing and 1.0 is perfect — is {c_fair:.2f} "
             f"without them, against {c_full:.2f} with them, "
@@ -736,6 +781,16 @@ def _counts_frames(frame: pd.DataFrame, digest: str) -> dict:
         "findings": "",
         "upload_mode": True,
         "counts_only": True,
+        "saving_answer": (
+            "**Your file is saved in the cloud, privately "
+            "— sign in and your numbers are where you left "
+            "them. Nothing is stored on your computer.** "
+            "Only people invited by name can sign in, and "
+            "everyone invited sees everything. Saved "
+            "quarters group by year — pick the year, then "
+            "the quarter or the whole year — and saved "
+            "files stay saved, with no delete button, so "
+            "a quarter can always be looked back at."),
     }
 
 
@@ -867,10 +922,14 @@ def upload_board_numbers(frames: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 _LEVER_LABELS = {
-    "pay": "Raise pay to the middle of their pay band",
-    "benefits": "Move benefits to the next step up",
+    "pay": ("Give a salary increase up to typical pay for "
+            "their job level"),
+    "benefits": ("Better benefits — a richer package worth "
+                 "more dollars a year"),
     "overtime": "Stop the regular overtime",
-    "manager": "Move to a manager whose people stay",
+    "manager": ("Move to a manager who does not micromanage, "
+                "shows appreciation, and takes an interest "
+                "in their team and how everyone is doing"),
 }
 
 
@@ -936,7 +995,10 @@ def person_fix_line(frames: dict, models: dict,
         f"Best first fix: **{best['fix']}** — their chance "
         f"of leaving voluntarily within a year is "
         f"{best['before'] * 100:.1f}% now and "
-        f"{best['after'] * 100:.1f}% after that one change.")
+        f"{best['after'] * 100:.1f}% after that one change. "
+        f"That after figure is the same person with just "
+        f"that one fact in their HR record changed and the "
+        f"percentage worked out again.")
 
 
 def person_what_if(frames: dict, models: dict, emp_id: int,
@@ -962,14 +1024,16 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
             f"most is: **{best['fix']}** — their chance of "
             f"leaving voluntarily within a year would move from "
             f"{best['before'] * 100:.1f}% to "
-            f"{best['after'] * 100:.1f}%.")
+            f"{best['after'] * 100:.1f}%. The after figure is "
+            f"the same person with just that one fact changed "
+            f"and the percentage worked out again.")
     labels = {r["lever"]: r["fix"] for r in result["rows"]}
     if lever not in labels:
         not_applicable = {
-            "pay": "their pay is already at or above the "
-                   "middle of their band",
-            "benefits": "their benefits are already at the "
-                        "top step",
+            "pay": "their salary is already at or above "
+                   "typical pay for their job level",
+            "benefits": "their benefits package is already "
+                        "the richest in the records",
             "overtime": "they do not work regular overtime",
             "manager": "their manager's people already stay, or the team is too small to count",
         }
@@ -980,8 +1044,11 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
         f"For {name}, \"{labels[lever].lower()}\" would move "
         f"their chance of leaving voluntarily within a year "
         f"from {row['before'] * 100:.1f}% "
-        f"to {row['after'] * 100:.1f}%. The single change that "
-        f"would help them most is \"{best['fix']}\".")
+        f"to {row['after'] * 100:.1f}%. The after figure is "
+        f"the same person with just that one fact changed "
+        f"and the percentage worked out again. The single "
+        f"change that would help them most is "
+        f"\"{best['fix']}\".")
 
 
 def company_lever_effect(frames: dict, models: dict,
@@ -1023,9 +1090,8 @@ def counts_fact_pack(frames: dict, role: str) -> dict:
         "counts_line": COUNTS_ONLY_LINE,
         "employees": int(len(df)),
         "restriction_line": (
-            "Person-by-person details are HR-only in this view, "
-            "so I can't name or describe individual employees "
-            "here."),
+            "Everyone invited to this app sees everything, "
+            "including person-by-person details."),
         "fallback_opening": (
             "I can only answer from the numbers in this app. "
             "Try one of these:"),
@@ -1052,6 +1118,23 @@ def render_counts_page(frames: dict) -> None:
 
     df = frames["df"]
     st.info(COUNTS_ONLY_LINE)
+    st.markdown(
+        "Everything below is counted straight from the "
+        "file you dropped in, one row per person: "
+        "department from the Department column, salary "
+        "from the Monthly pay column, years at the company "
+        "from the Years at company column, and leaving "
+        "from the Left column. Where the file has them, "
+        "gender, age and race come from the Gender, Age "
+        "and Race columns and are only used to group the "
+        "counts; the manager comes from the Manager "
+        "column. Where the file says how each person left, "
+        "voluntary means they decided to go and "
+        "involuntary means the company ended it, and the "
+        "tables split the counts that way. People may be "
+        "asked why they are leaving, but most don't say, "
+        "and the reason is not in the file — so nothing "
+        "here comes from what people said.")
 
     total = len(df)
     left = int(df["Attrition"].sum())
@@ -1066,6 +1149,11 @@ def render_counts_page(frames: dict) -> None:
               f"{left / total * 100:.1f}%" if total else "—")
     c4.metric("Replacement cost of the people who left",
               f"${cost:,.0f}")
+    st.markdown(
+        "The percentage is the people who left divided by "
+        "everyone in the file. The replacement cost is "
+        "priced at one year's salary for each person who "
+        "left, from the Monthly pay column in the file.")
 
     st.subheader("Who left, by department")
     from .board import _department_labels
@@ -1078,26 +1166,46 @@ def render_counts_page(frames: dict) -> None:
         .reset_index())
     agg["pct"] = agg["left"] / agg["people"] * 100
     agg = agg.sort_values("pct", ascending=False)
+    st.markdown(
+        "Each row counts the people in that department in "
+        "the file, how many of them left, and the "
+        "percentage of the department who left.")
     st.table(
         pd.DataFrame({
             "Department": agg["Department"],
-            "People": agg["people"].astype(int).map("{:,}".format),
+            "People in department":
+                agg["people"].astype(int).map("{:,}".format),
             "People who left": agg["left"].astype(int).map(
                 "{:,}".format),
-            "Percentage who left": agg["pct"].map("{:.1f}%".format),
-        }))
+            "Percentage of the department who left":
+                agg["pct"].map("{:.1f}%".format),
+        }).style.hide(axis="index"))
 
     table = group_leaving_table(df)
     if not table.empty:
         st.subheader("Who left, by group")
+        st.markdown(
+            "Each row counts the people in that group in "
+            "the file, how many left, and the percentage "
+            "who left. Gender and race come from those "
+            "columns in the file.")
         display = table.copy()
+        display = display.rename(columns={
+            "Group": "Grouped by",
+            "Who": "Group",
+            "People": "People in group",
+            "Voluntary": "Left voluntarily",
+            "Involuntary": "Left involuntarily",
+        })
         display["Percentage who left"] = display[
             "Percentage who left"].map("{:.1f}%".format)
-        display["People"] = display["People"].map("{:,}".format)
+        display["People in group"] = display[
+            "People in group"].map("{:,}".format)
         display["People who left"] = display["People who left"].map(
             "{:,}".format)
-        for _split_col in ("Voluntary", "Involuntary"):
+        for _split_col in ("Left voluntarily",
+                           "Left involuntarily"):
             if _split_col in display:
                 display[_split_col] = display[_split_col].map(
                     "{:,}".format)
-        st.table(display)
+        st.table(display.style.hide(axis="index"))

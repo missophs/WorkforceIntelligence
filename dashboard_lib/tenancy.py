@@ -20,8 +20,9 @@ Access model
   Company and Role pickers so a presenter can show every view.
 * **Login mode** (``[auth]`` secrets configured): visitors must sign in
   with the configured OIDC provider (Google, in the documented setup).
-  Their email is looked up in :data:`USER_MAP` (exact addresses) and
-  then :data:`DOMAIN_RULES` (whole email domains). An email with no
+  Their email is looked up in :data:`USER_MAP` (exact addresses
+  only — named invites; the app never opens to a whole
+  company domain). An email with no
   mapping sees a "no company is assigned yet" screen — never any data.
 * Melissa's own address is the **demo admin**: she may switch between
   every tenant at the HR role, because she is the presenter of this
@@ -82,26 +83,23 @@ TAB_LABELS: dict[str, str] = {
     "export": "Export",
 }
 
-# The role map: the whole point of roles is that a board member and an
-# HR analyst should not land on the same app.
-#   ceo     — the board summary and the two money pages. (The chat
-#             widget floats on every page for every role; its
-#             answers stay at company/department level for non-HR
-#             roles — person details are HR-only, and never enter
-#             a non-HR fact pack at all.)
-#   finance — the same as ceo.
-#   hr      — everything.
+# The role map (Melissa, Dec 11, 2026): named invites only,
+# and every invited person — CEO, Finance and HR — sees
+# EVERYTHING, all eight pages including person detail, the
+# same as Melissa. Roles remain as labels for who was
+# invited; they no longer limit pages, chat answers, or
+# exports.
 ROLE_TABS: dict[str, list[str]] = {
-    "ceo": ["board", "pay_equity", "roi"],
-    "finance": ["board", "pay_equity", "roi"],
+    "ceo": list(TAB_KEYS),
+    "finance": list(TAB_KEYS),
     "hr": list(TAB_KEYS),
 }
 
 ROLES: list[str] = ["ceo", "finance", "hr"]
 
 ROLE_LABELS: dict[str, str] = {
-    "ceo": "CEO (summary + money pages)",
-    "finance": "Finance (summary + money pages)",
+    "ceo": "CEO (all pages)",
+    "finance": "Finance (all pages)",
     "hr": "HR (all pages)",
 }
 
@@ -128,9 +126,11 @@ USER_MAP: dict[str, dict] = {
     },
 }
 
-# Whole-domain rules, checked after exact emails, in order:
-# (domain, tenant_id, role). Empty by default — a deployment adds its
-# own company domains here, e.g. ("example.com", "meridian", "hr").
+# Whole-domain rules: deliberately empty and unused
+# (Melissa, Dec 11, 2026: "It will not be open to a whole
+# company"). Access is by named email in USER_MAP only;
+# resolve_user ignores domain rules so nothing can open the
+# app to a whole company by accident.
 DOMAIN_RULES: list[tuple[str, str, str]] = []
 
 
@@ -178,15 +178,10 @@ def resolve_user(
             role=str(entry["role"]),
         )
 
-    if "@" in normalised:
-        domain = normalised.rsplit("@", 1)[1]
-        for rule_domain, tenant_id, role in domain_rules:
-            if domain == rule_domain.strip().lower():
-                return UserAccess(
-                    email=normalised,
-                    tenants=[tenant_id],
-                    role=role,
-                )
+    # Named invites only: domain rules are ignored on
+    # purpose, even if a caller passes some — the app does
+    # not open to a whole company (Dec 11, 2026).
+    _ = domain_rules
     return None
 
 

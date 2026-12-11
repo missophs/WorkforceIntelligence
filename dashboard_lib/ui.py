@@ -66,9 +66,10 @@ def tier_threshold_rows() -> list[tuple[str, str]]:
     different phrasings of the same cut-off.
     """
     return [
-        ("High Risk", f"> {_HIGH_PCT}%"),
-        ("Moderate Risk", f"> {_MOD_PCT}% and ≤ {_HIGH_PCT}%"),
-        ("Low Risk", f"≤ {_MOD_PCT}%"),
+        ("High Risk", f"Above {_HIGH_PCT}%"),
+        ("Moderate Risk",
+         f"Above {_MOD_PCT}%, up to {_HIGH_PCT}%"),
+        ("Low Risk", f"{_MOD_PCT}% or below"),
     ]
 
 
@@ -79,7 +80,9 @@ def group_heading(text: str) -> None:
     band; see the app-wide CSS in dashboard.py). ``text`` is
     plain text and is escaped here."""
     st.html(
-        f"<div class='wi-group-head'>{_html.escape(text)}</div>")
+        "<div class='wi-group-head' "
+        "style='margin:10px 0 4px 0;padding-bottom:2px'>"
+        f"{_html.escape(text)}</div>")
 
 
 def direction_line(text: str) -> None:
@@ -90,8 +93,35 @@ def direction_line(text: str) -> None:
     something. Exactly one per chart."""
     st.html(
         "<div style='font-style:italic;color:#31333F;"
-        "font-size:0.95rem;margin:2px 0 6px 0'>"
+        "font-size:0.95rem;line-height:1.35;margin:0 0 4px 0'>"
         f"{_html.escape(text)}</div>")
+
+
+def table_style() -> None:
+    """Table CSS that keeps every column fully visible
+    (Dec 10 evening, item 27): headings and cells wrap onto
+    the next line instead of running off the right edge, the
+    table fits the page width, and text stays the one colour.
+    Call once above an ``st.table`` (the HTML table — the
+    canvas dataframe cannot wrap its headings, which is how
+    the fairness columns were truncated)."""
+    st.html(
+        """<style>
+  div[data-testid="stTable"] { overflow-x: auto; }
+  div[data-testid="stTable"] table {
+    width: 100%; table-layout: auto; color: #31333F; }
+  div[data-testid="stTable"] th,
+  div[data-testid="stTable"] td {
+    white-space: normal !important;
+    overflow-wrap: break-word;
+    word-break: normal;
+    vertical-align: top;
+    padding: 6px 10px !important;
+    color: #31333F !important;
+  }
+  div[data-testid="stTable"] th {
+    text-align: left; line-height: 1.3; }
+</style>""")
 
 
 def tier_badge(tier: str) -> str:
@@ -131,7 +161,7 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
     groups = sorted(df[group_col].dropna().unique())
     for i, g in enumerate(groups):
         sub = df[df[group_col] == g]
-        label = f"{label_map.get(g, g)} (n={len(sub)})"
+        label = f"{label_map.get(g, g)} ({len(sub):,} people)"
         KaplanMeierFitter(label=label).fit(
             sub["SurvivalTime"].to_numpy(),
             event_observed=sub["EventObserved"].to_numpy(),
@@ -139,7 +169,7 @@ def km_plot(ax, df: pd.DataFrame, group_col: str, label_map: dict | None = None)
             ax=ax, color=PALETTE[i % len(PALETTE)], ci_show=True, ci_alpha=0.10
         )
     ax.axhline(0.5, color="gray", ls="--", lw=0.8, alpha=0.5)
-    ax.set(xlabel="Years at Company", ylabel="Percentage still at the company", ylim=(0, 1.05))
+    ax.set(xlabel="Years here", ylabel="Percentage still here", ylim=(0, 1.05))
     ax.legend(fontsize=8)
 
 
@@ -198,7 +228,9 @@ def echarts_timeline(labels, play_interval_ms: int) -> dict:
         "label": {
             "fontSize": 13,
             "fontWeight": "bold",
-            "color": CHART_ACCENT,
+            # One text colour everywhere (Dec 10 evening);
+            # the checkpoint dot keeps the chart blue.
+            "color": "#31333F",
         },
         "symbol": "circle",
         "symbolSize": 10,
@@ -387,6 +419,7 @@ def echarts_html(options: dict, height_px: int) -> None:
     components.html(
         echarts_document(options, height_px),
         height=int(height_px),
+        scrolling=False,
     )
 
 
@@ -415,7 +448,7 @@ def echarts_multi_document(charts: list[dict],
             f'document.getElementById("chart{i}"));\n'
             f'  c{i}.setOption({_options_script(chart["options"])});')
     rows = max(1, -(-len(charts) // int(per_row)))
-    total_height = rows * chart_height_px + (rows - 1) * 8
+    total_height = rows * chart_height_px + (rows - 1) * 6
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -423,7 +456,7 @@ def echarts_multi_document(charts: list[dict],
 <script src="{_ECHARTS_CDN}"></script>
 <style>
   html, body {{ margin: 0; padding: 0; }}
-  #wrap {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+  #wrap {{ display: flex; flex-wrap: wrap; gap: 6px; }}
 </style>
 </head>
 <body>
@@ -451,10 +484,11 @@ def echarts_multi_html(charts: list[dict],
     """
     chart_height_px = int(chart_height_px)
     rows = max(1, -(-len(charts) // int(per_row)))
-    total_height = rows * chart_height_px + (rows - 1) * 8
+    total_height = rows * chart_height_px + (rows - 1) * 6
     components.html(
         echarts_multi_document(charts, chart_height_px, per_row),
         height=int(total_height),
+        scrolling=False,
     )
 
 
@@ -469,7 +503,7 @@ def echarts_multi_html(charts: list[dict],
 
 CARD_BORDER = "1px solid #C9D4E4"
 CARD_RADIUS = "12px"
-CARD_PADDING = "12px 14px"
+CARD_PADDING = "10px 14px"
 CARD_BACKGROUND = "#FFFFFF"
 CARD_INK = "#10243E"
 CARD_TEXT = "#31333F"
@@ -523,7 +557,7 @@ def noticed_html(bullets: list[str]) -> str:
                 color: {CARD_TEXT}; background: #EFF4FB;
                 border: {CARD_BORDER}; border-left: 6px solid #1F6FD6;
                 border-radius: {CARD_RADIUS};
-                padding: {CARD_PADDING}; margin: 4px 0 12px 0; }}
+                padding: {CARD_PADDING}; margin: 4px 0 8px 0; }}
   .wi-noticed-title {{ font-size: 1.02rem; font-weight: 700;
                        color: {CARD_INK}; margin-bottom: 4px; }}
   .wi-noticed ul {{ margin: 0; padding-left: 1.15rem; }}
