@@ -21,7 +21,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from .bars3d import race_html
-from .board import leaver_period_clause
+from .board import leaver_period_clause, leaver_years_text
 from .config import CHART_ACCENT, CHART_GRID, CHART_HIGHLIGHT
 from .reasons import (
     MANAGER_GROUP_KEY,
@@ -145,6 +145,37 @@ def overview_context_line(df: pd.DataFrame,
                 f"in the file, one row per person."
                 f"{split}{pattern}")
     if clause:
+        # All years together picked: each year individually
+        # first, the whole-period total after it (Melissa,
+        # Dec 11, 2026) — never a combined across-the-years
+        # lead. A single leaving year keeps the plain line.
+        entries = []
+        if "ExitYear" in df.columns:
+            leavers = df[df["Attrition"] == 1]
+            exit_year = pd.to_numeric(leavers["ExitYear"],
+                                      errors="coerce")
+            for year in sorted(exit_year.dropna().unique()):
+                in_year = leavers[exit_year == year]
+                entry = {"year": int(year),
+                         "count": int(len(in_year)),
+                         "voluntary": None,
+                         "involuntary": None,
+                         "unrecorded": None}
+                if "LeftKind" in df.columns:
+                    vol = int((in_year["LeftKind"]
+                               == "Voluntary").sum())
+                    invol = int((in_year["LeftKind"]
+                                 == "Involuntary").sum())
+                    if vol or invol:
+                        entry["voluntary"] = vol
+                        entry["involuntary"] = invol
+                        entry["unrecorded"] = (
+                            int(len(in_year)) - vol - invol)
+                entries.append(entry)
+        if len(entries) >= 2:
+            return (leaver_years_text(entries,
+                                      total_people=total)
+                    + pattern)
         return (f"{left:,} of the {total:,} people in the "
                 f"file have left, {clause}.{split}{pattern}")
     return (f"{left:,} of the {total:,} people in the file "

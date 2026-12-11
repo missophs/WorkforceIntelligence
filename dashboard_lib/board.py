@@ -1341,10 +1341,10 @@ def leaver_period_clause(df: pd.DataFrame,
     """The period the leaver totals cover, in plain words
     (Dec 9, Addition 1): totals of people who left always
     carry their period. Worked out from the processed frame's
-    ExitYear values for the people who left: "across the five
-    years in the data (2021–2025)" for the built-in data,
-    "across the three years in this file, 2023–2025" for an
-    upload. A single year reads "in 2025". No Year left value
+    ExitYear values for the people who left: "all the years
+    together (2021–2025)" — the same wording as the headline
+    (Melissa, Dec 11, 2026). A single year reads "in 2025".
+    No Year left value
     years → "" and the caller makes no period claim at all.
     Whole years only — nothing quarterly, ever."""
     if "ExitYear" not in df.columns or "Attrition" not in df:
@@ -1357,11 +1357,70 @@ def leaver_period_clause(df: pd.DataFrame,
     if len(years) == 1:
         return f"in {years[0]}"
     span = f"{years[0]}–{years[-1]}"
-    if from_file:
-        return (f"across the {_num_word(len(years))} years in "
-                f"this file, {span}")
-    return (f"across the {_num_word(len(years))} years in the "
-            f"data ({span})")
+    return f"all the years together ({span})"
+
+
+def _leaver_split_bit(entry: dict) -> str:
+    """The voluntary/involuntary bit for one leaver count, or
+    "" when the file carries no How they left values."""
+    if entry.get("voluntary") is None:
+        return ""
+    bit = (f" — {entry['voluntary']:,} voluntary and "
+           f"{entry['involuntary']:,} involuntary")
+    if entry.get("unrecorded"):
+        bit += (f", and for {entry['unrecorded']:,} the How "
+                f"they left column is blank")
+    return bit
+
+
+def leaver_years_text(entries: list[dict],
+                      total_people: int | None = None) -> str:
+    """Leaver totals with each year shown individually FIRST
+    and the whole-period total after it (Melissa, Dec 11,
+    2026: "I want to be able to look at each year
+    individually and the whole thing (all the years)") — the
+    headline never leads with the combined across-the-years
+    figure. ``entries`` is one dict per year (year, count,
+    and voluntary/involuntary/unrecorded where the file
+    carries How they left values, else None), counted from
+    the Year left and How they left columns. Two paragraphs:
+    the years one by one, then all the years together."""
+    entries = sorted(entries, key=lambda e: e["year"])
+    parts = []
+    for entry in entries:
+        count = int(entry["count"])
+        noun = "person" if count == 1 else "people"
+        parts.append(
+            f"{entry['year']}: {count:,} {noun} left"
+            f"{_leaver_split_bit(entry)}")
+    total_entry = {
+        "voluntary": (sum(e["voluntary"] for e in entries)
+                      if entries[0].get("voluntary") is not None
+                      else None),
+        "involuntary": (sum(e["involuntary"] for e in entries)
+                        if entries[0].get("voluntary") is not None
+                        else None),
+        "unrecorded": (sum(e.get("unrecorded") or 0
+                           for e in entries)
+                       if entries[0].get("voluntary") is not None
+                       else None),
+    }
+    total = sum(int(e["count"]) for e in entries)
+    span = f"{entries[0]['year']}–{entries[-1]['year']}"
+    if total_people is not None:
+        total_bit = (f"{total:,} of the {total_people:,} "
+                     f"people in the file have left")
+    else:
+        noun = "person" if total == 1 else "people"
+        total_bit = f"{total:,} {noun} left"
+    attribution = (", from the file's How they left column"
+                   if total_entry["voluntary"] is not None
+                   else "")
+    return (
+        "Each year on its own, counted from the Year left "
+        "column in the file: " + "; ".join(parts) + "."
+        f"\n\nAll the years together ({span}): {total_bit}"
+        f"{_leaver_split_bit(total_entry)}{attribution}.")
 
 
 def file_numbers(frame: pd.DataFrame) -> dict:
@@ -2528,13 +2587,18 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
         "cards always cover the next 12 months, whichever "
         "year is picked in the sidebar.")
     if yf is None:
-        # Under the cards, the totals carry their period
-        # (Addition 1) and — when the file has a How they
-        # left column — the voluntary / involuntary split
-        # (Addition 4B), in the agreed format.
+        # Under the cards, each year individually first and
+        # all the years together after it (Melissa, Dec 11,
+        # 2026) — never a combined across-the-years lead.
+        # A file with fewer than two leaving years keeps the
+        # single totals line with its period and split.
+        entries = [fn["year_entries"][year]
+                   for year in fn.get("years") or []]
         split = fn.get("left_split")
         period = fn.get("period_clause") or ""
-        if split:
+        if len(entries) >= 2:
+            st.markdown(leaver_years_text(entries))
+        elif split:
             line = f"{fn['n_leavers']} people left"
             if period:
                 line += f", {period}"
