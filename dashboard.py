@@ -61,7 +61,8 @@ from dashboard_lib.board import (
 )
 from dashboard_lib.export_page import render_export_page
 from dashboard_lib.fairness import render_fairness_audit
-from dashboard_lib.overview import render_overview
+from dashboard_lib.overview import (
+    _every_year_label, render_overview)
 from dashboard_lib.pay_equity import render_pay_equity
 from dashboard_lib.risk_explorer import render_risk_explorer
 from dashboard_lib.roi import render_roi_calculator
@@ -989,9 +990,9 @@ def main() -> None:
                   else str(_period_pick))
         st.markdown(
             f"You picked {_label} in the sidebar. This page "
-            f"uses all the years in the file together — "
-            f"the prediction is learned from the whole "
-            f"period, and a single quarter or the whole "
+            f"uses {_every_year_label(active_frames['df'])} "
+            f"— the prediction is learned from those "
+            f"years, and a single quarter or the whole "
             f"year on its own has too few people to work "
             f"it out from. The Overview and People who "
             f"left and why people might leave pages do "
