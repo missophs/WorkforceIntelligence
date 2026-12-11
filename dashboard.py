@@ -22,7 +22,8 @@ small and easy to navigate:
         best_fix.py        — Best-Fix Finder: re-scores the selected
                              employee under four single changes
         board.py           — "Overview" tab (the board summary)
-        overview.py        — "Why People Leave" tab
+        overview.py        — "People who left and why people
+                             might leave" tab
         risk_explorer.py   — "Risk Explorer" tab
         survival.py        — "Survival Curves" tab
         fairness.py        — "Fairness Audit" tab
@@ -63,7 +64,6 @@ from dashboard_lib.fairness import render_fairness_audit
 from dashboard_lib.overview import render_overview
 from dashboard_lib.pay_equity import render_pay_equity
 from dashboard_lib.risk_explorer import render_risk_explorer
-from dashboard_lib.reasons import PERCENTAGE_REASONS_SENTENCE
 from dashboard_lib.roi import render_roi_calculator
 from dashboard_lib.survival import render_survival_curves
 from dashboard_lib.upload_model import render_counts_page, upload_dataset
@@ -180,20 +180,11 @@ def _demo_access() -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# "Start here" guide (at the bottom of the Overview page)
+# "How to use this dashboard" guide (Overview page)
 # ---------------------------------------------------------------------------
-
-# The chat line used by the "Start here" guide. (The old intro
-# box — a description plus one bullet per page — is gone: the
-# Overview page now opens with the hero strip and Melissa's
-# intro paragraph, rendered by dashboard_lib.board, and this
-# guide at the bottom carries the page tour.)
-_ASK_LINE = (
-    "**Ask Chat** — the button at the bottom right of every "
-    "page: ask questions about the numbers in this app in "
-    "plain words, and it answers from the same figures on "
-    "these pages."
-)
+# There is no guide section for the question button (Melissa,
+# Dec 11, 2026 midday round, item 4): the small pill at the
+# bottom right carries its own one-line scope inside its panel.
 
 # The guide's first bullet: it points at the input block at the
 # top of the Overview page, before the page tour bullets.
@@ -202,20 +193,21 @@ _INPUT_LINE = (
     "person into the upload box at the top of this page, "
     "and every page works its numbers out from that file "
     "instead.\n\n"
-    "The columns the app reads are the facts in "
-    "each person's HR record: name, department, monthly "
-    "pay (their salary), years at the company, and whether "
-    "they left — plus, when the file has them, job role, "
-    "job level, manager, gender, age, race, regular "
-    "overtime, benefits cost in dollars a year, the year "
-    "they left, the quarter they left (Q1, Q2, Q3 or Q4, "
-    "or just the number, when the file records it), and "
-    "how they left (voluntary: "
-    "they decided "
-    "to go; involuntary: the company ended it). Gender, age "
-    "and race come from those columns in the file and are "
-    "only ever checked on the Fairness Audit page — they "
-    "are never reasons for a person's risk."
+    "The file has one row per person, and its columns are "
+    "the information in the file about them — nothing is in "
+    "the file unless the company put that column there. "
+    "The columns the app reads are Name, Department, "
+    "Monthly pay (their salary), Years at company, and "
+    "Left (whether they left) — plus, when the file has "
+    "them, Job role, Job level, Manager, Gender, Age, "
+    "Race, Works overtime, Benefits cost in dollars a "
+    "year, Year left, Quarter left (Q1, Q2, Q3 or Q4, or "
+    "just the number), and How they left (voluntary: "
+    "they decided to go; involuntary: the company ended "
+    "it). Gender, age and race come from those columns "
+    "when the file has them and are only ever checked on "
+    "the Fairness Audit page — they are never reasons for "
+    "a person's risk."
 )
 
 
@@ -235,24 +227,28 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "voluntarily and how many involuntarily, what is coming "
             "in the next 12 months, whether experienced people are "
             "leaving, the trend, and three watch-outs drawn "
-            "automatically from the records. Every number there "
+            "automatically from the file. Every number there "
             "says where it came from: leaver counts are counted "
-            "from the records, replacement cost is priced from "
-            "each leaver's salary, and the forecast adds up the "
+            "from the Left column, replacement cost is priced "
+            "from each leaver's salary in the Monthly pay "
+            "column, and the forecast adds up the "
             "chances of leaving of everyone still here. Just read it."
         ),
         "overview": (
-            "**Why People Leave** — the past: who already left. "
+            "**People who left and why people might leave** — "
+            "who already left, and what they had in common. "
             "Read the headline findings box first, then the four "
             "numbers at the top. Scroll down to see which "
             "departments and jobs lost the most people, how many "
             "leavers went early, and what the people who left "
-            "voluntarily had in common. People may be asked why "
-            "they are leaving, but most don't say, and the reason "
-            "is not in these records — so nothing here comes from "
-            "what people said; it is worked out from patterns in "
-            "the records. All of the risk material — who might "
-            "leave next — is on the Risk Explorer page."
+            "voluntarily had in common. The statistics point to "
+            "why: counted patterns across the file — everyone "
+            "marked as left voluntarily in the How they left "
+            "column, when the file has it, compared with "
+            "everyone who stayed, and what the leavers had in "
+            "common in the columns the file carries. All of the "
+            "risk material — who might leave next — is on the "
+            "Risk Explorer page."
         ),
         "risk": (
             "**Risk Explorer** — all of the risk material is on "
@@ -260,25 +256,30 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "did on people it had never seen, and one person "
             "still here at a time. A person's risk percentage is "
             "their chance of leaving voluntarily within a year, "
-            "worked out by matching the facts in their HR record "
-            "— their salary compared with typical pay for their "
-            "job level (typical pay is the middle salary at that "
-            "job level in these records), their overtime, how "
-            "long they have been in the job, their benefits "
-            "package in dollars, and how many of their manager's "
-            "other people left voluntarily — against the patterns "
-            "of everyone who left voluntarily and everyone who "
-            "stayed.\n\n"
+            "worked out from their row in the file, using the "
+            "columns the file carries: Monthly pay (their "
+            "salary, compared with typical pay for their job "
+            "level — the middle salary at that Job level among "
+            "the people in the file), Works overtime, Years at "
+            "company, Benefits cost in dollars a year, and how "
+            "many of their manager's other people are marked "
+            "as left voluntarily. Their row is matched against "
+            "the counted patterns of everyone who left "
+            "voluntarily and everyone who stayed; applying "
+            "that pattern to one person is an assumption, not "
+            "a known reason they will leave.\n\n"
             "Narrow the list with the filters at the top "
             "of that page, then pick a person to see their "
-            "percentage, their reasons, what to do, and the "
+            "percentage, the reasons the statistics point to "
+            "for them, what to do, and the "
             "what-if tests: a salary increase up to typical pay "
             "for their job level, better benefits (a richer "
             "package worth more dollars a year), no regular "
             "overtime, and a manager who does not micromanage, "
             "shows appreciation, and takes an interest in their "
             "team and how everyone is doing. Each what-if changes "
-            "one fact and works the percentage out again, so you "
+            "one thing in their row and works the percentage "
+            "out again, so you "
             "can see which single change would help most."
         ),
         "survival": (
@@ -286,26 +287,29 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "people** list to compare groups (for example, people who "
             "work regular overtime vs. people who don't) and see "
             "*when* each group tends to leave. The percentages are "
-            "counted from the records: of the people in each group, "
-            "how many were still here after each year. Where a "
-            "split uses gender, age or race, that information "
-            "comes from those columns in the records file."
+            "counted from the file: of the people in each group, "
+            "how many were still here after each year, from the "
+            "Years at company and Left columns. Where a split "
+            "uses Gender, Age or Race, it uses those columns "
+            "when the file has them."
         ),
         "fairness": (
             "**Fairness Audit** — nothing to click here. Just read "
             "the tables: they check, group by group, that the "
             "prediction does not treat any group unfairly. The "
-            "gender, age and race the audit groups people by come "
-            "from those columns in the records file; they are "
-            "never used as reasons for a person's risk, only "
-            "checked here."
+            "audit groups people by the Gender, Age and Race "
+            "columns when the file has them; they are never "
+            "used as reasons for a person's risk, only checked "
+            "here."
         ),
         "pay_equity": (
             "**Pay & Equity** — also just reading: how many people "
             "still here are paid a salary below typical pay for "
-            "their job level (the middle salary at that job level "
-            "in these records), why salary is part of why people "
-            "left, and a link at the bottom to the full pay audit."
+            "their job level (the middle salary at that Job "
+            "level among the people in the file), how salary "
+            "sits in the counted pattern of who left "
+            "voluntarily, and a link at the bottom to the full "
+            "pay audit."
         ),
         "roi": (
             "**What we can do to save it** — the money at risk "
@@ -316,7 +320,8 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
             "for people paid below typical pay for their job "
             "level, and support in the first two years. Each "
             "lever is worked out by re-scoring the real people "
-            "it touches with one fact changed; where a number "
+            "it touches with one thing in their row changed; "
+            "where a number "
             "rests on a guess, the guess is labelled and you can "
             "move it."
         ),
@@ -330,12 +335,17 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
 
 
 def _render_start_here(meta: dict, visible: list[str]) -> None:
-    """'Start here' guide box — rendered on the Overview page.
+    """'How to use this dashboard' guide — Overview page.
 
-    Sits at the BOTTOM of the Overview page (Melissa's 5,000-foot
-    rule: the page's first screen is the company summary, not
-    instructions). Only the pages this visitor's role can see
-    are listed, plus the Ask line. Each section is its own
+    Melissa, Dec 11, 2026 midday round, item 3: the guide
+    belongs up under "What this is", together with it and
+    before the numbers. That placement is inside
+    dashboard_lib.board.render_board_view (intro paragraph,
+    "How this works" expander, upload block, then numbers),
+    so this function only builds the guide; main() renders
+    it after the board until the board renders it in place.
+    Only the pages this visitor's role can see are listed.
+    Each section is its own
     spaced block with a bold heading (Melissa, Dec 11, 2026:
     the sections had collapsed into one long paragraph —
     single newlines in markdown do not start a new paragraph,
@@ -358,8 +368,9 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
              "Q2, Q3 or Q4 — the app works the quarters out "
              "from the saved file: pick the year in the "
              "sidebar, then the whole year "
-             "or Q1, Q2, Q3 or Q4, and the Overview and Why "
-             "People Leave figures re-work themselves for "
+             "or Q1, Q2, Q3 or Q4, and the Overview and "
+             "People who left and why people might leave "
+             "figures re-work themselves for "
              "that quarter. A quarter lines up against the "
              "quarter before it, and a year against the "
              "year before. If the file has no Quarter "
@@ -371,43 +382,52 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
              "there is no delete button, so any year can "
              "always be looked back at."]
     lines += [steps[key] for key in visible]
-    lines.append(_ASK_LINE)
     # How the prediction itself works, in plain words (Dec 9,
     # the upload-drives-everything build): the model goes by
     # what happened, not by what people say.
     lines.append(
-        "**How can it predict this?** People may be asked "
-        "why they are leaving, but most don't say, and the "
-        "reason is not in these records — so nothing here "
-        "comes from what people said. It goes by what "
-        "happened: everyone who left voluntarily, everyone "
-        "who stayed, and what the leavers had in common in "
-        "the facts in their HR records — salary compared "
-        "with typical pay for their job level, regular "
-        "overtime, years in the job, benefits cost in "
-        "dollars, department, job level, and how many of "
-        "each manager's other people left voluntarily. "
-        "Gender, age and race are in the records too, but "
-        "they are never reasons for a person's percentage; "
-        "they are only checked on the Fairness Audit page.\n\n"
-        "A person's percentage is how strongly the facts in "
-        "their HR record match the leavers' pattern — a "
-        "pattern match, not a certainty — which is why the "
-        "Risk Explorer page, where all the risk material "
-        "lives, shows how the prediction scored on people "
-        "it had never seen. There are no ratings and no "
-        "survey scores anywhere in this. "
-        f"{PERCENTAGE_REASONS_SENTENCE}"
+        "**How can it predict this?** The statistics point "
+        "to why. The file has one row per person, and the "
+        "app counts patterns across those rows: everyone "
+        "who left voluntarily, everyone who stayed, and "
+        "what the leavers had in common in the columns the "
+        "file carries — Monthly pay (salary compared with "
+        "typical pay for their job level), Works overtime, "
+        "Years at company, Benefits cost in dollars a "
+        "year, Department, Job level, and how many of each "
+        "manager's other people are marked as left "
+        "voluntarily. The Gender, Age and Race columns, "
+        "when the file has them, are never reasons for a "
+        "person's percentage; they are only checked on the "
+        "Fairness Audit page.\n\n"
+        "A person's percentage is how strongly their row "
+        "in the file matches the leavers' pattern. "
+        "Applying that pattern to one person is an "
+        "assumption, not a known reason they will leave — "
+        "which is why the Risk Explorer page, where all "
+        "the risk material lives, shows how the prediction "
+        "scored on people it had never seen. There are no "
+        "ratings and no survey scores anywhere in this. "
+        "The percentage tells you how likely someone is to "
+        "leave voluntarily within one year. The reasons "
+        "tell you why the statistics point that way for "
+        "that person, and they are different for every "
+        "person, because they are worked out from their "
+        "row in the file: their salary, their overtime, "
+        "how long they have been in the job, their "
+        "benefits, and how many of their manager's other "
+        "people left voluntarily."
     )
     # Blank line between sections: a single "\n" in markdown
     # is a space, not a paragraph break — that is what
     # collapsed the guide into one wall of text.
     body = "\n\n".join(lines)
-    st.info(
-        "**How to use the dashboard**\n\n"
-        "Use the page buttons at the top of this page, in order. "
-        f"You are on **Overview** now:\n\n{body}"
-    )
+    with st.container(key="how_to_use_guide"):
+        st.info(
+            "**How to use this dashboard**\n\n"
+            "Use the page buttons at the top of this page, in "
+            f"order. You are on **Overview** now:\n\n{body}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +462,62 @@ div[data-testid="stPills"] {
   padding-bottom: 8px;
   margin-bottom: 4px;
 }
+/* Nav (Dec 11 midday round, item 18): the current page
+   lights up — bold white words on the navy fill with an
+   orange bar under them, so it reads by weight, fill and
+   bar, not by colour alone. The other pages stay quiet.
+   Streamlit marks the chosen pill with the pillsActive
+   button kind (aria-checked/aria-pressed covered too, in
+   case the markup names it either way). */
+div[data-testid="stPills"] button {
+  background: #EEF3FA !important;
+  border: 1.5px solid #C9D4E4 !important;
+  color: #31333F !important;
+  font-weight: 600 !important;
+}
+div[data-testid="stPills"] button p {
+  color: #31333F !important;
+  font-weight: 600 !important;
+}
+div[data-testid="stPills"] button[data-testid="stBaseButton-pillsActive"],
+div[data-testid="stPills"] button[aria-checked="true"],
+div[data-testid="stPills"] button[aria-pressed="true"] {
+  background: #10243E !important;
+  border: 2px solid #10243E !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+  box-shadow: inset 0 -4px 0 #E8833A;
+}
+div[data-testid="stPills"] button[data-testid="stBaseButton-pillsActive"] p,
+div[data-testid="stPills"] button[aria-checked="true"] p,
+div[data-testid="stPills"] button[aria-pressed="true"] p {
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+/* Intro paragraphs stand out (Dec 11 midday round, item
+   10): bigger, heavier, more air. Page intros in other
+   modules can wear .wi-intro; the header caption and the
+   "How to use this dashboard" guide are sized here. */
+.wi-intro, .wi-intro p {
+  font-size: 1.18rem !important;
+  line-height: 1.55 !important;
+  font-weight: 550 !important;
+  color: #31333F !important;
+}
+.st-key-app_header div[data-testid="stCaptionContainer"] p {
+  font-size: 1.12rem !important;
+  line-height: 1.5 !important;
+  font-weight: 600 !important;
+}
+.st-key-how_to_use_guide div[data-testid="stAlert"] p,
+.st-key-how_to_use_guide div[data-testid="stAlert"] li {
+  font-size: 1.06rem;
+  line-height: 1.55;
+}
+.st-key-how_to_use_guide div[data-testid="stAlert"] p:first-child {
+  font-size: 1.3rem;
+  line-height: 1.4;
+}
 /* One text colour (Dec 10 round, item 11; verification fix):
    body, caption, alert and widget-label text are all #31333F.
    Streamlit's defaults fight this in three places — captions
@@ -470,13 +546,14 @@ div[data-testid="stExpander"] summary p {
   color: #31333F !important;
   opacity: 1 !important;
 }
-/* Room at the foot of every page for the floating Ask Chat
-   button (fixed bottom-right, ~92px up, 80px tall): scrolled
-   to the end, the last lines sit clear of it instead of
-   hiding underneath. */
+/* Room at the foot of every page for the floating
+   "Have a question? Ask" pill (fixed right:22px
+   bottom:22px, ~42px tall): scrolled to the end, the
+   last lines sit clear of it instead of hiding
+   underneath. */
 div[data-testid="stMainBlockContainer"],
 .block-container {
-  padding-bottom: 220px;
+  padding-bottom: 120px;
 }
 div[data-testid="stPills"] button:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
@@ -601,7 +678,7 @@ div[data-testid="stStatusWidget"] svg {
 # and never saw it reach 0, while the same scroll calls made
 # from inside the component iframe worked at once).
 #
-# The emission is recorded in session state
+# The emission is noted in session state
 # (``_SCROLL_COUNT_KEY``) so the tests can prove the component
 # goes out exactly on page-change renders and on no others —
 # AppTest cannot observe scroll itself; the Chromium rig can,
@@ -806,7 +883,7 @@ def main() -> None:
 
     visible = tabs_for_role(role)
 
-    # The ACTIVE DATASET: by default the loaded records.
+    # The ACTIVE DATASET: by default the people loaded in the app.
     # When a valid people file is dropped in, a dataset is
     # built FROM THE FILE (cached by the file's hash) and
     # every page, the chat and Export read from it instead.
@@ -827,10 +904,10 @@ def main() -> None:
     # caption used to be chosen from the page key the PREVIOUS
     # run had stored, before the selector updated it — so the
     # caption described the page just left, not the one on
-    # screen: Why People Leave opened with the plain Overview
+    # screen: the people-who-left page opened with the plain Overview
     # caption, and the Overview inherited the "Showing…"
     # suffix on the way back.)
-    header = st.container()
+    header = st.container(key="app_header")
     page = _render_page_nav(visible)
     _scroll_to_top_on_page_change(page)
     with header:
@@ -839,17 +916,19 @@ def main() -> None:
             # The clean Overview carries no numbers the reader
             # hasn't uploaded — including in this caption.
             st.caption(
-                "Who is likely to leave voluntarily, why, and when "
-                "— worked out from patterns in the records, and "
-                "what it is worth doing about it."
+                "Who is likely to leave voluntarily, why the "
+                "statistics point that way, and when — counted "
+                "from the file, one row per person — and what "
+                "it is worth doing about it."
             )
         elif page == "board":
             # File mode: the caption counts the file on screen,
             # not the data loaded underneath.
             _nums = parsed_upload["numbers"]
             st.caption(
-                "Who is likely to leave voluntarily, why, and when — "
-                "worked out from patterns in the records, and what "
+                "Who is likely to leave voluntarily, why the "
+                "statistics point that way, and when — counted "
+                "from the file, one row per person — and what "
                 f"it is worth doing about it. Showing "
                 f"{int(_nums['people']):,} people in "
                 f"{len(_nums['departments'])} departments, "
@@ -860,8 +939,9 @@ def main() -> None:
             # screen — never the built-in dataset's people.
             _nums = parsed_upload["numbers"]
             st.caption(
-                "Who is likely to leave voluntarily, why, and when — "
-                "worked out from patterns in the records, and what "
+                "Who is likely to leave voluntarily, why the "
+                "statistics point that way, and when — counted "
+                "from the file, one row per person — and what "
                 f"it is worth doing about it. Showing "
                 f"{int(_nums['people']):,} people in "
                 f"{len(_nums['departments'])} departments, "
@@ -869,12 +949,13 @@ def main() -> None:
             )
         else:
             st.caption(
-                "Who is likely to leave voluntarily, why, and when — "
-                "worked out from patterns in the records, and what "
+                "Who is likely to leave voluntarily, why the "
+                "statistics point that way, and when — counted "
+                "from the file, one row per person — and what "
                 f"it is worth doing about it. Showing "
                 f"{int(meta['employees']):,} employees in "
                 f"{int(meta['n_departments'])} departments, "
-                "from the records loaded in the app."
+                "from the people loaded in the app."
             )
 
     # Pages that cannot honestly re-work by quarter or year
@@ -893,17 +974,19 @@ def main() -> None:
                   else str(_period_pick))
         st.markdown(
             f"You picked {_label} in the sidebar. This page "
-            f"uses all the years in the records together — "
+            f"uses all the years in the file together — "
             f"the prediction is learned from the whole "
-            f"period, and a single quarter or year has too "
-            f"few people to work it out from on its own. "
-            f"The Overview and Why People Leave pages do "
+            f"period, and a single quarter or the whole "
+            f"year on its own has too few people to work "
+            f"it out from. The Overview and People who "
+            f"left and why people might leave pages do "
             f"follow the period you picked.")
 
     if page == "board":
-        render_board_view(frames, role,
-                          upload_state=(parsed_upload, upload_name))
-        _render_start_here(meta, visible)
+        render_board_view(
+            frames, role,
+            upload_state=(parsed_upload, upload_name),
+            guide=lambda: _render_start_here(meta, visible))
     elif active_frames.get("counts_only") and page in (
             "overview", "risk", "survival", "fairness", "roi"):
         # A file too small to train from: these pages show the
