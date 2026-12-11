@@ -26,7 +26,7 @@ Access model
   mapping sees a "no company is assigned yet" screen — never any data.
 * Melissa's own address is the **demo admin**: she may switch between
   every tenant at the HR role, because she is the presenter of this
-  demonstration. That is a deliberate demo choice, recorded here, not
+  demonstration. That is a deliberate demo choice, written down here, not
   a pattern a production deployment should copy — a real deployment
   would give each user exactly one company and one role.
 """
@@ -74,7 +74,7 @@ TAB_KEYS: list[str] = [
 
 TAB_LABELS: dict[str, str] = {
     "board": "Overview",
-    "overview": "Why People Leave",
+    "overview": "People who left and why people might leave",
     "risk": "Risk Explorer",
     "survival": "Survival Curves",
     "fairness": "Fairness Audit",

@@ -60,7 +60,7 @@ def tier_thresholds_markdown() -> str:
 def tier_threshold_rows() -> list[tuple[str, str]]:
     """Return ``(tier, threshold_text)`` pairs, in High → Low order.
 
-    Used by the Why People Leave tab to build a side-by-side reference table that
+    Used by the People who left and why people might leave tab to build a side-by-side reference table that
     pairs each tier with its actual headcount. Kept separate from
     ``tier_thresholds_markdown`` because tables and prose need slightly
     different phrasings of the same cut-off.
@@ -83,6 +83,28 @@ def group_heading(text: str) -> None:
         "<div class='wi-group-head' "
         "style='margin:10px 0 4px 0;padding-bottom:2px'>"
         f"{_html.escape(text)}</div>")
+
+
+def page_intro(text: str) -> None:
+    """A page intro paragraph that stands out (Dec 11 midday
+    round, item 10): bigger than body text, in the one text
+    colour, with room around it. ``text`` is plain words;
+    ``**bold**`` pieces are honoured and everything else is
+    escaped, so a figure or a name can never inject markup.
+    Blank lines in ``text`` become separate paragraphs."""
+    paragraphs = []
+    for chunk in str(text).split("\n\n"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        escaped = _html.escape(chunk)
+        escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>",
+                         escaped)
+        paragraphs.append(f"<p style='margin:0 0 8px 0'>{escaped}</p>")
+    st.html(
+        "<div style='font-size:1.18rem;line-height:1.5;"
+        "color:#31333F;margin:6px 0 14px 0'>"
+        + "".join(paragraphs) + "</div>")
 
 
 def direction_line(text: str) -> None:
@@ -741,7 +763,7 @@ def count_up_metric(label: str, target: float, kind: str,
     """A headline number that rolls up from zero, like the website's.
 
     A drop-in replacement for ``st.metric`` for the few numbers that
-    headline a page (the Overview page's top row, the Why People Leave KPI row): same
+    headline a page (the Overview page's top row, the People who left and why people might leave KPI row): same
     label, same value, same small sub-line — but after a short beat
     (250 ms) the value counts up over 1.6 seconds with an ease-out and
     lands exactly on the formatted target. ``kind`` is one of

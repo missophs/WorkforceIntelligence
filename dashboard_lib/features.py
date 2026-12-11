@@ -1,4 +1,4 @@
-"""Feature engineering — hard records only (Dec 10, 2026 round).
+"""Feature engineering — the file's columns only (Dec 10, 2026 round).
 
 Melissa's rule: companies do not hold ratings for managers,
 benefits, work-life balance or happiness. They hold years in
@@ -60,7 +60,7 @@ def add_manager_leave_rate(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def engineer_features(raw: pd.DataFrame) -> pl.DataFrame:
-    """Raw hard-record rows -> processed frame. Raw schema:
+    """Raw file-column rows -> processed frame. Raw schema:
     Name, ManagerName, Age, Gender, Race, Department, JobRole,
     JobLevel, MonthlyIncome, OverTime (Yes/No), BenefitsCost,
     YearsAtCompany, ManagerLeaveRate, ManagerTeamSize,

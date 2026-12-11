@@ -1,7 +1,7 @@
 """3D forms of the two big bar charts (v15).
 
 Melissa's scope, chosen explicitly: 3D only for the big bar
-charts — the Why People Leave department bar race and the Overview
+charts — the People who left and why people might leave department bar race and the Overview
 yearly trend. Everything else (the skyline, the Survival curves,
 the reasons panels, every other chart) keeps its existing form.
 
@@ -97,7 +97,7 @@ _TREND_READOUT_PX = 66
 _TREND_LEGEND_PX = 50
 
 # Fallback lines: each names where the same numbers live, which
-# differs per page — the Why People Leave table sits BELOW its
+# differs per page — the People who left and why people might leave table sits BELOW its
 # race chart, the Overview trend table sits ABOVE its chart.
 RACE_FALLBACK_LINE = (
     "The 3D chart could not load on this device — the same numbers "
