@@ -1,6 +1,6 @@
 **Headline findings**
 
-1. **People leave managers — and the other big things the people who left voluntarily had in common are ones a company can change.** Nobody was asked why they left. This is counted from the records: people whose manager had already lost the most people left voluntarily at 29%, against 4% for people whose manager had lost the fewest. The manager number is not a rating — it is how many of that manager's other people actually left voluntarily.
+1. **People leave managers — and the other big things the people who left voluntarily had in common are ones a company can change.** People may be asked why they are leaving, but most don't say, and the reason is not in these records — so nothing here comes from what people said. This is counted from patterns in the records: people whose manager had already lost the most people left voluntarily at 29%, against 4% for people whose manager had lost the fewest. The manager number is not a rating — it is how many of that manager's other people actually left voluntarily.
 
 2. **The first two years are the danger zone.** 51% of the people who left voluntarily went within their first two years, so money spent on onboarding and early support does the most good.
 
