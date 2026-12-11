@@ -1376,7 +1376,7 @@ def _leaver_split_bit(entry: dict) -> str:
 def leaver_years_text(entries: list[dict],
                       total_people: int | None = None) -> str:
     """Leaver totals with each year shown individually FIRST
-    and the whole-period total after it (Melissa, Dec 11,
+    and the every-year total after it (Melissa, Dec 11,
     2026: "I want to be able to look at each year
     individually and the whole thing (all the years)") — the
     headline never leads with the combined across-the-years
@@ -2075,7 +2075,7 @@ def comparison_lines(numbers: dict, year: int | None,
 
 ALL_YEARS_OPTION = "All years together"
 WHOLE_YEAR_OPTION = "Whole year"
-"""The Year picker's whole-period option. The words explain
+"""The Year picker's every-year option. The words explain
 themselves — "All years together" says what the choice
 shows, where the old bare option left a first-time reader
 guessing (Melissa, Dec 9, 2026)."""
@@ -2162,7 +2162,7 @@ def year_select_options(parsed: dict | None,
     same source, so the dropdown can never offer fewer years
     than the line names. (The Dec 9, 2026 live defect: the
     line named 2021–2025 from the loaded company's frame
-    while the dropdown offered only the whole-period option,
+    while the dropdown offered only the every-year option,
     because the options were then built from the upload
     alone and no file was in.)"""
     return [ALL_YEARS_OPTION] + [
@@ -2185,7 +2185,7 @@ def render_year_picker(parsed: dict | None,
     the years are — the years in the file's Year left column,
     from the active dataset itself — then
     the label asks which of those years to see, the
-    whole-period option says what it shows, and the caption
+    every-year option says what it shows, and the caption
     says what a pick does, that it touches the Overview
     only, and where a reader's own file goes in."""
     options = year_select_options(parsed, frames)

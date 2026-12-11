@@ -102,6 +102,29 @@ def _period_frame(df: pd.DataFrame, year: int,
     return out
 
 
+def _file_years(df: pd.DataFrame) -> list[int]:
+    """The years named in the file's year-left column."""
+    if "ExitYear" not in df.columns:
+        return []
+    years = pd.to_numeric(df["ExitYear"], errors="coerce")
+    return sorted({int(y) for y in years.dropna()})
+
+
+def _every_year_label(df: pd.DataFrame | None = None,
+                      years: list[int] | None = None) -> str:
+    """Every year in the file together, with the actual
+    years named from the file (Melissa, Dec 11, 2026:
+    never imply a period beyond what the file contains)."""
+    if years is None:
+        years = _file_years(df) if df is not None else []
+    if len(years) > 1:
+        return (f"every year in the file together "
+                f"({years[0]}\u2013{years[-1]})")
+    if years:
+        return f"the year in this file, {years[0]}"
+    return "every year in the file together"
+
+
 def overview_context_line(df: pd.DataFrame,
                           from_file: bool = False,
                           period_label: str | None = None) -> str:
@@ -146,7 +169,7 @@ def overview_context_line(df: pd.DataFrame,
                 f"{split}{pattern}")
     if clause:
         # All years together picked: each year individually
-        # first, the whole-period total after it (Melissa,
+        # first, the every-year total after it (Melissa,
         # Dec 11, 2026) — never a combined across-the-years
         # lead. A single leaving year keeps the plain line.
         entries = []
@@ -199,7 +222,7 @@ def render_overview(frames: dict, models: dict) -> None:
     # totals, headline findings, departments, job roles,
     # groups and early leavers count that period's leavers
     # against the people employed then. Only the drivers
-    # chart is learned from the whole period in the file,
+    # chart is learned from every year in the file,
     # and it says so plainly where it sits.
     picked = _picked_period(df)
     period_label = picked[2] if picked else None
@@ -215,8 +238,8 @@ def render_overview(frames: dict, models: dict) -> None:
            f"the sidebar. The totals, headline findings, "
            f"departments, job roles, groups and early "
            f"leavers below count that period. Pick All "
-           f"years together in the sidebar for the whole "
-           f"period in the file." if picked else ""))
+           f"years together in the sidebar for "
+           f"{_every_year_label(df)}." if picked else ""))
 
     # Counted-from explanation for the headline numbers,
     # above the who-left section (item 9): where every
@@ -242,10 +265,12 @@ def render_overview(frames: dict, models: dict) -> None:
 
     if picked:
         _render_headline_findings(
-            period_label=period_label, period_frame=pdf)
+            period_label=period_label, period_frame=pdf,
+            years_label=_every_year_label(df))
     else:
-        _render_headline_findings(frames["findings"],
-                                  columns=df.columns)
+        _render_headline_findings(
+            frames["findings"], columns=df.columns,
+            years_label=_every_year_label(df))
 
     st.divider()
     _render_kpis(pdf, prisk, period_label)
@@ -256,10 +281,11 @@ def render_overview(frames: dict, models: dict) -> None:
         picked_year=picked[0] if picked else None)
 
     _render_department_turnover(pdf, frames["tenant"],
-                                period_label)
+                                period_label, picked=picked)
 
     st.divider()
-    _render_who_left_by_group(pdf, period_label)
+    _render_who_left_by_group(pdf, period_label,
+                              picked=picked)
 
     st.divider()
     _render_leaving_early(df)
@@ -269,8 +295,8 @@ def render_overview(frames: dict, models: dict) -> None:
     if picked:
         st.markdown(
             "That drivers chart is the one piece on this "
-            "page learned from the whole period in the "
-            "file, not from "
+            "page learned from "
+            f"{_every_year_label(df)}, not from "
             f"{period_label} alone: one "
             + ("quarter" if "quarter" in period_label
                else "year")
@@ -512,16 +538,18 @@ def finding_card_body(headline: str, body: str,
 
 
 def period_findings_points(period_frame: pd.DataFrame,
-                           period_label: str
+                           period_label: str,
+                           years_label: str | None = None
                            ) -> list[tuple[str, str]]:
     """The headline findings counted for the picked period
     alone (item 8), from that period's own rows: the people
     employed then, with leaving counting only the people
     who left in the period. The manager and early-leaver
-    findings are re-counted in full. The fair-model check
-    cannot be re-run on one period — it ranks held-out
-    people over the whole period — so that card says so
-    plainly instead of borrowing the whole-period scores."""
+    findings are re-counted in full, benefits included.
+    The fair-model check cannot be re-run on one period
+    — it ranks held-out people over every year in the
+    file together — so that card says so plainly instead
+    of borrowing that score."""
     df = period_frame
     ev_col = ("VoluntaryExit" if "VoluntaryExit" in df.columns
               else "Attrition")
@@ -607,6 +635,69 @@ def period_findings_points(period_frame: pd.DataFrame,
             "The percentage is the leavers whose years in "
             "the job were 0 or 1, divided by all the "
             f"leavers in {period_label}."))
+    # Finding: benefits, re-counted for the picked period
+    # (year or quarter) from the benefits-cost column, so
+    # the card follows the sidebar pick like the others.
+    if "BenefitsCost" in df.columns:
+        ben = pd.to_numeric(df["BenefitsCost"],
+                            errors="coerce")
+        low_mask = ben <= 7800
+        high_mask = ben >= 15600
+        if low_mask.any() and high_mask.any():
+            low_ev = ev[low_mask]
+            high_ev = ev[high_mask]
+            low_left = int(low_ev.sum())
+            high_left = int(high_ev.sum())
+            how = (
+                "**How this was worked out.** The "
+                "benefits-cost column in the file carries "
+                "what each person's package is worth in "
+                "dollars a year, not what the cover "
+                "includes, so a richer package here means "
+                "a package worth more.\n\n"
+                "The lowest-value group is $7,800 a year "
+                "or less; the richer group is $15,600 a "
+                "year or more. Each count is the people "
+                f"in that group who {verb} in "
+                f"{period_label}, out of everyone "
+                "employed in that group then.")
+            if int(ev.sum()) >= 10:
+                points.append((
+                    "**Benefits matter too.**",
+                    f"In {period_label}, people with the "
+                    f"lowest-value benefits package in "
+                    f"the file ($7,800 a year or less) "
+                    f"{verb} at "
+                    f"{float(low_ev.mean()) * 100:.0f}% "
+                    f"({low_left:,} of {len(low_ev):,} "
+                    f"people), against "
+                    f"{float(high_ev.mean()) * 100:.0f}% "
+                    f"({high_left:,} of {len(high_ev):,} "
+                    f"people) for people with a richer "
+                    f"package worth $15,600 a year or "
+                    f"more.\n\n" + how))
+            else:
+                points.append((
+                    f"**Benefits in {period_label}: too "
+                    f"few leavers for a percentage "
+                    f"claim.**",
+                    f"In {period_label}, {low_left:,} of "
+                    f"the {len(low_ev):,} people with the "
+                    f"lowest-value benefits package in "
+                    f"the file ($7,800 a year or less) "
+                    f"{verb}, and {high_left:,} of the "
+                    f"{len(high_ev):,} people with a "
+                    f"richer package worth $15,600 a year "
+                    f"or more {verb}.\n\n"
+                    f"That is only {int(ev.sum()):,} "
+                    f"leavers in {period_label} "
+                    f"altogether, so the counts are shown "
+                    f"instead of a percentage claim — one "
+                    f"person more or less would swing a "
+                    f"percentage a long way. Pick the "
+                    f"whole year, or every year together, "
+                    f"in the sidebar for the percentage "
+                    f"version.\n\n" + how))
     # Finding 3: the fair-model check, scoped honestly.
     points.append((
         "**Leaving gender, age and race out of the "
@@ -617,8 +708,9 @@ def period_findings_points(period_frame: pd.DataFrame,
         "and with them in — and compares the two scores. "
         "One period on its own has too few held-out people "
         "for that comparison to mean anything, so it is "
-        "not re-run here and no whole-period score is "
-        "borrowed for this period.\n\n"
+        "not re-run here, and no score from "
+        + (years_label or "every year in the file together")
+        + " is borrowed for this period.\n\n"
         "Gender, age and race are still never part of a "
         "person's percentage. The honest test of the "
         "prediction is on the Risk Explorer page."))
@@ -628,7 +720,9 @@ def period_findings_points(period_frame: pd.DataFrame,
 def _render_headline_findings(findings_text: str = "",
                               period_label: str | None = None,
                               period_frame: pd.DataFrame | None = None,
-                              columns=None) -> None:
+                              columns=None,
+                              years_label: str | None = None
+                              ) -> None:
     """The headline findings as clickable cards: one card
     per finding, its headline line showing and its figures
     and working behind the click, in separated pieces.
@@ -642,15 +736,18 @@ def _render_headline_findings(findings_text: str = "",
     has_reasons = bool(reasons_column_sentence(columns)) \
         if columns is not None else False
     if period_frame is not None and period_label:
-        points = period_findings_points(period_frame,
-                                        period_label)
+        points = period_findings_points(
+            period_frame, period_label,
+            years_label=years_label)
         scope = (
             f"These findings count **{period_label}** "
             "only — the period you picked in the sidebar.")
     else:
         points = findings_points(findings_text, has_reasons)
-        scope = ("These findings count the whole period "
-                 "in the file.")
+        scope = ("These findings count "
+                 + (years_label
+                    or "every year in the file together")
+                 + ".")
     if not points:
         return
     st.subheader("Headline findings")
@@ -723,7 +820,9 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame,
         )
 
 
-def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
+def _render_risk_tier_legend(
+        risk: pd.DataFrame,
+        years_label: str | None = None) -> None:
     """Show how risk tiers are assigned alongside the live per-tier headcount.
 
     Pairs the abstract probability cut-offs with concrete data — the count
@@ -746,8 +845,10 @@ def _render_risk_tier_legend(risk: pd.DataFrame) -> None:
         "everyone in the file, the percentage of the "
         "group who actually left voluntarily, and the "
         "group's average predicted chance.\n\n"
-        "All of it is counted from the file, over the "
-        "whole period in the file.")
+        "All of it is counted from the file, over "
+        + (years_label
+           or "every year in the file together")
+        + ".")
     # Aggregate per tier. Using a fixed reindex keeps the table in High → Low
     # order regardless of the alphabetical sort the groupby would default to.
     summary = (
@@ -1119,18 +1220,23 @@ _DEPT_VIEW_ONE = "One department, year by year"
 def _dept_year_pick(years: list[int], picked_year: int | None,
                     key_prefix: str) -> int | None:
     """The year pick inside a year-by-year department view
-    (item 11): the whole period adding up, or one whole
-    year alone. It starts on the sidebar year when one is
-    picked, so the view is never forced to the whole
-    period; the key carries the sidebar pick so changing
-    the sidebar re-points this pick too."""
-    whole = "The whole period, adding up year by year"
+    (item 11): every year in the file together adding
+    up, or one whole year alone. It starts on the
+    sidebar year when one is picked, so the view is
+    never forced back to every year; the key carries
+    the sidebar pick so changing the sidebar re-points
+    this pick too."""
+    whole = ("Every year together ("
+             + (f"{years[0]}\u2013{years[-1]}"
+                if len(years) > 1 else str(years[0]))
+             + "), adding up year by year") if years else \
+        "Every year together, adding up year by year"
     options = [whole] + [str(y) for y in years]
     index = (options.index(str(picked_year))
              if picked_year in years else 0)
     choice = st.selectbox(
-        "Pick a year — one whole year alone, or the whole "
-        "period adding up",
+        "Pick a year — one whole year alone, or every "
+        "year together adding up",
         options, index=index,
         key=f"{key_prefix}_{picked_year or 'whole'}")
     return None if choice == whole else int(choice)
@@ -1148,7 +1254,7 @@ def _render_segment_breakdowns(df: pd.DataFrame,
     departments, and one chosen department year by year.
     The year-by-year views carry their own year pick and
     start on the sidebar year, so a picked year is never
-    forced back to the whole period (item 11). Job roles
+    forced back to every year (item 11). Job roles
     keep their own percentage bars underneath."""
     st.subheader("Where are voluntary departures concentrated?")
     full = full_df if full_df is not None else df
@@ -1160,8 +1266,10 @@ def _render_segment_breakdowns(df: pd.DataFrame,
     if period_label:
         _years_txt = f"In {period_label}.\n\n"
     elif years:
-        _years_txt = (f"The whole period in the file, "
-                      f"{years[0]}–{years[-1]}.\n\n")
+        _years_txt = (
+            "Every year in the file together, "
+            + (f"{years[0]} to {years[-1]}.\n\n"
+               if len(years) > 1 else f"{years[0]}.\n\n"))
     else:
         _years_txt = ""
     st.markdown(
@@ -1384,7 +1492,7 @@ def department_leavers_in_year(df: pd.DataFrame,
     alone — the same wide shape as
     :func:`cumulative_department_leavers`, one column, so
     the year-by-year views can show a picked year without
-    forcing the whole period's running total."""
+    forcing a running total over every year."""
     cum = cumulative_department_leavers(df)
     if cum.empty:
         return cum
@@ -1532,8 +1640,26 @@ def _department_echarts_options(cum: pd.DataFrame) -> dict:
     }
 
 
+def _quarter_rows(picked) -> list[int] | None:
+    """Which quarters a leaver table splits into, from the
+    sidebar pick: a whole picked year splits Q1\u2013Q4; a
+    picked quarter shows that quarter alone; every year
+    together does not split (quarters from different
+    years side by side would mislead)."""
+    if not picked:
+        return None
+    return [picked[1]] if picked[1] else [1, 2, 3, 4]
+
+
+def _has_quarter_column(df: pd.DataFrame) -> bool:
+    return ("ExitQuarter" in df.columns and bool(
+        pd.to_numeric(df["ExitQuarter"],
+                      errors="coerce").notna().any()))
+
+
 def _render_department_turnover(df: pd.DataFrame, tenant: dict,
-                                period_label: str | None = None) -> None:
+                                period_label: str | None = None,
+                                picked=None) -> None:
     """Snapshot table by department, built live from the data.
 
     The department piece above (percentage bars / year-by-year
@@ -1560,30 +1686,84 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
     agg["turnover"] = agg["left"] / agg["people"] * 100
     agg = agg.sort_values("turnover", ascending=False)
 
-    table = pd.DataFrame(
-        {
-            "Department": agg["Department"],
-            "People": agg["people"].astype(int).map("{:,}".format),
-            "People who left voluntarily": agg["left"].astype(int).map("{:,}".format),
-            "Percentage who left voluntarily": agg["turnover"].map("{:.1f}%".format),
-        }
-    )
-
-    # Whole-company line, kept at the bottom rather than sorted in with the
-    # departments, so it reads as the comparison figure.
+    # Quarter column (Melissa, Dec 11, 2026): when the
+    # file carries the quarter each person left and a
+    # year is picked, each department splits into its
+    # quarters within that year, so the quarters are
+    # visible in the table itself and add up to the
+    # year's leavers. A picked quarter shows that
+    # quarter alone.
+    quarters = (_quarter_rows(picked)
+                if _has_quarter_column(df) else None)
     total_people = int(len(df))
     total_left = int(basis.sum())
-    total_row = pd.DataFrame(
-        {
-            "Department": ["All departments (whole company)"],
-            "People": [f"{total_people:,}"],
-            "People who left voluntarily": [f"{total_left:,}"],
-            "Percentage who left voluntarily": [
-                f"{total_left / total_people * 100:.1f}%"
-            ],
-        }
-    )
-    table = pd.concat([table, total_row], ignore_index=True)
+    if quarters:
+        exit_q = pd.to_numeric(df["ExitQuarter"],
+                               errors="coerce")
+        rows = []
+        for _, r in agg.iterrows():
+            in_dept = label == r["Department"]
+            for q in quarters:
+                left_q = int(basis[in_dept
+                                   & (exit_q == q)].sum())
+                rows.append({
+                    "Department": r["Department"],
+                    "Quarter": f"Q{q}",
+                    "People": f"{int(r['people']):,}",
+                    "People who left voluntarily":
+                        f"{left_q:,}",
+                    "Percentage who left voluntarily":
+                        f"{left_q / max(int(r['people']), 1) * 100:.1f}%",
+                })
+            unrecorded = int(basis[in_dept
+                                   & exit_q.isna()].sum())
+            if unrecorded:
+                rows.append({
+                    "Department": r["Department"],
+                    "Quarter": "Quarter not recorded",
+                    "People": f"{int(r['people']):,}",
+                    "People who left voluntarily":
+                        f"{unrecorded:,}",
+                    "Percentage who left voluntarily":
+                        f"{unrecorded / max(int(r['people']), 1) * 100:.1f}%",
+                })
+        for q in quarters:
+            left_q = int(basis[exit_q == q].sum())
+            rows.append({
+                "Department":
+                    "All departments (whole company)",
+                "Quarter": f"Q{q}",
+                "People": f"{total_people:,}",
+                "People who left voluntarily":
+                    f"{left_q:,}",
+                "Percentage who left voluntarily":
+                    f"{left_q / max(total_people, 1) * 100:.1f}%",
+            })
+        table = pd.DataFrame(rows)
+    else:
+        table = pd.DataFrame(
+            {
+                "Department": agg["Department"],
+                "People": agg["people"].astype(int).map("{:,}".format),
+                "People who left voluntarily": agg["left"].astype(int).map("{:,}".format),
+                "Percentage who left voluntarily": agg["turnover"].map("{:.1f}%".format),
+            }
+        )
+        # Whole-company line, kept at the bottom rather
+        # than sorted in with the departments, so it
+        # reads as the comparison figure.
+        total_row = pd.DataFrame(
+            {
+                "Department": ["All departments (whole company)"],
+                "People": [f"{total_people:,}"],
+                "People who left voluntarily": [f"{total_left:,}"],
+                "Percentage who left voluntarily": [
+                    f"{total_left / total_people * 100:.1f}%"
+                ],
+            }
+        )
+        table = pd.concat([table, total_row],
+                          ignore_index=True)
 
     # The snapshot table starts hidden (Dec 9 fix round, D4):
     # the chart comes first; the table is there on demand,
@@ -1594,7 +1774,13 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
         st.markdown(
             "Counted from the file, "
             + (f"in {period_label}." if period_label
-               else "over the whole period in the file.")
+               else f"over {_every_year_label(df)}.")
+            + ("\n\nThe Quarter column splits each "
+               "department's leavers by the quarter they "
+               "left, from the file's Quarter left "
+               "column; the quarters add up to the "
+               "year's leavers."
+               if quarters else "")
             + "\n\n**People** is everyone employed in "
             "that department then, people still here "
             "included."
@@ -1613,25 +1799,20 @@ def _early_leaver_selection(df: pd.DataFrame):
     """Which leavers the Leaving early snapshot counts.
 
     Follows the sidebar Year pick (``overview_year``): "All
-    years together" counts everyone who left in the whole
-    period; a single year counts only the people who left
-    that year, from the year-left column in the file.
-    When a year is picked but the file carries no year
-    left, the whole period is counted and the label says so
-    plainly. Returns ``(leavers, period_label)``.
+    years together" counts everyone who left in every
+    year in the file together, with the years named; a
+    single year counts only the people who left that
+    year, from the year-left column in the file. When a
+    year is picked but the file carries no year left,
+    every year in the file is counted and the label says
+    so plainly. Returns ``(leavers, period_label)``.
     """
     all_leavers = df[df["Attrition"] == 1]
     years = (pd.to_numeric(all_leavers["ExitYear"], errors="coerce")
              if "ExitYear" in df.columns
              else pd.Series(dtype=float))
     known_years = sorted({int(y) for y in years.dropna()})
-    if len(known_years) > 1:
-        whole = (f"the whole period in the file "
-                 f"({known_years[0]}–{known_years[-1]})")
-    elif known_years:
-        whole = f"the whole period in the file ({known_years[0]})"
-    else:
-        whole = "the whole period in the file"
+    whole = _every_year_label(years=known_years)
     choice = st.session_state.get("overview_year")
     try:
         picked = int(str(choice).strip())
@@ -1644,7 +1825,8 @@ def _early_leaver_selection(df: pd.DataFrame):
             f"{whole} — you picked {picked} in the sidebar, "
             f"but this file has no year-left column, so "
             f"this snapshot cannot be split "
-            f"by year and shows the whole period")
+            f"by year and shows every year in the "
+            f"file together")
     in_year = all_leavers[years == picked]
     quarter_choice = st.session_state.get("overview_quarter")
     if (isinstance(quarter_choice, str)
@@ -1666,8 +1848,8 @@ def _early_leaver_selection(df: pd.DataFrame):
         f"{picked} only — the whole year {picked}, the "
         f"people who left in that year, from the "
         f"year-left column in the file (picked in the "
-        f"sidebar; pick All years together there for the "
-        f"whole period in the file)")
+        f"sidebar; pick All years together there for "
+        f"{_every_year_label(years=known_years)})")
 
 
 def _render_leaving_early(df: pd.DataFrame) -> None:
@@ -1782,7 +1964,9 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     # ellipses; a table wraps every word in full.
     st.table(table.style.hide(axis="index"))
 
-def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
+def group_leaving_table(df: pd.DataFrame,
+                        quarters: list[int] | None = None
+                        ) -> pd.DataFrame:
     """Percentage who left, by age, by race and by gender —
     the actual outcomes.
 
@@ -1795,11 +1979,28 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
     the split — how many left voluntarily and how many were
     involuntary (Addition 4B); the built-in frames carry no such
     column, so their table is unchanged.
+
+    With ``quarters`` given (a picked year, and the file
+    carries the quarter each person left), each group
+    splits into a row per quarter with a Quarter column
+    — Q1 to Q4 within the picked year, or the one
+    picked quarter — so the quarters are visible in the
+    table itself. People stays the group employed then,
+    each percentage is that quarter's leavers divided
+    by those people, and the quarter rows add up to the
+    year's leavers (plus a "Quarter not recorded" row
+    when the file leaves some leavers' quarter blank).
     """
     has_kind = (
         "LeftKind" in df.columns
         and bool(((df["Attrition"] == 1)
                   & (df["LeftKind"] != "")).any()))
+    exit_q = (pd.to_numeric(df["ExitQuarter"],
+                            errors="coerce")
+              if quarters and "ExitQuarter" in df.columns
+              else None)
+    if exit_q is None:
+        quarters = None
     rows = []
     _age_labels = {"Young (<35)": "Under 35",
                    "Mid (35-49)": "35 to 49",
@@ -1824,25 +2025,40 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
                     lambda v: _order.get(str(v), 99))
             ).reset_index(drop=True)
         for _, r in agg.iterrows():
-            row = {
-                "Group": {"AgeBracket": "Age",
-                          "RaceLabel": "Race",
-                          "GenderLabel": "Gender"}[col],
-                "Who": _age_labels.get(str(r[col]),
-                                       str(r[col])),
-                "People": int(r["size"]),
-                "People who left": int(r["sum"]),
-                "Percentage who left": float(r["mean"]) * 100,
-            }
-            if has_kind:
-                kinds = df.loc[
-                    (df[col] == r[col]) & (df["Attrition"] == 1),
-                    "LeftKind"]
-                row["Voluntary"] = int(
-                    (kinds == "Voluntary").sum())
-                row["Involuntary"] = int(
-                    (kinds == "Involuntary").sum())
-            rows.append(row)
+            in_group = df[col] == r[col]
+            leavers = in_group & (df["Attrition"] == 1)
+            splits = [(None, leavers)]
+            if quarters:
+                splits = [(f"Q{q}", leavers & (exit_q == q))
+                          for q in quarters]
+                if bool((leavers & exit_q.isna()).any()):
+                    splits.append(
+                        ("Quarter not recorded",
+                         leavers & exit_q.isna()))
+            for quarter_label, left_mask in splits:
+                left_n = int(left_mask.sum())
+                row = {
+                    "Group": {"AgeBracket": "Age",
+                              "RaceLabel": "Race",
+                              "GenderLabel": "Gender"}[col],
+                    "Who": _age_labels.get(str(r[col]),
+                                           str(r[col])),
+                }
+                if quarters:
+                    row["Quarter"] = quarter_label
+                row.update({
+                    "People": int(r["size"]),
+                    "People who left": left_n,
+                    "Percentage who left":
+                        left_n / max(int(r["size"]), 1) * 100,
+                })
+                if has_kind:
+                    kinds = df.loc[left_mask, "LeftKind"]
+                    row["Voluntary"] = int(
+                        (kinds == "Voluntary").sum())
+                    row["Involuntary"] = int(
+                        (kinds == "Involuntary").sum())
+                rows.append(row)
     if "GenderLabel" in df.columns and "RaceLabel" in df.columns:
         combo = df["RaceLabel"].astype(str) + " " + df[
             "GenderLabel"].astype(str).str.lower()
@@ -1850,30 +2066,51 @@ def group_leaving_table(df: pd.DataFrame) -> pd.DataFrame:
                .agg(["size", "sum", "mean"]).reset_index())
         agg.columns = ["Who", "size", "sum", "mean"]
         for _, r in agg.iterrows():
-            row = {
-                "Group": "Race and gender",
-                "Who": str(r["Who"]),
-                "People": int(r["size"]),
-                "People who left": int(r["sum"]),
-                "Percentage who left": float(r["mean"]) * 100,
-            }
-            if has_kind:
-                kinds = df.loc[
-                    (combo == r["Who"]) & (df["Attrition"] == 1),
-                    "LeftKind"]
-                row["Voluntary"] = int(
-                    (kinds == "Voluntary").sum())
-                row["Involuntary"] = int(
-                    (kinds == "Involuntary").sum())
-            rows.append(row)
+            leavers = (combo == r["Who"]) & \
+                (df["Attrition"] == 1)
+            splits = [(None, leavers)]
+            if quarters:
+                splits = [(f"Q{q}", leavers & (exit_q == q))
+                          for q in quarters]
+                if bool((leavers & exit_q.isna()).any()):
+                    splits.append(
+                        ("Quarter not recorded",
+                         leavers & exit_q.isna()))
+            for quarter_label, left_mask in splits:
+                left_n = int(left_mask.sum())
+                row = {
+                    "Group": "Race and gender",
+                    "Who": str(r["Who"]),
+                }
+                if quarters:
+                    row["Quarter"] = quarter_label
+                row.update({
+                    "People": int(r["size"]),
+                    "People who left": left_n,
+                    "Percentage who left":
+                        left_n / max(int(r["size"]), 1) * 100,
+                })
+                if has_kind:
+                    kinds = df.loc[left_mask, "LeftKind"]
+                    row["Voluntary"] = int(
+                        (kinds == "Voluntary").sum())
+                    row["Involuntary"] = int(
+                        (kinds == "Involuntary").sum())
+                rows.append(row)
     return pd.DataFrame(rows)
 
 
 def _render_who_left_by_group(df: pd.DataFrame,
-                              period_label: str | None = None) -> None:
+                              period_label: str | None = None,
+                              picked=None) -> None:
     """Who left by group — age, race and gender: the
-    percentage who left in each group the file carries."""
-    table = group_leaving_table(df)
+    percentage who left in each group the file carries.
+    When the file carries the quarter each person left
+    and a year is picked, the table carries a Quarter
+    column splitting each group into its quarters."""
+    quarters = (_quarter_rows(picked)
+                if _has_quarter_column(df) else None)
+    table = group_leaving_table(df, quarters=quarters)
     if table.empty:
         # No group columns in this file (no Age, Race or
         # Gender column) — the section has nothing honest
@@ -1891,14 +2128,27 @@ def _render_who_left_by_group(df: pd.DataFrame,
         f"the {names[g].capitalize()} column" for g in present)
     st.markdown(
         f"Group here means {listed} — nothing else.\n\n"
-        "Each percentage is the people in that group who "
+        + ("The Quarter column splits each group into "
+           "the quarters of the picked year, from the "
+           "file's Quarter left column. People is "
+           "everyone employed in the group then, each "
+           "percentage is that quarter's leavers divided "
+           "by those people, and the quarter rows add "
+           "up to the year's leavers.\n\n"
+           if quarters else
+           ("This file carries a Quarter left column: "
+            "pick a year in the sidebar and this table "
+            "splits each group into Q1, Q2, Q3 and Q4 "
+            "for that year.\n\n"
+            if _has_quarter_column(df) else ""))
+        + "Each percentage is the people in that group who "
         "left"
         + (f" in {period_label}" if period_label else "")
         + ", divided by everyone employed in the group "
         "then.\n\n"
         + ("Counted from the file, "
            + (f"in {period_label}." if period_label
-              else "over the whole period in the file."))
+              else f"over {_every_year_label(df)}."))
         + f"\n\nThe groups come from {columns_named} in "
         "the file. Nobody is grouped by anything the file "
         "does not carry."
@@ -2169,13 +2419,14 @@ def _render_classifier_metrics(frames: dict, models: dict) -> None:
         "tested are people the prediction had never "
         "seen, judged on what really happened — not the "
         "people it learned from.",
-        "**One test, over the whole period in the file.** "
+        f"**One test, over {_every_year_label(frames['df'])}.** "
         "Picking a year in the sidebar does not change "
         "these numbers, and it is not meant to. The year "
         "pick changes the figures on the Overview page "
         "and on People who left and why people might "
         "leave. The prediction itself was learned from, "
-        "and tested on, the whole period at once: "
+        f"and tested on, {_every_year_label(frames['df'])} "
+        "at once: "
         "re-testing it year by year would leave too few "
         "people in each test to mean anything.",
     ]

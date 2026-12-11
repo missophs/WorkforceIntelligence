@@ -179,6 +179,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
     # Kept defined in overview (self-contained there); imported
     # here so this page carries the full explanation itself.
     from .overview import (
+        _every_year_label,
         _render_classifier_metrics,
         _render_risk_tier_legend,
     )
@@ -218,7 +219,9 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
     if _reasons:
         st.markdown(_reasons)
 
-    _render_risk_tier_legend(frames["risk"])
+    _render_risk_tier_legend(
+        frames["risk"],
+        years_label=_every_year_label(frames["df"]))
 
     st.divider()
     _render_classifier_metrics(frames, models)
