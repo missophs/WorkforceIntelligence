@@ -1,19 +1,19 @@
 """What-if single changes — one person, one fact changed.
 
-Each change is a fact in the person's HR record: a salary
+Each change is a fact in the person's row in the file: a salary
 increase to typical pay for their job level (typical pay is
 the middle, or median, salary among people at that job level
-in these records), better benefits (richer cover, worth more
+in this file), better benefits (richer cover, worth more
 dollars a year), no regular overtime, or a manager who does
 not micromanage, shows appreciation, and takes an interest
 in their team — modelled as a manager whose other people
 mostly stay, using the counted leaving rate of stronger
-managers in these records. The person's record is rebuilt
+managers in this file. The person's row in the file is rebuilt
 with one fact changed and their percentage chance of leaving
 voluntarily within one year is worked out again the same
 way. No ratings, no promotion wait, no stock.
 
-Benefits, honestly: the records only carry the dollar value
+Benefits, honestly: the file only carries the dollar value
 of the package, and a higher dollar value means richer
 cover. Lowering that dollar value would mean a poorer
 package, so it is never shown as an improvement. What can
@@ -41,8 +41,8 @@ MANAGER_LEVER_LABEL = (
 )
 
 BENEFITS_LIMIT_NOTE = (
-    "One thing these records cannot show: lowering what "
-    "benefits cost the employee. The records only carry the "
+    "One thing this file cannot show: lowering what "
+    "benefits cost the employee. The file only carries the "
     "dollar value of the package, and a higher dollar value "
     "means richer cover — so lowering that figure would mean "
     "a poorer package, not a saving for the employee. That "
@@ -50,7 +50,7 @@ BENEFITS_LIMIT_NOTE = (
     "cover, worth more dollars a year. The same cover "
     "costing the employee less would help in the same "
     "direction, but there is no figure for it in these "
-    "records, so no percentage is invented for it."
+    "file, so no percentage is invented for it."
 )
 
 
@@ -113,11 +113,11 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
                 f"month. ${typical:,.0f} is typical pay for "
                 f"their job level — the middle (median) "
                 f"salary among people at that job level in "
-                f"these records.")
+                f"this file.")
         return ("Salary increase: their salary rises to "
                 "typical pay for their job level, the middle "
                 "(median) salary among people at that job "
-                "level in these records.")
+                "level in this file.")
     if lever == "benefits":
         current = float(emp_row.get("BenefitsCost", 0) or 0)
         richer = next_benefits_tier(current)
@@ -128,14 +128,14 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
                 f"${current:,.0f} a year — "
                 f"${richer - current:,.0f} a year more in "
                 f"the dollar value of the package, which is "
-                f"how benefits are recorded here.")
+                f"how benefits are written in the file here.")
         return ""
     if lever == "overtime":
-        return ("Stop the regular overtime: their record "
+        return ("Stop the regular overtime: their row in the file "
                 "changes from regular overtime to none. Good "
                 "work-life balance is a reason employees "
                 "stay; regular overtime is its opposite in "
-                "the records.")
+                "the file.")
     if lever == "manager":
         target = float(emp_row.get("_manager_target",
                                    DEFAULT_MANAGER_TARGET))
@@ -143,8 +143,8 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
             f"A better manager: modelled as a manager whose "
             f"other people mostly stay — {target * 100:.0f}% "
             f"of their other people left voluntarily, "
-            f"counted from the records for stronger managers "
-            f"here. The records cannot see micromanaging or "
+            f"counted from the file for stronger managers "
+            f"here. The file cannot see micromanaging or "
             f"appreciation directly; what they can count is "
             f"how many of a manager's people actually left "
             f"voluntarily, so that counted figure is what "
@@ -214,7 +214,7 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
     """One person's single changes, re-scored as the same
     percentage chance of leaving voluntarily within one year
     the rest of the app shows — never a different score.
-    Works for the built-in records and an uploaded file
+    Works for the built-in file and an uploaded file
     alike."""
     df = frames["df"].reset_index(drop=True)
     risk = frames["risk"].reset_index(drop=True)
@@ -264,7 +264,7 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
     st.subheader("What if one thing changed?")
     st.markdown(
         "For this person only, each row changes one fact in "
-        "their HR record and nothing else, then works out "
+        "their row in the file and nothing else, then works out "
         "their percentage chance of leaving voluntarily "
         "within one year again, the same way it was worked "
         "out above. The \"after the change\" percentage is "
@@ -307,5 +307,5 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
     st.markdown(BENEFITS_LIMIT_NOTE)
     st.markdown(
         "These are estimates from patterns across everyone "
-        "in the records, not promises. A real decision also "
+        "in the file, not promises. A real decision also "
         "needs the conversation with the person.")

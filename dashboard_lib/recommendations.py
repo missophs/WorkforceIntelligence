@@ -1,11 +1,11 @@
-"""Retention actions from hard records only.
+"""Retention actions from the file's columns only.
 
-Rules fire on facts in a person's HR record: a manager whose
+Rules fire on columns in a person's row in the file: a manager whose
 other people keep leaving voluntarily (counted from the
-records), regular overtime, the first two years, a salary
+file), regular overtime, the first two years, a salary
 well below typical pay for their job level (typical pay is
 the middle, or median, salary among people at that job level
-in these records), and a benefits package with a low dollar
+in this file), and a benefits package with a low dollar
 value. Ranked by how strongly that fact pushes this person
 toward leaving; the push number itself is never shown. Every
 number in an action says what it is, how it was worked out,
@@ -38,20 +38,24 @@ RECOMMENDATION_RULES: list[tuple] = [
         lambda r: r.get("OverTime", 0) == 1,
         "OverTime",
         "Reduce the overtime load",
-        "Regular overtime is one of the clearest facts in "
-        "the HR records that the people who left voluntarily "
+        "Regular overtime is one of the clearest columns "
+        "in the file that the people who left voluntarily "
         "had in common, and it is one a company can change. "
         "Share the workload across the team. Good work-life "
         "balance is a reason employees stay; regular "
-        "overtime is its opposite in the records.",
+        "overtime is its opposite in the file.",
     ),
     (
         lambda r: r.get("YearsAtCompany", 99) < 2,
         "YearsAtCompany",
         "Reinforce the first two years",
-        "The first two years are when people are most likely "
-        "to leave voluntarily — that comes from the pattern "
-        "across everyone in these records who left "
+        "The first two years are when people are most "
+        "likely to leave voluntarily. Years in the job "
+        "comes from the years-at-the-company column in "
+        "their row in the file: 0 means they had not "
+        "finished their first year, 1 means they are in "
+        "their second year. That pattern is counted "
+        "across everyone in this file who left "
         "voluntarily and everyone who stayed. Pair them "
         "with a mentor and check in at 90 and 180 days.",
     ),
@@ -70,8 +74,8 @@ RECOMMENDATION_RULES: list[tuple] = [
         "Health cover, retirement and leave are the parts "
         "people compare first when another employer calls. "
         "What matters to the employee is richer cover, or "
-        "the same cover costing them less; these records "
-        "only carry the dollar value of the package, so "
+        "the same cover costing them less; this file "
+        "only carries the dollar value of the package, so "
         "that is the figure to check and improve.",
     ),
 ]
@@ -94,7 +98,7 @@ def _typical_pay_sentence(emp_row: pd.Series,
         if n:
             based_on = (f", worked out from the salaries of "
                         f"the {n:,} people at job level "
-                        f"{int(level)} in these records")
+                        f"{int(level)} in this file")
     return (
         f"Their salary is ${float(income):,.0f} a month. "
         f"Typical pay for their job level is "
@@ -113,12 +117,12 @@ def _numbers_sentence(feature: str, emp_row: pd.Series,
         if not text:
             return ""
         return (f"For this person: {text}. That is counted "
-                f"from the records — of all the other people "
+                f"from the file — of all the other people "
                 f"who report to the same manager, that many "
                 f"left voluntarily. It is a count, not a "
                 f"rating of the manager. ")
     if feature == "OverTime":
-        return ("For this person: their HR record shows "
+        return ("For this person: their row in the file shows "
                 "regular overtime. ")
     if feature == "YearsAtCompany":
         years = int(emp_row.get("YearsAtCompany", 0) or 0)
@@ -134,12 +138,12 @@ def _numbers_sentence(feature: str, emp_row: pd.Series,
         sentence = (
             f"For this person: their benefits package is "
             f"worth ${float(value):,.0f} a year in these "
-            f"records — the dollar value of their cover. ")
+            f"file — the dollar value of their cover. ")
         if "BenefitsCost" in df and len(df):
             typical = float(df["BenefitsCost"].median())
             sentence += (
                 f"The typical figure across everyone in "
-                f"these records is ${typical:,.0f} a year "
+                f"this file is ${typical:,.0f} a year "
                 f"(the middle value), so theirs sits below "
                 f"what most people here get. ")
         return sentence
@@ -187,7 +191,7 @@ def build_recommendations(emp_row: pd.Series,
                         f"(${peer_median:,.0f} a month). Typical "
                         f"pay is the middle (median) salary "
                         f"among the {len(peers):,} people at "
-                        f"that job level in these records. "
+                        f"that job level in this file. "
                         f"Flag it for a salary check."),
                     "feature": "MonthlyIncome",
                     "priority": float(

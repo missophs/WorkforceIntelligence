@@ -22,11 +22,14 @@ import streamlit as st
 from .best_fix import next_benefits_tier, stronger_manager_rate
 from .config import CHART_ACCENT, CHART_HIGHLIGHT
 from .features import MIN_MANAGER_OTHERS
-from .ui import count_up_metric, direction_line, echarts_html, js_fn
+from .ui import (
+    count_up_metric, direction_line, echarts_html, js_fn,
+    page_intro,
+)
 
-# The benefits packages in the records, by what each is
+# The benefits packages in the file, by what each is
 # worth in dollars a year (and the share of people on each).
-# The records carry the dollar value only, not what the
+# The file carries the dollar value only, not what the
 # cover includes.
 BENEFITS_TIERS = [
     ("Lowest-value package", 7800, 0.42),
@@ -102,7 +105,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 _prob_1yr(cph, changed),
                 "This touches people still here whose manager "
                 "has already lost a lot of people, counted "
-                "from the records: of that manager's other "
+                "from the file: of that manager's other "
                 "people (everyone who reported to them except "
                 "this person, counted only when there are at "
                 "least 5 others), the share who left "
@@ -119,7 +122,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "the kind of manager whose people stay at "
                 "that stronger rate. Coaching, support, or a "
                 "move: the lever is the manager. The manager "
-                "number is counted from the records, not a "
+                "number is counted from the file, not a "
                 "rating.")
         if "CompaRatio" in df and "BandMidpoint" in df:
             mask = (df["CompaRatio"] < 1.0).to_numpy()
@@ -138,7 +141,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "This touches people still here whose salary "
                 "is below typical pay for their job level. "
                 "Typical pay is the middle salary of the "
-                "people at that job level in these records. "
+                "people at that job level in this file. "
                 "Each person is re-scored as if their salary "
                 "were increased to that typical figure, with "
                 "nothing else changed. The dollars protected "
@@ -158,12 +161,12 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 _prob_1yr(cph, changed),
                 "This touches people still here who regularly "
                 "work overtime, from the overtime column in "
-                "the records. Each person is re-scored with "
+                "the file. Each person is re-scored with "
                 "no regular overtime and nothing else "
                 "changed. Work-life balance is on both "
                 "sides: good balance is a reason employees "
                 "stay, and regular overtime is its opposite "
-                "in the records, on the leaving side.")
+                "in the file, on the leaving side.")
         if "BenefitsCost" in df:
             nxt = df["BenefitsCost"].map(
                 lambda v: next_benefits_tier(float(v)))
@@ -176,11 +179,11 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 _prob_1yr(cph, changed),
                 "This touches people still here whose "
                 "benefits package is not already the richest "
-                "in the records. Each person is re-scored "
+                "in the file. Each person is re-scored "
                 "with better benefits: a richer package "
                 "worth more dollars a year, using the higher "
-                "package values already in these records. "
-                "The records carry only what each package is "
+                "package values already in this file. "
+                "The file carries only what each package is "
                 "worth in dollars a year, not what the cover "
                 "includes, so this tests a package worth "
                 "more, not a named change to the cover.")
@@ -199,8 +202,8 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                     "Onboarding and early support for people "
                     "still here in their first two years at "
                     "the company, counted from the years-at-"
-                    "the-company column in the records. There "
-                    "is no single fact in their HR record to "
+                    "the-company column in the file. There "
+                    "is no single column in their row in the file to "
                     "change and re-score here, so this lever "
                     "rests on a guess, labelled as one: the "
                     "slider above, currently set to support "
@@ -256,18 +259,19 @@ def _lever_chart_options(levers):
 
 
 def render_roi_calculator(frames, models=None):
+    page_intro(
+        "What leaving costs, and what can be done to "
+        "save it — lever by lever, ranked by the dollars "
+        "each one protects.")
     st.markdown(
-        "What leaving costs, and what can be done to save "
-        "it — lever by lever, ranked by the dollars each "
-        "one protects. People may be asked why they are "
-        "leaving, but most don't say, and the reason is not "
-        "in these records — so nothing here comes from what "
-        "people said; every lever is worked out from "
-        "patterns in the records. Each lever re-scores the "
-        "real people still here whom it touches, changing "
-        "one fact in their HR record and working their "
-        "chance of leaving voluntarily within a year out "
-        "again. These are estimates from patterns, not "
+        "The statistics point to why people leave: every "
+        "lever is worked out from counted patterns across "
+        "the file.\n\n"
+        "Each lever re-scores the real people still here "
+        "whom it touches. It changes one column in their "
+        "row in the file and works out their chance of "
+        "leaving voluntarily within a year again.\n\n"
+        "These are estimates from patterns, not "
         "promises.")
     replacement = st.slider(
         "Replacing a person who leaves costs this many "
@@ -296,7 +300,7 @@ def render_roi_calculator(frames, models=None):
         "How those two numbers are counted, and where they "
         "come from: each person still here has a percentage "
         "chance of leaving voluntarily within a year, "
-        "worked out from the facts in their HR record "
+        "worked out from the columns in their row in the file "
         "matched against the patterns of everyone who left "
         "voluntarily and everyone who stayed (Risk Explorer "
         "shows one person at a time). Adding all those "
@@ -309,11 +313,11 @@ def render_roi_calculator(frames, models=None):
         "that up over everyone still here. Move either "
         "slider and the money, and every lever below, "
         "moves with it; the guesses are labelled because "
-        "they are guesses, not counted from the records.")
+        "they are guesses, not counted from the file.")
     levers = figures["levers"]
     if not levers:
         st.markdown(
-            "No lever can be worked out from these records.")
+            "No lever can be worked out from this file.")
         return
     st.subheader("The levers, ranked by dollars protected")
     direction_line(

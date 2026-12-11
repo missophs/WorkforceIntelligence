@@ -143,7 +143,7 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
     df["Attrition"] = _left_mask(frame["Left"]).astype(int)
     # How each leaver left (Dec 9, Addition 4B): the parsed
     # kind for leavers ("" for people still here and for
-    # leavers with no recorded kind), and the voluntary-exit
+    # leavers with no kind written in the file), and the voluntary-exit
     # mask the model trains on when the file carries the
     # column — predictions are then about people leaving
     # voluntarily, and people who were involuntary count as censored at
@@ -416,7 +416,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
     finding without manager ratings, no fair-model finding
     when the file carries no protected column to leave out.
     (There is no "looked after" finding: Addition 5 removed
-    that card in both modes.) When the file records how
+    that card in both modes.) When the file says how
     people left, the findings' rates are worked out on the
     voluntary leavers — the same basis the model trains on —
     and say "left voluntarily" where that is what they count."""
@@ -446,11 +446,9 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "things the people who left had in common are "
             "ones a company can change.**")
         sentences.append(
-            "People may be asked why they are leaving, but "
-            "most don't say, and the reason is not in this "
-            "file — so nothing here comes from what people "
-            "said. This is counted from patterns in the "
-            "file's records: people whose manager had "
+            "The statistics point to why people leave. "
+            "This is a counted pattern across the file: "
+            "people whose manager had "
             f"already lost the most people {verb} at "
             f"{float(hi.mean()) * 100:.0f}%, against "
             f"{float(lo.mean()) * 100:.0f}% for people whose "
@@ -465,22 +463,19 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
     elif top_key == "Their manager":
         headline = "**People leave managers.**"
         sentences.append(
-            "People may be asked why they are leaving, but "
-            "most don't say, and the reason is not in this "
-            "file — so nothing here comes from what people "
-            "said; this is worked out from patterns in the "
-            "file's records, comparing everyone who left "
-            "with everyone who stayed.")
+            "The statistics point to why people leave: "
+            "a counted pattern across the file, comparing "
+            "everyone who left with everyone who stayed. "
+            "Applying that pattern to one person is an "
+            "assumption about that person, not a known "
+            "reason.")
     else:
         headline = (
             f"**What the people who left had in common most "
             f"was {top_name.lower()}.**")
         sentences.append(
-            "People may be asked why they are leaving, but "
-            "most don't say, and the reason is not in this "
-            "file — so nothing here comes from what people "
-            "said. Worked out from patterns in the file's "
-            "records, "
+            "The statistics point to why people leave. "
+            "Counted across the file, "
             f"{top_name.lower()} separated the people who "
             f"{verb} from the people who stayed most "
             "strongly.")
@@ -633,7 +628,7 @@ def _build_model_dataset(frame: pd.DataFrame, digest: str):
     the caller must not dress that up as a too-small
     file."""
     df = processed_frame(frame)
-    # The model's event (Addition 4B): when the file records
+    # The model's event (Addition 4B): when the file says
     # how people left, the model is trained on the VOLUNTARY
     # leavers only — predictions are about people leaving
     # voluntarily, and people who were involuntary are censored at the
@@ -912,8 +907,8 @@ def upload_board_numbers(frames: dict) -> dict:
 # What-if levers, scored natively on the upload model
 #
 # The Best-Fix machinery re-scores a person by rebuilding their
-# raw record through the built-in pipeline's feature
-# engineering — a people file has no such record. Here the same
+# raw row in the file through the built-in pipeline's feature
+# engineering — a people file has no such column. Here the same
 # five changes are applied directly to the upload model's own
 # feature rows: the model's "before" score IS the stored row's
 # score, so no rebuild gate is needed. The promotion lever can
@@ -977,7 +972,7 @@ def _score_row(models: dict, X_row: pd.DataFrame) -> float:
 
 def person_fix(frames: dict, models: dict, emp_id: int) -> dict:
     """One person's single changes on the one-year chance —
-    the same re-scoring the built-in records use."""
+    the same re-scoring the built-in file uses."""
     from .best_fix import cox_person_fix
     return cox_person_fix(frames, models, emp_id)
 
@@ -997,7 +992,7 @@ def person_fix_line(frames: dict, models: dict,
         f"{best['before'] * 100:.1f}% now and "
         f"{best['after'] * 100:.1f}% after that one change. "
         f"That after figure is the same person with just "
-        f"that one fact in their HR record changed and the "
+        f"that one column in their row in the file changed and the "
         f"percentage worked out again.")
 
 
@@ -1033,7 +1028,7 @@ def person_what_if(frames: dict, models: dict, emp_id: int,
             "pay": "their salary is already at or above "
                    "typical pay for their job level",
             "benefits": "their benefits package is already "
-                        "the richest in the records",
+                        "the richest in the file",
             "overtime": "they do not work regular overtime",
             "manager": "their manager's people already stay, or the team is too small to count",
         }
@@ -1131,10 +1126,7 @@ def render_counts_page(frames: dict) -> None:
         "column. Where the file says how each person left, "
         "voluntary means they decided to go and "
         "involuntary means the company ended it, and the "
-        "tables split the counts that way. People may be "
-        "asked why they are leaving, but most don't say, "
-        "and the reason is not in the file — so nothing "
-        "here comes from what people said.")
+        "tables split the counts that way.")
 
     total = len(df)
     left = int(df["Attrition"].sum())
@@ -1183,11 +1175,14 @@ def render_counts_page(frames: dict) -> None:
 
     table = group_leaving_table(df)
     if not table.empty:
-        st.subheader("Who left, by group")
+        st.subheader("Who left by group — age, race and gender")
         st.markdown(
-            "Each row counts the people in that group in "
-            "the file, how many left, and the percentage "
-            "who left. Gender and race come from those "
+            "Group here means age, race and gender — "
+            "nothing else. Each row counts the people in "
+            "that group in the file, how many left, and "
+            "the percentage who left — the people who "
+            "left in the group divided by everyone in the "
+            "group. Age, race and gender come from those "
             "columns in the file.")
         display = table.copy()
         display = display.rename(columns={

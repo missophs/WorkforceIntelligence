@@ -3,13 +3,13 @@
 A short narrative only: it adds plain meaning and does not
 repeat the reasons chart or the actions list, and there is
 no comparison with other people. Pressures and anchors come
-from the facts in their HR record — a manager whose other
+from the columns in their row in the file — a manager whose other
 people left voluntarily (counted), overtime, salary compared
 with typical pay for their job level, benefits in dollars,
-years in the job. People may be asked why they are leaving,
-but most don't say, and the reason is not in these records —
-so nothing here comes from what people said. There are no
-ratings or feeling scores. Salary and years in the job are
+years in the job. The statistics point to why: counted
+patterns across the file, applied to this one person as an
+assumption, not a known reason. There are no ratings or
+feeling scores. Salary and years in the job are
 leave-side facts only, never reasons someone stays.
 """
 from __future__ import annotations
@@ -123,7 +123,7 @@ def _pressure_clauses(emp_row, shap_series):
                            "their benefits package is worth "
                            f"${float(emp_row['BenefitsCost']):,.0f} "
                            "a year, at the low end of these "
-                           "records"))
+                           "file"))
     if int(emp_row.get("YearsAtCompany", 99)) < 2:
         candidates.append((strength("YearsAtCompany"),
                            "they are still in their first two "
@@ -135,7 +135,7 @@ def _pressure_clauses(emp_row, shap_series):
 
 
 def _anchor_clauses(emp_row, shap_series):
-    """Stay-side facts from the records only: their manager,
+    """Stay-side facts from the file only: their manager,
     benefits, and no regular overtime. Salary and years in
     the job are never stay reasons."""
     groups = _group_values(shap_series, emp_row)
@@ -182,12 +182,12 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers=None,
         sentences.append(lead + "; ".join(pressures) + ".")
     anchors = _anchor_clauses(emp_row, shap_series)
     if anchors:
-        sentences.append("On the stay side, in the records: "
+        sentences.append("On the stay side, in the file: "
                          + "; ".join(anchors) + ".")
     else:
         sentences.append(
             "On the stay side, nothing stands out in the "
-            "records as holding them here.")
+            "file as holding them here.")
     tier = str(emp_risk["RiskTier"])
     if tier == "High Risk":
         sentences.append(
@@ -208,8 +208,10 @@ def render_exit_story(frames, emp_id, emp_row, emp_risk,
                       shap_series) -> None:
     st.subheader("Their story in plain words")
     st.markdown(
-        "The facts in their HR record, told as a short "
-        "story. Nothing here comes from what they said — "
-        "people may be asked why they are leaving, but most "
-        "don't say, and the reason is not in these records.")
+        "The columns in their row in the file, told as a "
+        "short story.\n\n"
+        "The statistics point to why: a pattern counted "
+        "across the file, applied to this one person. "
+        "That is an assumption about this person, not a "
+        "known reason.")
     st.markdown(build_exit_story(emp_row, emp_risk, shap_series))
