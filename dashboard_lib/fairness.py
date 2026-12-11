@@ -1,19 +1,15 @@
-"""Fairness Audit tab.
+"""Fairness Audit tab (Dec 10 evening review, items 25-27).
 
-Structured as a formal audit report:
-  1. **Audit Summary** — traffic-light verdict on each of the three checks
-     (disparity, calibration, C-index gap) for each protected attribute.
-  2. **Demographic parity** — mean predicted risk and High-Risk flagging rate
-     by group, with the disparity ratio.
-  3. **Calibration within risk tiers** — actual vs predicted attrition rate
-     within each risk tier, per group.
-  4. **Discrimination (C-index per group)** — does the model rank equally
-     well for each group?
-
-All metrics are computed against the *fair* Cox model (gender, age
-and race excluded as inputs). We still audit because other features
-correlate with protected attributes — the "proxy discrimination"
-problem.
+Gender, age and race are never part of a person's percentage.
+This page still checks the predictions group by group, because
+other facts — salary, job level, years here — can quietly
+rebuild group patterns. The top of the page says, in plain
+words, what data the audit runs on, where the gender, age and
+race groups come from, what each of the three checks compares,
+and how the "times" numbers, the "points" gaps and the
+pass/flag limits are worked out, with a worked example using
+the actual numbers on the page. Every table repeats what it
+needs where it sits, with plain headings and nothing cut off.
 """
 from __future__ import annotations
 
@@ -26,36 +22,55 @@ from .config import (
     CHART_HIGHLIGHT,
     C_INDEX_GAP_FLAG,
     DISPARITY_FLAG,
+    HIGH_RISK_THRESHOLD,
+    MODERATE_RISK_THRESHOLD,
     PALETTE,
 )
-from .ui import direction_line, echarts_multi_html, group_heading, js_fn
+from .ui import direction_line, echarts_multi_html, group_heading, js_fn, table_style
 
+_HIGH_PCT = int(round(HIGH_RISK_THRESHOLD * 100))
+_MOD_PCT = int(round(MODERATE_RISK_THRESHOLD * 100))
 
-# Protected groupings we audit. Kept at module level so the summary section
-# and the detail sections stay in sync without a global variable.
+# The groupings we audit: (column in the data, the groups in
+# display order, the plain name shown on the page). The column
+# names themselves never render.
 _GROUPINGS = [
     ("GenderLabel", ["Female", "Male"], "Gender"),
-    ("AgeBracket", ["Young (<35)", "Mid (35-49)", "Senior (50+)"], "Age bracket"),
+    ("AgeBracket", ["Young (<35)", "Mid (35-49)", "Senior (50+)"], "Age group"),
     ("RaceLabel", ["White", "Black", "Hispanic or Latino", "Asian",
                    "Other or multiracial"], "Race"),
 ]
 
 _TIER_ORDER = ["High Risk", "Moderate Risk", "Low Risk"]
 
-# The plain line for a characteristic an uploaded file doesn't
-# carry (Dec 9, the upload-drives-everything build): the check
-# isn't run, and the page says so where the check would go.
+# The plain line for a grouping an uploaded file doesn't carry:
+# the check isn't run, and the page says so where the check
+# would go.
 _MISSING_LINES = {
     "GenderLabel": (
         "Gender — the file doesn't include a gender column, "
         "so that check isn't run."),
     "AgeBracket": (
-        "Age bracket — the file doesn't include an age "
+        "Age group — the file doesn't include an age "
         "column, so that check isn't run."),
     "RaceLabel": (
         "Race — the file doesn't include a race column, so "
         "that check isn't run."),
 }
+
+
+_DISPLAY_GROUPS = {
+    "Female": "Women",
+    "Male": "Men",
+    "Young (<35)": "Under 35",
+    "Mid (35-49)": "35 to 49",
+    "Senior (50+)": "50 and over",
+}
+
+
+def _display_group(value) -> str:
+    """A group value as printed on the page, in plain words."""
+    return _DISPLAY_GROUPS.get(str(value), str(value))
 
 
 def _actual_col(risk):
@@ -78,8 +93,7 @@ def _group_values(risk: pd.DataFrame, group_col: str,
     """The group values to audit, in the fixed list's order —
     plus any value the data itself carries beyond the fixed
     list (an uploaded file's own labels), appended in sorted
-    order. For the built-in frames the data's values are
-    exactly the fixed list, so nothing changes there."""
+    order."""
     present = [v for v in fixed if (risk[group_col] == v).any()]
     extras = sorted(
         set(risk[group_col].dropna().unique()) - set(fixed))
@@ -87,15 +101,32 @@ def _group_values(risk: pd.DataFrame, group_col: str,
 
 
 def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
-    """The audit scorecard as data: one row per protected
-    characteristic, with the three checks' values and PASS/FLAG
-    verdicts. The scorecard table and the page-top takeaway both
-    read from here, so they can never disagree.
+    """The audit scorecard as data: one row per group checked
+    (gender, age group, race), with the three checks' values
+    and Pass/Flag verdicts. The scorecard table and the
+    page-top takeaway both read from here, so they can never
+    disagree.
+
+    The three checks, and the flag lines this page uses
+    (config: DISPARITY_FLAG, CALIBRATION_GAP_FLAG_PP,
+    C_INDEX_GAP_FLAG):
+    1. Equal treatment — each group's average predicted chance
+       of leaving voluntarily within one year; the highest
+       group's average divided by the lowest group's. Flagged
+       above 1.25 times.
+    2. Predictions match reality — inside each risk group,
+       the percentage who actually left voluntarily against
+       the average predicted chance; the biggest difference,
+       in percentage points. Flagged above 10 points.
+    3. Equal accuracy — how well people are put in the right
+       order by risk within each group (0.5 is guessing, 1.0
+       is perfect); the gap between the best and worst group.
+       Flagged above 0.05.
     """
     rows = []
     for group_col, fixed_values, label in _present_groupings(risk):
         values = _group_values(risk, group_col, fixed_values)
-        # --- Disparity ratio (mean predicted risk max/min across groups) ---
+        # --- Highest average predicted chance / lowest ---
         means = [
             risk.loc[risk[group_col] == v, "AttritionProb1Yr"].mean()
             for v in values
@@ -106,7 +137,7 @@ def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
             "Flag" if disparity > DISPARITY_FLAG else "Pass"
         )
 
-        # --- Calibration gap (largest within-tier miscalibration in pp) ---
+        # --- Biggest predicted-vs-actual gap inside a risk group ---
         max_gap = 0.0
         for v in values:
             sub = risk[risk[group_col] == v]
@@ -122,7 +153,7 @@ def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
             "Flag" if max_gap > CALIBRATION_GAP_FLAG_PP else "Pass"
         )
 
-        # --- C-index gap between subgroups ---
+        # --- Accuracy-score gap between groups ---
         c_values = []
         for v in values:
             sub = risk[risk[group_col] == v]
@@ -140,7 +171,7 @@ def audit_summary_rows(risk: pd.DataFrame) -> list[dict]:
 
         rows.append(
             {
-                "Protected characteristic": label,
+                "Group checked": label,
                 "Highest average compared with lowest": f"{disparity:.2f} times",
                 "Unequal treatment": disparity_status,
                 "Biggest prediction gap": f"{max_gap:.1f} points",
@@ -162,24 +193,20 @@ _CHECK_NAMES = [
 
 
 def fairness_takeaway(risk: pd.DataFrame) -> str:
-    """The app-written takeaway at the top of the Fairness Audit tab.
-
-    Template text, computed verdicts — read from the same scorecard
-    rows the table below shows: how many of the six checks pass,
-    which check is flagged and for which characteristics, and the
-    biggest prediction gap behind a calibration flag.
-    """
+    """The app-written takeaway at the top of the Fairness
+    Audit tab: how many checks pass, which are flagged, and
+    what a flag means for using the percentages — read from
+    the same scorecard rows the table below shows."""
     rows = audit_summary_rows(risk)
     total = len(_CHECK_NAMES) * len(rows)
     flagged = [
-        (row["Protected characteristic"], plain)
+        (row["Group checked"], plain)
         for row in rows
         for column, plain in _CHECK_NAMES
         if row[column] == "Flag"
     ]
     passed = total - len(flagged)
-    char_names = [row["Protected characteristic"].lower()
-                  for row in rows]
+    char_names = [row["Group checked"].lower() for row in rows]
     if len(char_names) > 1:
         chars_txt = (", ".join(char_names[:-1])
                      + f" and {char_names[-1]}")
@@ -193,7 +220,7 @@ def fairness_takeaway(risk: pd.DataFrame) -> str:
     if not flagged:
         return (
             head + " No check is flagged: on this page's evidence "
-            "the model's predictions treat every group fairly."
+            "the predictions treat every group fairly."
         )
     flag_checks = sorted({plain for _, plain in flagged})
     flag_chars = sorted({char.lower() for char, _ in flagged})
@@ -204,86 +231,180 @@ def fairness_takeaway(risk: pd.DataFrame) -> str:
             for row in rows
         )
         return (
-            head + f" The flags are all on the same check — "
+            head + f" Every flag is on the same check — "
             f"**predictions match reality**, for "
-            f"{' and '.join(flag_chars)}: inside a risk group, "
-            f"what the model predicted for a group and what "
-            f"actually happened are far apart (biggest gap "
-            f"{gap:.0f} points). The equal-treatment and "
-            f"equal-accuracy checks pass for every characteristic. "
-            f"The flag is the audit doing its job — it marks where "
-            f"the model's numbers should not be trusted group by "
-            f"group."
+            f"{' and '.join(flag_chars)} — which means that "
+            f"inside a risk group, the percentage predicted "
+            f"for a group and the percentage who actually "
+            f"left voluntarily are far apart (biggest gap "
+            f"{gap:.0f} points; the detail is in the charts "
+            f"further down). The other two checks pass for "
+            f"every group: no group is singled out with "
+            f"higher percentages, and people are put in the "
+            f"right order by risk equally well for every "
+            f"group. A flag is the audit doing its job — it "
+            f"marks where a group's percentages should not be "
+            f"taken at face value until someone has looked "
+            f"closely."
         )
     listing = "; ".join(
         f"{plain} (for {char.lower()})" for char, plain in flagged)
     return (
-        head + f" The flags are on: {listing}. A flag marks where "
-        "the model's numbers should not be trusted group by group "
-        "until someone has looked closely."
+        head + f" The flags are on: {listing}. A flag marks "
+        "where the percentages should not be taken at face "
+        "value for that group until someone has looked "
+        "closely — the tables below show the numbers behind "
+        "each flag."
     )
+
+
+def _worked_example(risk: pd.DataFrame) -> str:
+    """A worked example in plain words, using this page's
+    actual numbers, so "times" and "points" are never just
+    labels."""
+    rows = audit_summary_rows(risk)
+    if not rows:
+        return ""
+    first = rows[0]
+    times = float(first["Highest average compared with lowest"].split()[0])
+    pct_higher = (times - 1) * 100
+    # The single biggest predicted-vs-actual gap on the page,
+    # with the two percentages it came from.
+    worst = None
+    for grouping in calibration_data(risk):
+        for g in grouping["groups"]:
+            for tier, actual, predicted in zip(
+                    _TIER_ORDER, g["actual"], g["predicted"]):
+                gap = abs(actual - predicted)
+                if worst is None or gap > worst[0]:
+                    worst = (gap, grouping["label"], g["group"],
+                             tier, actual, predicted)
+    example = (
+        f"**A worked example, from the numbers below.** "
+        f"For {first['Group checked'].lower()}, the highest "
+        f"group's average predicted chance is "
+        f"{times:.2f} times the lowest group's — that is, "
+        f"about {pct_higher:.0f}% higher, not "
+        f"{times:.2f} percentage points higher. The flag "
+        f"line is {DISPARITY_FLAG:.2f} times: a highest "
+        f"average more than 25% above the lowest average "
+        f"gets flagged.")
+    if worst is not None:
+        gap, label, group, tier, actual, predicted = worst
+        example += (
+            f" The biggest \"points\" gap on the page is for "
+            f"{_display_group(group)} ({label.lower()}) in the {tier} group: "
+            f"{actual:.1f}% actually left voluntarily "
+            f"against an average predicted chance of "
+            f"{predicted:.1f}% — a difference of "
+            f"{gap:.1f} percentage points, written as "
+            f"\"{gap:.1f} points\". The flag line there is "
+            f"{CALIBRATION_GAP_FLAG_PP:.0f} points.")
+    return example
 
 
 def render_fairness_audit(frames: dict) -> None:
     """Render the Fairness Audit tab."""
     risk = frames["risk"]
+    present = _present_groupings(risk)
 
     st.markdown(
         "Gender, age and race are never part of a person's "
         "percentage. This page still checks the predictions "
-        "group by group, because other facts — pay, job "
-        "level, years here — can quietly rebuild group "
-        "patterns. The risk groups here are the same High, "
-        "Moderate and Low Risk groups as on Why People "
-        "Leave and Risk Explorer.")
-    st.markdown(
-        "This page checks whether the predictions treat "
-        "groups fairly. Whether pay itself is fair is "
-        "checked in Pay Equity & Compensation Intelligence.")
-    present = _present_groupings(risk)
+        "group by group, because other facts in the records "
+        "— salary, job level, years here — can quietly "
+        "rebuild group patterns, and a percentage that is "
+        "fair on average can still be wrong for one group.")
     if not present:
         # An uploaded file with no gender, age or race column:
-        # no check can run. Say so, once per characteristic,
-        # and stop — the sections below would have nothing to
-        # audit.
+        # no check can run. Say so, once per grouping, and stop.
         for group_col, _values, _label in _missing_groupings(risk):
             st.markdown(_MISSING_LINES[group_col])
         return
 
-    # How this audit works (Dec 9 fix round, G): where the
-    # groups come from and what each of the three checks
-    # compares, in plain words, before any numbers. The group
-    # list names only the columns this data actually carries
-    # (all three in the built-in frames).
+    # How this audit works (Dec 10 evening, items 25-26):
+    # what data it runs on, where the groups come from, what
+    # each check compares, and how the numbers and the
+    # pass/flag limits are worked out — before any table.
     _names = [label.lower() for _c, _v, label in present]
     _groups_txt = (", ".join(_names[:-1]) + f" and {_names[-1]}"
                    if len(_names) > 1 else _names[0])
+    _source_bits = []
+    if any(c == "AgeBracket" for c, _v, _l in present):
+        _source_bits.append(
+            "age is grouped as under 35, 35 to 49, and 50 "
+            "and over, worked out from the age column")
+    if any(c == "RaceLabel" for c, _v, _l in present):
+        _source_bits.append(
+            "race uses the groups exactly as recorded in "
+            "the race column")
+    _source_txt = (
+        " " + "; ".join(_source_bits).capitalize() + "."
+        if _source_bits else "")
+    _missing_txt = ""
+    if _missing_groupings(risk):
+        _missing_txt = (
+            " In an uploaded file these columns are optional: "
+            "a check whose column the file doesn't include "
+            "isn't run, and the page says so where that check "
+            "would go.")
     st.subheader("How this audit works")
     st.markdown(
-        f"The groups come from columns in the people data: "
-        f"{_groups_txt}. The audit runs three "
-        "checks on each one:\n\n"
-        "- **Equal treatment** — the model gives every group a "
-        "similar average chance of leaving, so no group is "
-        "singled out.\n"
+        f"The audit runs on the same people records as every "
+        f"other page — each person's percentage chance of "
+        f"leaving voluntarily within one year, whether they "
+        f"actually left voluntarily, and their years here. "
+        f"The groups come from columns in those records: "
+        f"the {_groups_txt} column"
+        f"{'s' if len(present) > 1 else ''} in the file."
+        f"{_source_txt}{_missing_txt}\n\n"
+        "The risk groups used below are the same High, "
+        "Moderate and Low Risk groups as on Risk Explorer, "
+        "and they come from each person's percentage alone: "
+        f"**High Risk** is a chance of leaving voluntarily "
+        f"within one year above {_HIGH_PCT}%, **Moderate "
+        f"Risk** is above {_MOD_PCT}% up to {_HIGH_PCT}%, "
+        f"and **Low Risk** is at or below {_MOD_PCT}%. "
+        "Gender, age and race play no part in putting "
+        "anyone in a risk group.\n\n"
+        "Three checks are run for each grouping:\n\n"
+        "- **Equal treatment** — is any group singled out? "
+        "Each group's percentages are averaged, and the "
+        "highest group's average is divided by the lowest "
+        "group's average, giving a \"times\" number. "
+        f"**Flag** if it is above {DISPARITY_FLAG:.2f} "
+        "times, **Pass** otherwise.\n"
         "- **Predictions match reality** — inside each risk "
-        "group, what the model predicted for a group matches "
-        "the percentage of its people who left voluntarily.\n"
-        "- **Equal accuracy** — the model ranks people by risk "
-        "just as well for one group as for another."
+        "group, does the average predicted chance match "
+        "the percentage who actually left voluntarily? The "
+        "biggest difference for the grouping, in "
+        "percentage points (\"points\"), is the number "
+        f"shown. **Flag** if it is above "
+        f"{CALIBRATION_GAP_FLAG_PP:.0f} points.\n"
+        "- **Equal accuracy** — are people put in the right "
+        "order by risk equally well for every group? Each "
+        "group gets an accuracy score (0.5 is guessing, "
+        "1.0 is perfect) and the gap between the best and "
+        f"worst group is shown. **Flag** if the gap is "
+        f"above {C_INDEX_GAP_FLAG:.2f}.\n\n"
+        "Those flag lines are the lines this page uses to "
+        "decide when someone should look closer. They are "
+        "a prompt to look, not a legal test and not proof "
+        "of unfairness on their own."
     )
+    example = _worked_example(risk)
+    if example:
+        st.markdown(example)
+    st.markdown(
+        "This page checks whether the predictions treat "
+        "groups fairly. Whether pay itself is fair is "
+        "checked in Pay Equity & Compensation Intelligence.")
 
     st.info(fairness_takeaway(risk))
 
     _render_audit_summary(risk)
-
-    st.divider()
     _render_parity_section(risk)
-
-    st.divider()
     _render_calibration_section(risk)
-
-    st.divider()
     _render_c_index_section(risk)
 
 
@@ -291,58 +412,87 @@ def render_fairness_audit(frames: dict) -> None:
 # Audit Summary (the "headline report" view)
 # ---------------------------------------------------------------------------
 
-def _render_audit_summary(risk: pd.DataFrame) -> None:
-    """Top-of-tab scorecard: one row per protected attribute × three checks.
+# What the summary table's headings say on the page. The
+# scorecard's internal column names stay as they were (the Ask
+# Chat answer reads them); only the printed headings change.
+_SUMMARY_HEADINGS = {
+    "Group checked": "Group checked",
+    "Highest average compared with lowest":
+        "Highest average chance vs lowest",
+    "Unequal treatment": "Treats groups alike?",
+    "Biggest prediction gap": "Biggest predicted-vs-actual gap",
+    "Predictions match reality": "Predictions match reality?",
+    "Accuracy gap": "Accuracy gap",
+    "Accuracy is equal": "Equally accurate?",
+}
 
-    Gives a decision-maker a single-screen verdict before they dive into the
-    detail sections below.
-    """
+
+def _render_audit_summary(risk: pd.DataFrame) -> None:
+    """Top-of-page scorecard: one row per grouping, the three
+    checks side by side, every column fully visible."""
     st.subheader("Audit summary")
     st.markdown(
-        "Each row is one characteristic — gender, age group "
-        "or race — with the three checks on it. **Pass** "
-        "means inside the usual fairness limit; **Flag** "
-        "means someone should look closely before acting on "
-        "individual percentages.")
-    summary_df = pd.DataFrame(audit_summary_rows(risk))
+        "Each row is one grouping — gender, age group or "
+        "race, from the columns in the records — with the "
+        "three checks on it, in the same order as \"How "
+        "this audit works\" above. **Pass** means inside "
+        "this page's flag line; **Flag** means someone "
+        "should look closely before acting on individual "
+        "percentages for that group. The tables further "
+        "down show the numbers behind each row.")
+    summary_df = pd.DataFrame(audit_summary_rows(risk))[
+        list(_SUMMARY_HEADINGS)].rename(columns=_SUMMARY_HEADINGS)
 
-    # Colour the verdict cells so PASS/FLAG jump out.
-    def _colour(val: str) -> str:
+    # Tint the verdict cells so Pass/Flag jump out; the words
+    # carry the meaning and the text stays the one colour
+    # (never colour alone).
+    def _tint(val: str) -> str:
         if val == "Flag":
-            return "background-color: #FFEBEE; color: #B71C1C; font-weight: 600"
+            return "background-color: #FFEBEE; color: #31333F; font-weight: 700"
         if val == "Pass":
-            return "background-color: #E8F5E9; color: #1B5E20; font-weight: 600"
-        return ""
+            return "background-color: #E8F5E9; color: #31333F; font-weight: 700"
+        return "color: #31333F"
 
     styled = summary_df.style.map(
-        _colour,
+        _tint,
         subset=[
-            "Unequal treatment",
-            "Predictions match reality",
-            "Accuracy is equal",
+            "Treats groups alike?",
+            "Predictions match reality?",
+            "Equally accurate?",
         ],
     )
-    st.dataframe(styled, hide_index=True, use_container_width=True)
+    table_style()
+    st.table(styled.hide(axis="index"))
 
-    # A characteristic the file doesn't carry gets its plain
-    # line here, where its row would have gone.
+    # A grouping the file doesn't carry gets its plain line
+    # here, where its row would have gone.
     for group_col, _values, _label in _missing_groupings(risk):
         st.markdown(_MISSING_LINES[group_col])
 
 
 # ---------------------------------------------------------------------------
-# Demographic parity
+# Equal treatment, group by group
 # ---------------------------------------------------------------------------
 
 def _render_parity_section(risk: pd.DataFrame) -> None:
-    """Per-group mean predicted risk, actual attrition rate, and High-Risk share."""
+    """Per-group average predicted chance, percentage who left
+    voluntarily, and share in the High Risk group."""
     st.subheader("Does the prediction treat every group alike?")
     st.markdown(
-        "The average predicted chance should be similar "
-        "across groups. If the highest group's average is "
-        "more than 1.25 times the lowest group's, that is "
-        "flagged for a closer look.")
-    for group_col, _values, label in _present_groupings(risk):
+        "One table for each grouping, one row for each "
+        "group in it. \"People\" is how many people in the "
+        "records are in the group. \"Percentage who left "
+        "voluntarily\" is counted from the records. "
+        "\"Average predicted chance of leaving\" is the "
+        "average of each person's percentage chance of "
+        "leaving voluntarily within one year. \"Percentage "
+        f"in High Risk group\" is the share of the group "
+        f"whose percentage is above {_HIGH_PCT}%. The "
+        "average predicted chance should be similar across "
+        "groups: if the highest group's average is more "
+        f"than {DISPARITY_FLAG:.2f} times the lowest "
+        "group's, that is flagged for a closer look.")
+    for group_col, fixed_values, label in _present_groupings(risk):
         agg = (
             risk.groupby(group_col)
             .agg(
@@ -353,9 +503,15 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
             )
             .reset_index()
         )
+        # Fixed display order (women then men, youngest age
+        # group first, and so on), not alphabetical.
+        order = {v: i for i, v in enumerate(
+            _group_values(risk, group_col, fixed_values))}
+        agg = agg.sort_values(
+            group_col, key=lambda s: s.map(order)).reset_index(drop=True)
         disparity = agg["MeanPredProb"].max() / agg["MeanPredProb"].min()
         verdict = (
-            "— flagged, above 1.25 times"
+            f"— flagged, above {DISPARITY_FLAG:.2f} times"
             if disparity > DISPARITY_FLAG
             else "— within the limit")
 
@@ -366,8 +522,6 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
             f"{verdict}."
         )
 
-        # Format as strings so we can round to the precision the reader cares
-        # about without losing sortability inside a single session.
         display = agg.copy()
         display["ActualAttrRate"] = (
             (display["ActualAttrRate"] * 100).round(1).astype(str) + "%"
@@ -376,32 +530,32 @@ def _render_parity_section(risk: pd.DataFrame) -> None:
         display["HighRiskRate"] = (
             (display["HighRiskRate"] * 100).round(1).astype(str) + "%"
         )
+        # The first column is headed with the plain grouping
+        # name — never the raw column name from the data.
+        display[group_col] = display[group_col].map(_display_group)
         display = display.rename(
             columns={
+                group_col: label,
                 "n": "People",
                 "ActualAttrRate": "Percentage who left voluntarily",
                 "MeanPredProb": "Average predicted chance of leaving",
                 "HighRiskRate": "Percentage in High Risk group",
             }
         )
-        st.dataframe(display, hide_index=True, use_container_width=True)
+        table_style()
+        st.table(display.style.hide(axis="index"))
 
 
 # ---------------------------------------------------------------------------
-# Calibration
+# Predictions match reality, group by group
 # ---------------------------------------------------------------------------
 
 def calibration_data(risk: pd.DataFrame) -> list[dict]:
-    """The calibration figures as data, one entry per grouping.
-
-    For every protected group: the share who actually left and
-    the model's average predicted chance, within each risk tier
-    (High / Moderate / Low), the group's headcount, and the
-    largest actual-vs-predicted gap in percentage points. The
-    charts and the in-words caption both read from here, and
-    the figures tests pin these numbers against the frames
-    directly — the same values the old static figure plotted.
-    """
+    """The predicted-vs-actual figures as data, one entry per
+    grouping: for every group, the percentage who actually
+    left voluntarily and the average predicted chance, inside
+    each risk group, the headcount, and the largest gap in
+    percentage points."""
     out = []
     for group_col, fixed_values, label in _present_groupings(risk):
         values = _group_values(risk, group_col, fixed_values)
@@ -432,19 +586,13 @@ def calibration_data(risk: pd.DataFrame) -> list[dict]:
 
 
 def _calibration_echarts_options(group: dict) -> dict:
-    """One group's calibration mini-chart (ECharts).
+    """One group's predicted-vs-actual mini-chart.
 
-    Actual vs predicted bars for the three risk tiers, on the
-    same fixed 0–80% scale the static figure used (an honest
-    scale: every group, every grouping, directly comparable).
-    Values sit on the bars (D3 skill: direct labels, no
-    legend-hunting — the two series are also in the legend and
-    the hover tooltip spells out both numbers). The biggest
-    gap rides as the chart's subtitle, green under the flag
-    line, red over it — the same annotation the static figure
-    carried, and the colour never carries the meaning alone:
-    the number is printed.
-    """
+    Actual vs predicted bars for the three risk groups, on
+    the same fixed 0-100% scale for every group so they can
+    be compared directly. Values sit on the bars; the biggest
+    gap is printed under the title with the flag line named,
+    so the meaning never rests on colour alone."""
     gap = group["max_gap_pp"]
     flagged = gap > CALIBRATION_GAP_FLAG_PP
     pct_label = js_fn(
@@ -452,38 +600,41 @@ def _calibration_echarts_options(group: dict) -> dict:
         "Number(p.value).toFixed(1) + '%'; }")
     return {
         "title": {
-            "text": (f"{group['group']} "
-                     f"(number of people: {group['n']:,})"),
-            "subtext": f"Biggest gap: {gap:.1f} points",
+            "text": (f"{_display_group(group['group'])} "
+                     f"({group['n']:,} people)"),
+            "subtext": (
+                f"Biggest gap: {gap:.1f} points"
+                + (f" — over the {CALIBRATION_GAP_FLAG_PP:.0f}-point "
+                   "flag line" if flagged else
+                   f" — under the {CALIBRATION_GAP_FLAG_PP:.0f}-point "
+                   "flag line")),
             "left": "center",
             "textStyle": {"fontSize": 13, "color": "#31333F"},
-            "subtextStyle": {
-                "fontSize": 12,
-                "color": "#B71C1C" if flagged else "#1B5E20",
-            },
+            "subtextStyle": {"fontSize": 12, "color": "#31333F"},
         },
         "tooltip": {
             "trigger": "axis",
             "axisPointer": {"type": "shadow"},
             "formatter": js_fn(
-                "function (ps) { var out = ps[0].name + ' Risk'; "
+                "function (ps) { var out = ps[0].name + ' Risk group'; "
                 "ps.forEach(function (p) { out += '<br/>' + "
                 "p.seriesName + ': ' + Number(p.value).toFixed(1) "
                 "+ '%'; }); return out; }"),
         },
         "legend": {
-            "data": ["Actual", "Predicted"],
+            "data": ["Actually left voluntarily",
+                     "Predicted to leave"],
             "bottom": 0,
-            "textStyle": {"fontSize": 11},
+            "textStyle": {"fontSize": 11, "color": "#31333F"},
         },
         "grid": {
-            "left": "3%", "right": "4%", "top": 58, "bottom": 46,
+            "left": "3%", "right": "4%", "top": 54, "bottom": 44,
             "containLabel": True,
         },
         "xAxis": {
             "type": "category",
-            "data": ["High", "Mod.", "Low"],
-            "axisLabel": {"fontSize": 11},
+            "data": ["High", "Moderate", "Low"],
+            "axisLabel": {"fontSize": 11, "color": "#31333F"},
         },
         "yAxis": {
             "type": "value",
@@ -491,15 +642,16 @@ def _calibration_echarts_options(group: dict) -> dict:
             "max": 100,
             "axisLabel": {
                 "fontSize": 11,
+                "color": "#31333F",
                 "formatter": js_fn(
                     "function (v) { return v + '%'; }"),
             },
-            "name": "Percentage who left",
-            "nameTextStyle": {"fontSize": 11},
+            "name": "Percentage who left voluntarily",
+            "nameTextStyle": {"fontSize": 11, "color": "#31333F"},
         },
         "series": [
             {
-                "name": "Actual",
+                "name": "Actually left voluntarily",
                 "type": "bar",
                 "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "data": [round(v, 1) for v in group["actual"]],
@@ -511,7 +663,7 @@ def _calibration_echarts_options(group: dict) -> dict:
                 },
             },
             {
-                "name": "Predicted",
+                "name": "Predicted to leave",
                 "type": "bar",
                 "emphasis": {"itemStyle": {"color": CHART_HIGHLIGHT, "borderColor": "#10243E", "borderWidth": 1}},
                 "data": [round(v, 1) for v in group["predicted"]],
@@ -527,57 +679,74 @@ def _calibration_echarts_options(group: dict) -> dict:
 
 
 def _render_calibration_section(risk: pd.DataFrame) -> None:
-    """Actual vs predicted attrition rate within each risk tier, per group."""
+    """Actual vs predicted, inside each risk group, per group."""
     st.subheader("Do the predictions match what happened, group by group?")
     st.markdown(
-        "Inside each risk group, the predicted chance "
-        "should match the percentage who left voluntarily. A "
-        "large gap for one group means the percentage "
-        "cannot be trusted for that group, even if it looks "
-        "right for everyone overall.")
+        "Each small chart is one group from the records — "
+        "the grouping is named above its charts — and "
+        "inside it, the three risk groups (High Risk is a "
+        f"predicted chance above {_HIGH_PCT}%, Moderate "
+        f"Risk above {_MOD_PCT}% up to {_HIGH_PCT}%, Low "
+        f"Risk at or below {_MOD_PCT}%). For each risk "
+        "group, one bar is the percentage who actually "
+        "left voluntarily, counted from the records, and "
+        "the other is the average predicted chance. The "
+        "two bars should be close: a large gap for one "
+        "group means the percentage cannot be trusted for "
+        "that group, even if it looks right for everyone "
+        "overall. The gap is measured in percentage "
+        f"points, and over {CALIBRATION_GAP_FLAG_PP:.0f} "
+        "points is flagged.")
     direction_line(
         "Hover over a bar to find out the percentage who "
         "left voluntarily and the percentage predicted.")
-    # Interactive ECharts small multiples (one mini-chart per
-    # group value, hover for exact figures, values on the bars)
-    # — these replaced static figures, which the reader could
-    # neither hover nor question.
     for grouping in calibration_data(risk):
+        group_heading(grouping["label"])
         echarts_multi_html(
             [{"options": _calibration_echarts_options(g)}
              for g in grouping["groups"]],
-            chart_height_px=300,
+            chart_height_px=280,
             per_row=min(2, len(grouping["groups"])),
         )
         worst = max(grouping["groups"],
                     key=lambda g: g["max_gap_pp"])
         verdict = (
-            "over the 10-point flag line, so this grouping needs "
-            "a closer look"
+            f"over the {CALIBRATION_GAP_FLAG_PP:.0f}-point flag "
+            "line, so this grouping needs a closer look"
             if worst["max_gap_pp"] > CALIBRATION_GAP_FLAG_PP
-            else "under the 10-point flag line")
+            else f"under the {CALIBRATION_GAP_FLAG_PP:.0f}-point "
+                 "flag line")
         st.markdown(
             f"In words — {grouping['label']}: the biggest gap "
-            f"between what the model predicted and what actually "
-            f"happened is {worst['max_gap_pp']:.1f} points, for "
-            f"{worst['group']}, {verdict}."
+            f"between what was predicted and what actually "
+            f"happened is {worst['max_gap_pp']:.1f} points, "
+            f"for {_display_group(worst['group'])}, {verdict}."
         )
 
 
 # ---------------------------------------------------------------------------
-# C-index per group
+# Equal accuracy, group by group
 # ---------------------------------------------------------------------------
 
 def _render_c_index_section(risk: pd.DataFrame) -> None:
-    """Does the model rank employees equally well for every demographic group?"""
+    """Are people put in the right order by risk equally well
+    for every group?"""
     st.subheader("Is the prediction equally accurate for every group?")
     st.markdown(
         "The accuracy score says how well people are put "
-        "in the right order by risk — most likely to leave "
-        "voluntarily at the top. Half is guessing; 1.0 is "
-        "perfect. A gap bigger than 0.05 between groups "
-        "means one group would be missed more often.")
-    # Overall C-index as a reference point for the per-group values.
+        "in the right order by risk. In plain terms: take "
+        "pairs of people in the records where one left "
+        "voluntarily sooner than the other, and ask how "
+        "often the person who left sooner was the one "
+        "given the higher percentage. Half (0.5) is "
+        "guessing; 1.0 is perfect, every pair in the right "
+        "order. One table for each grouping, one row for "
+        "each group in it, with how many people the score "
+        "is worked out from. A gap bigger than "
+        f"{C_INDEX_GAP_FLAG:.2f} between the best and "
+        "worst group in a grouping is flagged, because "
+        "that group would be missed more often.")
+    # Overall accuracy score as a reference point.
     c_all = concordance_index(
         risk["SurvivalTime"].to_numpy(),
         -risk["CoxHazardScore"].to_numpy(),
@@ -589,10 +758,12 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
         rows = []
         for gval in values:
             sub = risk[risk[group_col] == gval]
-            # Require a meaningful sample to report a C-index.
+            # Require a meaningful sample to report a score.
             if len(sub) < 20:
                 rows.append(
-                    {"Group": gval, "People": len(sub), "Accuracy score": "—", "How well it ranks": "Too few people"}
+                    {label: _display_group(gval), "People": len(sub),
+                     "Accuracy score": "—",
+                     "How well it ranks": "Too few people to tell"}
                 )
                 continue
             c = concordance_index(
@@ -606,13 +777,16 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
                 else "Fairly well" if c >= 0.60
                 else "Poorly")
             rows.append(
-                {"Group": gval, "People": len(sub), "Accuracy score": f"{c:.3f}", "How well it ranks": rating}
+                {label: _display_group(gval), "People": len(sub),
+                 "Accuracy score": f"{c:.3f}",
+                 "How well it ranks": rating}
             )
 
         numeric = [float(r["Accuracy score"]) for r in rows if r["Accuracy score"] != "—"]
         gap = (max(numeric) - min(numeric)) if len(numeric) >= 2 else 0.0
         verdict = (
-            "— flagged, above 0.05" if gap > C_INDEX_GAP_FLAG
+            f"— flagged, above {C_INDEX_GAP_FLAG:.2f}"
+            if gap > C_INDEX_GAP_FLAG
             else "— within the limit")
 
         group_heading(label)
@@ -620,4 +794,5 @@ def _render_c_index_section(risk: pd.DataFrame) -> None:
             f"Accuracy score for everyone: {c_all:.3f}. "
             f"Gap between groups: {gap:.3f} {verdict}."
         )
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        table_style()
+        st.table(pd.DataFrame(rows).style.hide(axis="index"))

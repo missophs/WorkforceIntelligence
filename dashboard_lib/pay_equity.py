@@ -4,9 +4,9 @@ Pay gets a full audit of its own in the separate Pay Equity &
 Compensation Intelligence app, so this page deliberately keeps
 only the summary:
 
-  1. Where people sit against their pay band — how many are
-     paid below the middle of their band, as a leaving-risk
-     signal. (What fixing pay would cost is NOT here: that
+  1. Where people's salary sits against typical pay for
+     their job level — how many are paid below that typical
+     figure, as a leaving-risk signal. (What fixing pay would cost is NOT here: that
      lives in the Pay Equity app, and Melissa called the
      duplicate redundant — Dec 9 fix round, H.)
   2. A short section on pay's role as part of why people left —
@@ -16,10 +16,14 @@ only the summary:
 
 The detailed band tables, group workings and fix lists that used
 to live here duplicated the other app and are gone. Everything
-shown is computed live from the processed frame — each employee's
-pay band (set by their department and job level) was recorded when
-the example data was generated, and ``CompaRatio`` is their monthly
-pay divided by the middle of that band.
+shown is computed live from the records. Typical pay for a
+job level is the middle salary of the people at that job
+level in these records; internally ``CompaRatio`` is a
+person's salary divided by that middle figure, and the
+middle figure is what HR calls the middle of the pay band.
+Employees do not know their pay bands, so the page leads
+with salary and typical pay and defines the band term once,
+plainly.
 
 The measures used here (compa-ratio, band position) were inspired by
 the open-source hr-people-analytics-pipeline by gastonjrodriguez
@@ -34,9 +38,10 @@ import streamlit as st
 def pay_fix_numbers(df: pd.DataFrame) -> dict:
     """The headline cost-to-fix figures, computed from the frame.
 
-    For each person paid below the middle of their band (compa-ratio
-    under 1.00), the yearly cost of the fix is the monthly gap to the
-    band's middle times 12. Also returns the whole yearly pay bill so
+    For each person paid a salary below typical pay for
+    their job level (the middle salary at that level in
+    these records), the yearly cost of a salary increase up
+    to that typical figure is the monthly gap times 12. Also returns the whole yearly pay bill so
     the cost can be read as a share of it. The Pay & Equity tab and
     the Ask the Data chat both read from here, so the two can never
     quote different figures.
@@ -60,13 +65,19 @@ def render_pay_equity(frames: dict) -> None:
     df = frames["df"]
 
     st.markdown(
-        "Where pay sits against the middle of each pay band "
-        "— one of the hard facts behind who left voluntarily. "
-        "Below the middle means paid less than the middle "
-        "figure the company set for that job and level.")
+        "Where each person's salary sits compared with "
+        "typical pay for their job level — one of the hard "
+        "facts behind who left voluntarily. Typical pay "
+        "means the middle salary of the people at that job "
+        "level in these records: half the people at the "
+        "level earn more than it, half earn less. HR calls "
+        "that middle figure the middle of the pay band; "
+        "employees are not usually told their band, which "
+        "is why this page talks about salary and typical "
+        "pay. The salaries and job levels come from the "
+        "records file, one row per person.")
     _render_band_position(df)
 
-    st.divider()
     _render_pay_and_leaving()
 
     # The pointer to the full audit — Melissa's exact wording,
@@ -86,27 +97,39 @@ def render_pay_equity(frames: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def _render_band_position(df: pd.DataFrame) -> None:
-    """Where people sit against their pay band — the
-    leaving-risk signal this page keeps (Dec 9 fix round, H).
+    """Where people's salary sits against typical pay for
+    their job level — the leaving-risk signal this page
+    keeps (Dec 9 fix round, H).
 
-    The share of people paid below the middle of their band
-    (compa-ratio under 1.00). No dollars: what it would cost
-    to fix pay is worked out in the Pay Equity app, and
-    showing it here as well was redundant.
+    The count and share of people still here whose salary
+    is below the middle salary at their job level in these
+    records. No dollars: what a salary increase would cost
+    is worked out in the Pay Equity app, and showing it
+    here as well was redundant.
     """
-    st.subheader("Where people sit against their pay band")
+    st.subheader(
+        "Salary compared with typical pay for their job level")
     numbers = pay_fix_numbers(df)
     people = numbers["people"]
     total = int((df["Attrition"] != 1).sum()) if "Attrition" in df else len(df)
     share = people / total * 100 if total else 0.0
 
-    st.metric("People still here paid below the middle of their band",
-              f"{people:,}")
+    st.metric(
+        "People still here paid below typical pay for their "
+        "job level",
+        f"{people:,}")
     st.markdown(
-        f"That is {share:.1f}% of everyone still here. "
-        "Sitting below the middle of the band is one of the "
-        "facts that separated the people who left voluntarily "
-        "from the people who stayed.")
+        f"That is {share:.1f}% of the {total:,} people "
+        "still here. How it is counted: each person still "
+        "here has their salary in the records compared with "
+        "the middle salary of everyone at their job level "
+        "in these records, and this counts the people whose "
+        "salary is under that middle figure. Being paid "
+        "below typical pay for their job level is one of "
+        "the facts that separated the people who left "
+        "voluntarily from the people who stayed — salary "
+        "is on the leaving side, which is why it is checked "
+        "here.")
 
 def _render_pay_and_leaving() -> None:
     """Pay's role as part of why people left — the summary version.
@@ -116,11 +139,16 @@ def _render_pay_and_leaving() -> None:
     detailed audit workings live in the other app (see the bottom
     of this page).
     """
-    st.subheader("Pay is part of why people left")
+    st.subheader("Salary is part of why people left")
     st.markdown(
-        "Nobody was asked why they left. In the records, "
-        "pay below the band middle is one of the facts the "
-        "people who left voluntarily had in common — see "
-        "Why People Leave for the full list, and Risk "
-        "Explorer for one person's facts. People paid "
-        "below their band are the first group to review.")
+        "People may be asked why they are leaving, but "
+        "most don't say, and the reason is not in these "
+        "records — so nothing here comes from what people "
+        "said. Worked out from patterns in the records, a "
+        "salary below typical pay for their job level is "
+        "one of the facts the people who left voluntarily "
+        "had in common — see Why People Leave for the full "
+        "list, and Risk Explorer for the facts in one "
+        "person's HR record. People paid below typical "
+        "pay for their job level are the first group to "
+        "review for a salary increase.")

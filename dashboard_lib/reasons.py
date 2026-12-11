@@ -1,18 +1,24 @@
-"""Grouped reasons — hard records only (Dec 10, 2026 round).
+"""Grouped reasons — hard records only (Dec 10, 2026 evening round).
 
-Reasons are worked out from patterns: everyone who left
-voluntarily, everyone who stayed, and what the leavers had in
-common. Nobody was asked. Every fact behind a reason is a
-hard record a company holds — years in the job, pay, pay
-against the band middle, department, role, level, overtime,
-benefits cost in dollars, and each manager's counted leaving
-rate (how many of that manager's other people left
+People may be asked why they are leaving, but most don't say,
+and the reason is not in these records — so nothing here comes
+from what people said. Reasons are worked out from patterns in
+the records: everyone who left voluntarily, everyone who
+stayed, and what the leavers had in common. Every fact behind
+a reason is a fact in their HR record — years in the job,
+salary, salary compared with typical pay for their job level
+(typical pay is the middle, or median, salary among people at
+that job level in these records), department, role, level,
+overtime, benefits cost in dollars, and each manager's counted
+leaving rate (how many of that manager's other people left
 voluntarily). There are no ratings or feeling scores anywhere.
 
 Protected characteristics (age, gender, race) are never
 reasons; they are checked on the Fairness Audit page. Job
 level may push toward leaving but never appears as a reason
-someone stays.
+someone stays. Salary is a leave-side fact only: monthly pay,
+salary compared with typical pay, and years in the job are
+never presented as reasons someone stays.
 """
 from __future__ import annotations
 
@@ -27,48 +33,54 @@ PROTECTED_KEYS = ("Age", "Gender", "Race")
 PUSH_EXCLUDED_KEYS = ("Age",)
 
 PERCENTAGE_REASONS_SENTENCE = (
-    "The percentage tells you how likely someone is to "
-    "leave. The reasons tell you why — and they're "
-    "different for every person, because they're worked "
-    "out from that person's own facts."
+    "The percentage tells you how likely someone is to leave "
+    "voluntarily within one year. The reasons tell you why — "
+    "and they are different for every person, because they are "
+    "worked out from the facts in their HR record: their "
+    "salary, their overtime, how long they have been in the "
+    "job, their benefits, and how many of their manager's "
+    "other people left voluntarily."
 )
 
 # How we know, in plain words — shown wherever reasons appear.
 HOW_WE_KNOW_REASONS = (
-    "Nobody was asked why they might leave. These reasons "
-    "are worked out from patterns in the records: everyone "
-    "who left voluntarily, everyone who stayed, and what the "
-    "leavers had in common. Every fact is a hard record — "
-    "years in the job, pay, overtime, benefits cost, and "
-    "how many of each manager's other people left "
-    "voluntarily. There are no ratings and no survey scores."
+    "People may be asked why they are leaving, but most don't "
+    "say, and the reason is not in these records — so nothing "
+    "here comes from what people said. These reasons are "
+    "worked out from patterns in the records: everyone who "
+    "left voluntarily, everyone who stayed, and what the "
+    "leavers had in common. Every fact is a fact in their HR "
+    "record — their salary, their overtime, how long they "
+    "have been in the job, what their benefits cost, and how "
+    "many of each manager's other people left voluntarily. "
+    "There are no ratings and no survey scores."
 )
 
 MANAGER_GROUP_KEY = "Their manager"
 MANAGER_FEATURES = ("ManagerLeaveRate",)
 
-# The stay side may only show hard facts that can hold
-# someone here. The same factors cut both ways: a manager
-# whose people stay holds people here; a manager whose
-# people keep leaving voluntarily pushes them out. Good pay,
-# benefits and no regular overtime hold; the reverse pushes.
+# The stay side may only show hard facts that can hold someone
+# here: their manager (a manager whose people stay holds
+# people; a manager whose people keep leaving voluntarily
+# pushes them out), richer benefits, and no regular overtime
+# (good work-life balance holds; regular overtime, its
+# opposite in the records, pushes). Salary, salary compared
+# with typical pay, and years in the job are leave-side only
+# and never appear here.
 HOLDING_ALLOWED_KEYS = (
     MANAGER_GROUP_KEY,
-    "MonthlyIncome",
-    "CompaRatio",
     "BenefitsCost",
     "OverTime",
-    "YearsAtCompany",
 )
 HOLDING_ALLOWED_NAMES = (
-    "Their manager", "Monthly pay", "Pay against the band middle",
-    "Benefits cost", "Works overtime", "Years in this job",
+    "Their manager", "Benefits cost", "Works overtime",
 )
 
-# Published research on why people stay (item 18 refresh:
-# every figure verified at the publisher's own page; source
-# and year on each line). Research about people generally —
-# never this company's numbers, never a person's scores.
+# Published research on why employees stay (every figure
+# verified at the publisher's own page; source and year on
+# each line). Research about people generally — never this
+# company's numbers, never a person's scores. Monthly pay is
+# deliberately not here: salary is a leave-side fact.
 STAY_RESEARCH = (
     ("Their manager",
      "45% of employees say a good relationship with their "
@@ -82,10 +94,7 @@ STAY_RESEARCH = (
      "Where people rate the culture good or excellent, 15% "
      "are looking for a new job or soon will be; where they "
      "rate it poor or terrible, 57% are. (SHRM, 2024)"),
-    ("Monthly pay",
-     "63% of people who quit in 2021 said low pay was one of "
-     "the reasons. (Pew Research Center, 2022)"),
-    ("Benefits cost",
+    ("Benefits",
      "Health insurance is the benefit people name most often "
      "when deciding whether to stay or leave — 72% name it, "
      "and 62% name a retirement savings plan. "
@@ -115,8 +124,8 @@ STAY_FACTORS = tuple(dict.fromkeys(
 _REASON_LABELS = {
     "ManagerLeaveRate": "Their manager",
     "BenefitsCost": "Benefits cost",
-    "MonthlyIncome": "Monthly pay",
-    "CompaRatio": "Pay against the band middle",
+    "MonthlyIncome": "Salary",
+    "CompaRatio": "Salary compared with typical pay for their job level",
     "OverTime": "Works overtime",
     "YearsAtCompany": "Years in this job",
     "JobLevel": "Job level",
@@ -134,14 +143,54 @@ def _years_text(value) -> str:
 
 
 def _money_text(value) -> str:
-    return f"${float(value):,.0f}"
+    return f"${float(value):,.0f} a month"
+
+
+def typical_pay(emp_row: pd.Series) -> float | None:
+    """Typical pay for this person's job level, in dollars a
+    month: the middle (median) salary among people at that
+    job level in these records. The records carry that middle
+    figure per person; where it is absent it is recovered
+    from the person's salary and their salary-compared-with-
+    typical figure. ``None`` when neither is available."""
+    midpoint = emp_row.get("BandMidpoint")
+    try:
+        if midpoint is not None and float(midpoint) > 0:
+            return float(midpoint)
+    except (TypeError, ValueError):
+        pass
+    try:
+        ratio = float(emp_row.get("CompaRatio"))
+        income = float(emp_row.get("MonthlyIncome"))
+    except (TypeError, ValueError):
+        return None
+    if ratio > 0:
+        return income / ratio
+    return None
+
+
+def salary_vs_typical_text(emp_row: pd.Series) -> str:
+    """This person's salary against typical pay for their job
+    level, in plain words with the dollars: e.g. "92% of
+    typical pay for their job level ($3,830 against typical
+    $4,165 a month)"."""
+    try:
+        ratio = float(emp_row.get("CompaRatio"))
+    except (TypeError, ValueError):
+        return ""
+    text = f"{ratio * 100:.0f}% of typical pay for their job level"
+    typical = typical_pay(emp_row)
+    income = emp_row.get("MonthlyIncome")
+    if typical and income is not None:
+        text += (f" (${float(income):,.0f} against typical "
+                 f"${typical:,.0f} a month)")
+    return text
 
 
 _VALUE_TEXT = {
     "YearsAtCompany": _years_text,
     "MonthlyIncome": _money_text,
     "BenefitsCost": lambda v: f"${float(v):,.0f} a year",
-    "CompaRatio": lambda v: f"{float(v) * 100:.0f}% of the band middle",
     "OverTime": lambda v: "Yes" if float(v) else "No",
     "JobLevel": lambda v: f"Level {int(round(float(v)))}",
 }
@@ -160,26 +209,53 @@ def _humanise(name: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def manager_rate_text(emp_row: pd.Series) -> str:
-    """The counted manager fact for one person, in plain words.
-    Empty when the file has no manager column; a plain
-    too-small line when the team cannot be counted."""
+def manager_counts(emp_row: pd.Series) -> tuple[int, int] | None:
+    """(how many of the manager's other people left
+    voluntarily, how many other people there are), counted
+    from the records. The counted rate leaves this person
+    out, so the count is the rate times the other people.
+    ``None`` when there is no manager column or the team is
+    too small to count."""
     if "ManagerLeaveRate" not in emp_row.index:
-        return ""
-    team = emp_row.get("ManagerTeamSize", 0)
+        return None
     try:
-        team = int(team)
+        team = int(emp_row.get("ManagerTeamSize", 0) or 0)
     except (TypeError, ValueError):
         team = 0
-    if team - 1 < MIN_MANAGER_OTHERS:
-        return "team too small to count"
-    rate = float(emp_row["ManagerLeaveRate"]) * 100
-    return f"{rate:.0f}% of their manager's other people left voluntarily"
+    others = team - 1
+    if others < MIN_MANAGER_OTHERS:
+        return None
+    try:
+        rate = float(emp_row["ManagerLeaveRate"])
+    except (TypeError, ValueError):
+        return None
+    return int(round(rate * others)), others
+
+
+def manager_rate_text(emp_row: pd.Series) -> str:
+    """The counted manager fact for one person, in plain words
+    with the counts stated: e.g. "10 of their manager's 13
+    other people left voluntarily (77%)". Empty when the file
+    has no manager column; a plain too-small line when the
+    team cannot be counted."""
+    if "ManagerLeaveRate" not in emp_row.index:
+        return ""
+    counts = manager_counts(emp_row)
+    if counts is None:
+        return ("their manager's team is too small to count "
+                "how many of their other people left "
+                "voluntarily")
+    left, others = counts
+    pct = left / others * 100 if others else 0.0
+    return (f"{left} of their manager's {others} other people "
+            f"left voluntarily ({pct:.0f}%)")
 
 
 def _value_for(key: str, emp_row: pd.Series) -> str:
     if key == MANAGER_GROUP_KEY:
         return manager_rate_text(emp_row)
+    if key == "CompaRatio":
+        return salary_vs_typical_text(emp_row)
     if key in _ONEHOT_FAMILY_LABELS:
         return decode_onehot(emp_row, key)
     if key not in emp_row.index:
@@ -217,6 +293,13 @@ def _reason_parts(feature, emp_row):
 
 def _reason_for(feature, emp_row):
     key, name, value_text = _reason_parts(feature, emp_row)
+    if key == "CompaRatio" and value_text:
+        # The name already says "compared with typical pay for
+        # their job level"; the label keeps only the figure and
+        # the dollars so the phrase is not said twice.
+        short = value_text.replace(
+            " of typical pay for their job level", "", 1)
+        return key, f"{name} — {short}"
     label = f"{name}: {value_text}" if key in _ONEHOT_FAMILY_LABELS \
         else (f"{name} — {value_text}" if value_text else name)
     return key, label

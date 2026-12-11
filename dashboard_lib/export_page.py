@@ -10,8 +10,8 @@ group tables, and board_numbers plus the findings headlines
 for the summary — so a download can never quote a figure the
 app doesn't show.
 
-Role scoping matches the rest of the app: the person-level
-list is HR-only.
+Every invited person sees everything (Dec 11, 2026), so
+the person-level list is part of every invited view.
 """
 from __future__ import annotations
 
@@ -48,7 +48,8 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
             "Name": str(emp["Name"]),
             "Department": decode_onehot(emp, "Department"),
             "Manager": str(emp["ManagerName"]),
-            "Manager counted leaving rate": manager_rate_text(emp),
+            "Share of their manager's other people who left "
+            "voluntarily": manager_rate_text(emp),
             "Chance of leaving voluntarily within 1 year": (
                 f"{float(row['AttritionProb1Yr']) * 100:.1f}%"),
         }
@@ -58,7 +59,9 @@ def high_risk_frame(frames: dict) -> pd.DataFrame:
     columns = ["Name", "Department"]
     if has_role:
         columns.append("Role")
-    columns += ["Manager", "Manager counted leaving rate",
+    columns += ["Manager",
+                "Share of their manager's other people who left "
+                "voluntarily",
                 "Chance of leaving voluntarily within 1 year"]
     return pd.DataFrame(rows, columns=columns)
 
@@ -70,11 +73,11 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
     rows = skyline_data(frames["df"], frames["risk"])
     return pd.DataFrame({
         "Department": [r["name"] for r in rows],
-        "People": [r["people"] for r in rows],
+        "People in department": [r["people"] for r in rows],
         "People who left voluntarily": [r["left"] for r in rows],
-        "Percentage who left voluntarily": [
+        "Percentage of the department who left voluntarily": [
             f"{r['rate'] * 100:.1f}%" for r in rows],
-        "Replacement money at risk": [
+        "Replacement money at risk over the next 12 months": [
             f"${r['dollars']:,.0f}" for r in rows],
     })
 
@@ -84,9 +87,17 @@ def group_tables_frame(frames: dict) -> pd.DataFrame:
     tables (gender and race), as one spreadsheet."""
     table = group_leaving_table(frames["df"])
     out = table.copy()
+    # Plain spreadsheet headings: no raw field names.
+    out = out.rename(columns={
+        "Group": "Grouped by",
+        "Who": "Group",
+        "People": "People in group",
+        "Voluntary": "Left voluntarily",
+        "Involuntary": "Left involuntarily",
+    })
     out["Percentage who left"] = out["Percentage who left"].map(
         "{:.1f}%".format)
-    for _split_col in ("Voluntary", "Involuntary"):
+    for _split_col in ("Left voluntarily", "Left involuntarily"):
         if _split_col in out:
             out[_split_col] = out[_split_col].map(
                 "{:,}".format)
@@ -152,6 +163,26 @@ are expected to leave voluntarily
 in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
+<p>People may be asked why they are leaving, but most
+don't say, and the reason is not in these records — so
+nothing here comes from what people said. The findings
+are worked out from patterns in the records: everyone who
+left voluntarily, everyone who stayed, and what the
+leavers had in common in the facts in their HR records
+(salary compared with typical pay for their job level,
+regular overtime, years in the job, benefits cost in
+dollars, and how many of each manager's other people left
+voluntarily). There are no ratings and no survey scores
+behind any of it.</p>
+<p>How the numbers above are counted, and where they come
+from: the people and leaver counts are counted from the
+records, one row per person, split voluntary/involuntary
+where the records say how each person left. Replacement
+cost is priced at one year's salary for each person who
+left, from the salary in their record. The forecast adds
+up the chance of leaving voluntarily within a year of
+everyone still here, and the money at risk weights each
+person's chance by their yearly salary.</p>
 <h2>Headline findings</h2>
 <ul>{headline_items}</ul>
 </body>
@@ -191,7 +222,18 @@ def _counts_summary_document(frames: dict) -> str:
 <span class="figure">${n['total_cost']:,.0f}</span> in
 replacement costs.</p>
 <p>This file is too small to build the prediction model
-from, so this summary shows the counts from the file only.</p>
+from (under 50 people, or under 10 leavers), so this
+summary shows the counts from the file only — no forecast
+and no risk percentages, because there are not enough
+people in the file to work them out honestly.</p>
+<p>How the numbers above are counted, and where they come
+from: the people and leaver counts are counted from the
+file, one row per person. Replacement cost is priced at
+one year's salary for each person who left, from the
+monthly pay column in the file. People may be asked why
+they are leaving, but most don't say, and the reason is
+not in the file — so nothing here comes from what people
+said.</p>
 </body>
 </html>"""
 
@@ -215,9 +257,10 @@ def _counts_department_frame(frames: dict) -> pd.DataFrame:
     agg = agg.sort_values("pct", ascending=False)
     return pd.DataFrame({
         "Department": agg["Department"],
-        "People": agg["people"].astype(int),
+        "People in department": agg["people"].astype(int),
         "People who left": agg["left"].astype(int),
-        "Percentage who left": agg["pct"].map("{:.1f}%".format),
+        "Percentage of the department who left":
+            agg["pct"].map("{:.1f}%".format),
     })
 
 
@@ -227,7 +270,14 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     st.markdown(
         "Take the app's lists and summaries out as "
         "spreadsheets. Every file is worked out from the same "
-        "figures the pages show."
+        "records and the same figures the pages show — "
+        "nothing is worked out a second way for the "
+        "download, so a file can never quote a number the "
+        "app does not show. People may be asked why they "
+        "are leaving, but most don't say, and the reason is "
+        "not in these records, so the reasons in these "
+        "files come from patterns in the records, not from "
+        "what people said."
     )
 
     if frames.get("counts_only"):
@@ -240,11 +290,14 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         st.subheader("People at high risk")
         st.markdown(COUNTS_ONLY_LINE)
 
-        st.divider()
         st.subheader("Department summary")
         st.markdown(
-            "One row per department: how many people it has, "
-            "how many left, and the percentage who left."
+            "One row per department: how many people are in "
+            "the department in this file, how many of them "
+            "left, and the percentage of the department who "
+            "left. Counted straight from the file's rows — "
+            "department from the Department column, leaving "
+            "from the Left column."
         )
         departments = _counts_department_frame(frames)
         st.download_button(
@@ -255,11 +308,15 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         )
         st.markdown(f"{len(departments):,} departments.")
 
-        st.divider()
         st.subheader("Who left, by group")
         st.markdown(
-            "The group tables from the Why People Leave page: "
-            "who left, by gender and by race."
+            "Who left, grouped by gender and by race — the "
+            "same group tables as the Why People Leave page. "
+            "Gender and race come from those columns in the "
+            "file; each row counts the people in the group, "
+            "how many left, and the percentage who left, "
+            "split voluntary/involuntary where the file says "
+            "how each person left."
         )
         groups = group_tables_frame(frames)
         st.download_button(
@@ -270,11 +327,13 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         )
         st.markdown(f"{len(groups):,} group rows.")
 
-        st.divider()
         st.subheader("One-page summary")
         st.markdown(
-            "The file's counts on one page — a simple document "
-            "your browser can print."
+            "The file's counts on one page — how many people, "
+            "how many left, and what replacing them costs — "
+            "with a plain note on how each number was counted "
+            "and where it came from. A simple document your "
+            "browser can print."
         )
         st.download_button(
             "Download the one-page summary",
@@ -284,13 +343,21 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         )
         return
 
-    if role == "hr":
+    if True:  # every invited role sees everything
         people = high_risk_frame(frames)
         st.subheader("People at high risk")
         st.markdown(
             "Everyone still here who is in the High Risk group "
-            "— name, department, role, manager, and their chance "
-            "of leaving voluntarily within 1 year."
+            "on the Risk Explorer page, highest chance first: "
+            "name, department, role, manager, what share of "
+            "their manager's other people left voluntarily "
+            "(counted from the records — how many of that "
+            "manager's other people actually left), and their "
+            "chance of leaving voluntarily within 1 year. "
+            "That chance is worked out from the facts in "
+            "their HR record matched against the patterns of "
+            "everyone who left voluntarily and everyone who "
+            "stayed."
         )
         st.download_button(
             "Download the people-at-high-risk list",
@@ -299,19 +366,16 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             mime="text/csv",
         )
         st.markdown(f"{len(people):,} people on the list.")
-    else:
-        st.subheader("People at high risk")
-        st.markdown(
-            "Person-by-person details are HR-only in this view, "
-            "so this list is not part of this view's exports."
-        )
-
-    st.divider()
     st.subheader("Department summary")
     st.markdown(
-        "One row per department: how many people it has, how "
-        "many left voluntarily, the percentage who left voluntarily, and the replacement "
-        "money at risk."
+        "One row per department: how many people are in the "
+        "department, how many of them left voluntarily, the "
+        "percentage of the department who left voluntarily, "
+        "and the replacement money at risk over the next 12 "
+        "months. The counts come from the records; the "
+        "money adds up, for everyone still here in the "
+        "department, their chance of leaving voluntarily "
+        "within a year weighted by their yearly salary."
     )
     departments = department_summary_frame(frames)
     st.download_button(
@@ -322,11 +386,13 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     )
     st.markdown(f"{len(departments):,} departments.")
 
-    st.divider()
     st.subheader("Who left, by group")
     st.markdown(
-        "The group tables from the Why People Leave page: who "
-        "left, by gender and by race."
+        "Who left, grouped by gender and by race — the same "
+        "group tables as the Why People Leave page. Gender "
+        "and race come from those columns in the records "
+        "file; each row counts the people in the group, how "
+        "many left, and the percentage who left."
     )
     groups = group_tables_frame(frames)
     st.download_button(
@@ -337,11 +403,12 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     )
     st.markdown(f"{len(groups):,} group rows.")
 
-    st.divider()
     st.subheader("One-page summary")
     st.markdown(
         "The headline numbers and the findings headlines on "
-        "one page — a simple document your browser can print."
+        "one page, with plain notes on how each number was "
+        "counted and where it came from — a simple document "
+        "your browser can print."
     )
     st.download_button(
         "Download the one-page summary",
