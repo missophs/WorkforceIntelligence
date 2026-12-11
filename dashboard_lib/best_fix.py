@@ -1,10 +1,25 @@
-"""Best-Fix Finder — one person, four single changes.
+"""What-if single changes — one person, one fact changed.
 
-Each change is a hard record: pay to the band middle, the
-next benefits step in dollars, no regular overtime, or a
-manager whose other people stay (a low counted leaving
-rate). The person's record is rebuilt with one fact changed
-and re-scored. No ratings, no promotion wait, no stock.
+Each change is a fact in the person's HR record: a salary
+increase to typical pay for their job level (typical pay is
+the middle, or median, salary among people at that job level
+in these records), better benefits (richer cover, worth more
+dollars a year), no regular overtime, or a manager who does
+not micromanage, shows appreciation, and takes an interest
+in their team — modelled as a manager whose other people
+mostly stay, using the counted leaving rate of stronger
+managers in these records. The person's record is rebuilt
+with one fact changed and their percentage chance of leaving
+voluntarily within one year is worked out again the same
+way. No ratings, no promotion wait, no stock.
+
+Benefits, honestly: the records only carry the dollar value
+of the package, and a higher dollar value means richer
+cover. Lowering that dollar value would mean a poorer
+package, so it is never shown as an improvement. What can
+help the employee — richer cover, or the same cover costing
+them less — is shown as the better-benefits change, and the
+limit is stated plainly where the table sits.
 """
 from __future__ import annotations
 
@@ -12,12 +27,31 @@ import pandas as pd
 import streamlit as st
 
 from .features import BENEFITS_TIERS, MIN_MANAGER_OTHERS, raw_row_to_X, reconstruct_raw_row
+from .reasons import typical_pay
 
 GATE_TOLERANCE = 0.02
 # A manager whose people stay: 4% of their other people
 # left voluntarily. Callers may pass the workforce's own
 # stronger-manager rate instead.
 DEFAULT_MANAGER_TARGET = 0.04
+
+MANAGER_LEVER_LABEL = (
+    "A manager who does not micromanage, shows appreciation, "
+    "and takes an interest in their team"
+)
+
+BENEFITS_LIMIT_NOTE = (
+    "One thing these records cannot show: lowering what "
+    "benefits cost the employee. The records only carry the "
+    "dollar value of the package, and a higher dollar value "
+    "means richer cover — so lowering that figure would mean "
+    "a poorer package, not a saving for the employee. That "
+    "is why the change shown is better benefits: richer "
+    "cover, worth more dollars a year. The same cover "
+    "costing the employee less would help in the same "
+    "direction, but there is no figure for it in these "
+    "records, so no percentage is invented for it."
+)
 
 
 def _score(models: dict, X_row: pd.DataFrame) -> float:
@@ -35,10 +69,26 @@ def next_benefits_tier(value: float) -> float | None:
 def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
     levers: list[tuple[str, str]] = []
     if float(emp_row.get("CompaRatio", 1.0)) < 1.0:
-        levers.append(("pay", "Raise pay to the middle of their pay band"))
+        typical = typical_pay(emp_row)
+        if typical:
+            levers.append((
+                "pay",
+                f"Salary increase to ${typical:,.0f} a month "
+                f"— typical pay for their job level"))
+        else:
+            levers.append((
+                "pay",
+                "Salary increase to typical pay for their "
+                "job level"))
     if "BenefitsCost" in emp_row.index and next_benefits_tier(
             float(emp_row["BenefitsCost"])) is not None:
-        levers.append(("benefits", "Move benefits to the next step up"))
+        current = float(emp_row["BenefitsCost"])
+        richer = next_benefits_tier(current)
+        levers.append((
+            "benefits",
+            f"Better benefits — richer cover worth "
+            f"${richer:,.0f} a year, up from "
+            f"${current:,.0f} a year"))
     if int(emp_row.get("OverTime", 0)) == 1:
         levers.append(("overtime", "Stop the regular overtime"))
     team = int(emp_row.get("ManagerTeamSize", 0) or 0)
@@ -46,8 +96,60 @@ def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
     target = float(emp_row.get("_manager_target",
                                DEFAULT_MANAGER_TARGET))
     if team - 1 >= MIN_MANAGER_OTHERS and rate > target:
-        levers.append(("manager", "Move to a manager whose people stay"))
+        levers.append(("manager", MANAGER_LEVER_LABEL))
     return levers
+
+
+def lever_note(lever: str, emp_row: pd.Series) -> str:
+    """How one single change was worked out, in plain words —
+    shown where the what-if table sits."""
+    if lever == "pay":
+        typical = typical_pay(emp_row)
+        income = emp_row.get("MonthlyIncome")
+        if typical and income is not None:
+            return (
+                f"Salary increase: their salary goes from "
+                f"${float(income):,.0f} to ${typical:,.0f} a "
+                f"month. ${typical:,.0f} is typical pay for "
+                f"their job level — the middle (median) "
+                f"salary among people at that job level in "
+                f"these records.")
+        return ("Salary increase: their salary rises to "
+                "typical pay for their job level, the middle "
+                "(median) salary among people at that job "
+                "level in these records.")
+    if lever == "benefits":
+        current = float(emp_row.get("BenefitsCost", 0) or 0)
+        richer = next_benefits_tier(current)
+        if richer is not None:
+            return (
+                f"Better benefits: richer cover worth "
+                f"${richer:,.0f} a year instead of "
+                f"${current:,.0f} a year — "
+                f"${richer - current:,.0f} a year more in "
+                f"the dollar value of the package, which is "
+                f"how benefits are recorded here.")
+        return ""
+    if lever == "overtime":
+        return ("Stop the regular overtime: their record "
+                "changes from regular overtime to none. Good "
+                "work-life balance is a reason employees "
+                "stay; regular overtime is its opposite in "
+                "the records.")
+    if lever == "manager":
+        target = float(emp_row.get("_manager_target",
+                                   DEFAULT_MANAGER_TARGET))
+        return (
+            f"A better manager: modelled as a manager whose "
+            f"other people mostly stay — {target * 100:.0f}% "
+            f"of their other people left voluntarily, "
+            f"counted from the records for stronger managers "
+            f"here. The records cannot see micromanaging or "
+            f"appreciation directly; what they can count is "
+            f"how many of a manager's people actually left "
+            f"voluntarily, so that counted figure is what "
+            f"changes.")
+    return ""
 
 
 def _apply_lever(raw: pd.DataFrame, lever: str,
@@ -59,7 +161,7 @@ def _apply_lever(raw: pd.DataFrame, lever: str,
     row = changed.index[0]
     if lever == "pay":
         changed.loc[row, "MonthlyIncome"] = float(
-            round(float(emp_row["BandMidpoint"])))
+            round(float(typical_pay(emp_row))))
     elif lever == "benefits":
         changed.loc[row, "BenefitsCost"] = float(
             next_benefits_tier(float(emp_row["BenefitsCost"])))
@@ -90,7 +192,8 @@ def evaluate_levers(models: dict, X_full: pd.DataFrame, emp_id: int,
             _apply_lever(raw, lever, emp_row), x_columns))
         result["rows"].append({
             "lever": lever, "fix": label, "before": baseline,
-            "after": after, "change": after - baseline})
+            "after": after, "change": after - baseline,
+            "note": lever_note(lever, emp_row)})
     result["rows"].sort(key=lambda r: r["change"])
     return result
 
@@ -108,10 +211,11 @@ def stronger_manager_rate(df: pd.DataFrame) -> float:
 
 
 def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
-    """One person's four single changes, re-scored as the same
-    percentage chance of leaving voluntarily within one year the
-    rest of the app shows — never a different score. Works for
-    the built-in records and an uploaded file alike."""
+    """One person's single changes, re-scored as the same
+    percentage chance of leaving voluntarily within one year
+    the rest of the app shows — never a different score.
+    Works for the built-in records and an uploaded file
+    alike."""
     df = frames["df"].reset_index(drop=True)
     risk = frames["risk"].reset_index(drop=True)
     cox = frames["cox_fair"].reset_index(drop=True)
@@ -126,7 +230,7 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
         changed = cox.copy()
         if lever == "pay":
             vals = df["MonthlyIncome"].copy()
-            vals.iloc[emp_id] = float(emp_row["BandMidpoint"])
+            vals.iloc[emp_id] = float(typical_pay(emp_row))
             changed = _scaled_change(changed, df, "MonthlyIncome", vals)
             vals = df["CompaRatio"].copy()
             vals.iloc[emp_id] = 1.0
@@ -148,7 +252,8 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
         after = float(_prob_1yr(models["cph_fair"], changed)[emp_id])
         rows.append({"lever": lever, "fix": label,
                      "before": before, "after": after,
-                     "change": after - before})
+                     "change": after - before,
+                     "note": lever_note(lever, emp2)})
     rows.sort(key=lambda r: r["change"])
     return {"direct": before, "baseline": before,
             "gate_delta": 0.0, "rows": rows}
@@ -156,42 +261,51 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
 
 def render_best_fix(frames: dict, models: dict, emp_id: int,
                     emp_row: pd.Series) -> None:
-    st.subheader("Best-Fix Finder — if you could change one thing")
+    st.subheader("What if one thing changed?")
     st.markdown(
-        "For this person only, the app tries four single "
-        "changes, one at a time — pay to the band middle, "
-        "the next benefits step, no regular overtime, a "
-        "manager whose people stay — and works out their "
-        "chance of leaving voluntarily again after each one. "
-        "Nothing else about the person changes.")
+        "For this person only, each row changes one fact in "
+        "their HR record and nothing else, then works out "
+        "their percentage chance of leaving voluntarily "
+        "within one year again, the same way it was worked "
+        "out above. The \"after the change\" percentage is "
+        "that reworked figure for the same person with that "
+        "one fact changed — so the rows can be compared "
+        "directly, biggest improvement first.")
     result = cox_person_fix(frames, models, emp_id)
     if result["gate_delta"] > GATE_TOLERANCE:
         st.info(
-            "The Best-Fix Finder is not available for this "
+            "This what-if check is not available for this "
             "person: the check score did not match closely "
-            "enough, so showing fix numbers would be "
+            "enough, so showing changed percentages would be "
             "misleading. Their percentage, reasons and "
             "actions above are unaffected.")
         return
     if not result["rows"]:
         st.info(
-            "None of the four single fixes applies to this "
-            "person: pay is already at or above the band "
-            "middle, benefits are at the top step, there is "
-            "no regular overtime to stop, and their manager's "
-            "people already stay.")
+            "None of these single changes applies to this "
+            "person: their salary is already at or above "
+            "typical pay for their job level, there is no "
+            "richer benefits package to move to in these "
+            "figures, they do not regularly work overtime, "
+            "and their manager's people already mostly stay.")
+        st.markdown(BENEFITS_LIMIT_NOTE)
         return
     table = pd.DataFrame({
         "One change, on its own": [r["fix"] for r in result["rows"]],
-        "Chance of leaving voluntarily now": [
+        "Chance of leaving voluntarily within one year, now": [
             f"{r['before'] * 100:.1f}%" for r in result["rows"]],
         "After the change": [
             f"{r['after'] * 100:.1f}%" for r in result["rows"]],
         "Change": [f"{r['change'] * 100:+.1f} points"
                    for r in result["rows"]],
     })
-    st.table(table)
+    st.table(table.style.hide(axis="index"))
+    st.markdown("**How each change was worked out**")
+    for r in result["rows"]:
+        if r.get("note"):
+            st.markdown(f"- {r['note']}")
+    st.markdown(BENEFITS_LIMIT_NOTE)
     st.markdown(
-        "These are estimates from patterns across everyone, "
-        "not promises. A real decision also needs the "
-        "conversation with the person.")
+        "These are estimates from patterns across everyone "
+        "in the records, not promises. A real decision also "
+        "needs the conversation with the person.")

@@ -1,10 +1,16 @@
 """Exit Story — one person's facts, told plainly.
 
-Pressures and anchors come from the grouped reasons (hard
-records only): a manager whose other people left
-voluntarily, overtime, pay against the band middle, benefits
-cost in dollars, years in the job. Nobody was asked
-anything; there are no ratings or feeling scores.
+A short narrative only: it adds plain meaning and does not
+repeat the reasons chart or the actions list, and there is
+no comparison with other people. Pressures and anchors come
+from the facts in their HR record — a manager whose other
+people left voluntarily (counted), overtime, salary compared
+with typical pay for their job level, benefits in dollars,
+years in the job. People may be asked why they are leaving,
+but most don't say, and the reason is not in these records —
+so nothing here comes from what people said. There are no
+ratings or feeling scores. Salary and years in the job are
+leave-side facts only, never reasons someone stays.
 """
 from __future__ import annotations
 
@@ -12,7 +18,12 @@ import pandas as pd
 import streamlit as st
 
 from .features import MIN_MANAGER_OTHERS
-from .reasons import group_shap_reasons, manager_rate_text, panel_reasons
+from .reasons import (
+    group_shap_reasons,
+    manager_rate_text,
+    panel_reasons,
+    salary_vs_typical_text,
+)
 from .ui import decode_onehot
 
 
@@ -90,7 +101,7 @@ def _a_or_an(word: str) -> str:
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
-def _pressure_clauses(emp_row, shap_series, peers):
+def _pressure_clauses(emp_row, shap_series):
     groups = _group_values(shap_series, emp_row)
     strength = lambda k: float(groups.get(k, 0.0))  # noqa: E731
     candidates = []
@@ -102,20 +113,17 @@ def _pressure_clauses(emp_row, shap_series, peers):
                            + " — people leave managers"))
     if float(emp_row.get("CompaRatio", 1.0)) < 0.90:
         candidates.append((strength("CompaRatio"),
-                           "their pay sits well below the middle "
-                           "of their pay band"))
-    if peers["pay_percentile"] < 50:
-        candidates.append((strength("MonthlyIncome"),
-                           f"their pay of ${peers['income']:,.0f} "
-                           "a month is below the middle for "
-                           "people like them"))
+                           "their salary is "
+                           + salary_vs_typical_text(emp_row)))
     if int(emp_row.get("OverTime", 0)) == 1:
         candidates.append((strength("OverTime"),
                            "they regularly work overtime"))
     if float(emp_row.get("BenefitsCost", 99999)) <= 7800:
         candidates.append((strength("BenefitsCost"),
-                           "their benefits cost is at the "
-                           "lowest step"))
+                           "their benefits package is worth "
+                           f"${float(emp_row['BenefitsCost']):,.0f} "
+                           "a year, at the low end of these "
+                           "records"))
     if int(emp_row.get("YearsAtCompany", 99)) < 2:
         candidates.append((strength("YearsAtCompany"),
                            "they are still in their first two "
@@ -127,6 +135,9 @@ def _pressure_clauses(emp_row, shap_series, peers):
 
 
 def _anchor_clauses(emp_row, shap_series):
+    """Stay-side facts from the records only: their manager,
+    benefits, and no regular overtime. Salary and years in
+    the job are never stay reasons."""
     groups = _group_values(shap_series, emp_row)
     strength = lambda k: float(groups.get(k, 0.0))  # noqa: E731
     candidates = []
@@ -134,25 +145,24 @@ def _anchor_clauses(emp_row, shap_series):
     rate = float(emp_row.get("ManagerLeaveRate", 1.0) or 0.0)
     if team - 1 >= MIN_MANAGER_OTHERS and rate <= 0.10:
         candidates.append((strength("Their manager"),
-                           "their manager's people stay — only "
+                           "their manager's people mostly stay — "
                            + manager_rate_text(emp_row)))
     if int(emp_row.get("OverTime", 1)) == 0:
         candidates.append((strength("OverTime"),
-                           "they do not regularly work overtime"))
-    if float(emp_row.get("CompaRatio", 0.0)) >= 1.0:
-        candidates.append((strength("CompaRatio"),
-                           "their pay is at or above the middle "
-                           "of their pay band"))
+                           "they do not regularly work overtime, "
+                           "so work-life balance is not pushing "
+                           "them out"))
     if float(emp_row.get("BenefitsCost", 0)) >= 15600:
         candidates.append((strength("BenefitsCost"),
-                           "their benefits cost is at a higher "
-                           "step"))
+                           "their benefits package is worth "
+                           f"${float(emp_row['BenefitsCost']):,.0f} "
+                           "a year"))
     candidates = [c for c in candidates if c[0] < 0] or candidates
     candidates.sort(key=lambda t: t[0])
     return [t for _, t in candidates[:2]]
 
 
-def build_exit_story(emp_row, emp_risk, shap_series, peers,
+def build_exit_story(emp_row, emp_risk, shap_series, peers=None,
                      company_name: str = "") -> str:
     dept = decode_onehot(emp_row, "Department") or "their department"
     role = decode_onehot(emp_row, "JobRole") or "their job"
@@ -164,7 +174,7 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers,
         f"their chance of leaving voluntarily within a year is "
         f"{float(emp_risk['AttritionProb1Yr']) * 100:.1f}% — "
         f"{emp_risk['RiskTier']}."]
-    pressures = _pressure_clauses(emp_row, shap_series, peers)
+    pressures = _pressure_clauses(emp_row, shap_series)
     if pressures:
         lead = ("A few pushes are worth knowing about: "
                 if str(emp_risk["RiskTier"]) == "Low Risk"
@@ -172,7 +182,7 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers,
         sentences.append(lead + "; ".join(pressures) + ".")
     anchors = _anchor_clauses(emp_row, shap_series)
     if anchors:
-        sentences.append("Why they might stay: "
+        sentences.append("On the stay side, in the records: "
                          + "; ".join(anchors) + ".")
     else:
         sentences.append(
@@ -196,40 +206,10 @@ def build_exit_story(emp_row, emp_risk, shap_series, peers,
 
 def render_exit_story(frames, emp_id, emp_row, emp_risk,
                       shap_series) -> None:
-    peers = peer_stats(frames["df"], frames["risk"], emp_id)
-    st.subheader("Their story — why leaving might start to make sense")
+    st.subheader("Their story in plain words")
     st.markdown(
-        "The same facts as above, told as a short story. "
-        "Every number comes from this person's own record; "
-        "nobody was asked anything.")
-    st.markdown(build_exit_story(emp_row, emp_risk,
-                                 shap_series, peers))
-    pressures, anchors = split_pressures_anchors(
-        shap_series, emp_row)
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**What is pushing them out**")
-        for label, _ in pressures or [("Nothing stands out", 0)]:
-            st.markdown(f"- {label}")
-    with right:
-        st.markdown("**Why they stay**")
-        for label, _ in anchors or [(
-                "Nothing stands out in the records", 0)]:
-            st.markdown(f"- {label}")
-    st.markdown("**People like them**")
-    st.markdown(
-        f"Compared with {peers['n_peers']} "
-        f"{peers['description']} (counting this person):")
-    st.markdown(
-        f"- **Pay:** ${peers['income']:,.0f} a month — more "
-        f"than {peers['pay_percentile']:.0f}% of these peers.\n"
-        f"- **Chance of leaving voluntarily within a year:** "
-        f"{peers['emp_prob_pct']:.1f}%, against an average of "
-        f"{peers['peer_avg_prob_pct']:.1f}% for the group.\n"
-        f"- **Benefits cost:** "
-        f"${peers['emp_benefits_cost']:,.0f} a year; the "
-        f"typical figure in the group is "
-        f"${peers['peer_benefits_cost']:,.0f}.\n"
-        f"- **Overtime:** "
-        f"{'they work regular overtime' if peers['emp_overtime'] else 'no regular overtime'}; "
-        f"{peers['peer_overtime_pct']:.0f}% of the group do.")
+        "The facts in their HR record, told as a short "
+        "story. Nothing here comes from what they said — "
+        "people may be asked why they are leaving, but most "
+        "don't say, and the reason is not in these records.")
+    st.markdown(build_exit_story(emp_row, emp_risk, shap_series))

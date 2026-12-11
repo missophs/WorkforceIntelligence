@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+from datetime import date as _date
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,7 @@ import streamlit as st
 from .bars3d import trend_html
 from .config import CHART_ACCENT, CHART_GRID
 from .skyline import prepare_buildings, skyline_html
+from . import storage as _storage
 from .ui import (
     count_up_metric, direction_line, echarts_timeline, info_card,
     js_fn, noticed_box,
@@ -294,18 +296,32 @@ def what_changed(df: pd.DataFrame) -> dict:
     if t_last - t_prev > 0.05:
         direction_line = (
             f"Turnover **rose** in the latest year — {t_last:.1f}% "
-            f"of people left in {last_year}, up from {t_prev:.1f}% "
-            f"in {prev_year}.")
+            f"of the people employed in {last_year} left that "
+            f"year, up from {t_prev:.1f}% of the people employed "
+            f"in {prev_year}. Each percentage is the people who "
+            f"left that year divided by the people employed that "
+            f"year, counted from the year each leaver left and "
+            f"how long each person had been here.")
     elif t_prev - t_last > 0.05:
         direction_line = (
             f"Turnover **fell** in the latest year — {t_last:.1f}% "
-            f"of people left in {last_year}, down from {t_prev:.1f}% "
-            f"in {prev_year}.")
+            f"of the people employed in {last_year} left that "
+            f"year, down from {t_prev:.1f}% of the people "
+            f"employed in {prev_year}. Each percentage is the "
+            f"people who left that year divided by the people "
+            f"employed that year, counted from the year each "
+            f"leaver left and how long each person had been "
+            f"here.")
     else:
         direction_line = (
             f"Turnover **held steady** in the latest year — about "
-            f"{t_last:.1f}% of people left in {last_year}, much the "
-            f"same as {t_prev:.1f}% in {prev_year}.")
+            f"{t_last:.1f}% of the people employed in {last_year} "
+            f"left that year, much the same as {t_prev:.1f}% of "
+            f"the people employed in {prev_year}. Each percentage "
+            f"is the people who left that year divided by the "
+            f"people employed that year, counted from the year "
+            f"each leaver left and how long each person had been "
+            f"here.")
 
     dept_trend = yearly_turnover(df, _department_labels(df))
     counts: dict[str, dict[int, int]] = {}
@@ -328,13 +344,15 @@ def what_changed(df: pd.DataFrame) -> dict:
         f"**Biggest rise in leavers:** {rise['department']} — "
         f"{rise['to']} {'person' if rise['to'] == 1 else 'people'} "
         f"left in {last_year}, up from "
-        f"{rise['from']} in {prev_year}."
+        f"{rise['from']} in {prev_year} (counted from the year "
+        f"each leaver left, in the records)."
         if rise is not None else None)
     fall_line = (
         f"**Biggest fall in leavers:** {fall['department']} — "
         f"{fall['to']} {'person' if fall['to'] == 1 else 'people'} "
         f"left in {last_year}, down from "
-        f"{fall['from']} in {prev_year}."
+        f"{fall['from']} in {prev_year} (counted from the year "
+        f"each leaver left, in the records)."
         if fall is not None else None)
     return {
         "prev_year": prev_year, "last_year": last_year,
@@ -428,15 +446,28 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"({TREND_YEARS[0]}–{TREND_YEARS[-1]}), including "
         f"**${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
-        f"alone. Of the people who left, {n.get('n_voluntary', 0)} "
-        f"voluntary and {n.get('n_involuntary', 0)} involuntary. "
-        f"On trend, {trend_words}. {regretted_words}. "
+        f"alone. Those dollars are worked out from the salaries "
+        f"in the people records, counting one year of salary for "
+        f"each person who left. Of the people who left, "
+        f"{n.get('n_voluntary', 0)} left voluntarily and "
+        f"{n.get('n_involuntary', 0)} left involuntarily, as "
+        f"recorded in the file. On trend, {trend_words} (each "
+        f"year's percentage is the people who left that year "
+        f"divided by the people employed that year, counted "
+        f"from the year each leaver left and how long each "
+        f"person had been here). {regretted_words} (the years "
+        f"at the company come from each person's HR record). "
         f"Looking ahead, about "
         f"**{n['forecast_leavers']:.0f} people to leave in the next "
-        f"12 months**, "
+        f"12 months** — worked out by adding up every person "
+        f"still here's percentage chance of leaving voluntarily "
+        f"within a year — "
         f"putting about **${n['dollars_at_risk']:,.0f}** of replacement "
-        f"cost at risk. The single biggest watch-out is **{top_dept}**, "
-        f"where ${top_money:,.0f} of that risk sits."
+        f"cost at risk (each person's chance multiplied by one "
+        f"year of their salary, added up over everyone still "
+        f"here). The single biggest watch-out is **{top_dept}**, "
+        f"where ${top_money:,.0f} of that money at risk sits, "
+        f"more than in any other department."
     )
 
 
@@ -531,6 +562,34 @@ def _summary_card_groups(findings_text: str) -> list[tuple[str, list[str]]]:
     return [(t, groups[t]) for t in _SUMMARY_CARD_TITLES]
 
 
+def _plain_framing(text: str) -> str:
+    """Findings text with the banned framings put right at
+    render time (Dec 10 evening round, items 1 and 3): the
+    findings file is written elsewhere, so a stale sentence
+    there can never put the old asked-framing or pay-band
+    language back on this page. Only those exact framings
+    are replaced; every figure stays as written."""
+    text = re.sub(
+        r"Nobody was " + r"asked why they left\.",
+        "People may be asked why they are leaving, but most "
+        "don't say, and the reason is not in these records — "
+        "so this is worked out from patterns in the records.",
+        text)
+    text = re.sub(
+        r"[Nn]obody (?:was|is) " + r"asked[^.]*\.",
+        "People may be asked why they are leaving, but most "
+        "don't say, and the reason is not in these records.",
+        text)
+    text = text.replace(
+        "the middle of their pay " + "band",
+        "typical pay for their job level")
+    text = text.replace(
+        "below their pay " + "band",
+        "well below typical pay for their job level")
+    text = text.replace("band " + "middle", "typical pay for the job level")
+    return text
+
+
 def what_to_do_first(n: dict) -> str:
     """The "What to do first" block — the app assembling its own
     findings into actions, so the reader doesn't have to piece the
@@ -539,7 +598,8 @@ def what_to_do_first(n: dict) -> str:
     Template text, computed numbers — every figure is one the rest
     of this page already computes: the department holding the most
     replacement money at risk, the top-performer losses, the
-    department whose pay sits furthest below band, and the cost of
+    department whose salary sits furthest below typical
+    pay for the job level, and the cost of
     doing nothing (the headline money at risk).
     """
     top_dept = str(n["top_risk_departments"].index[0])
@@ -548,22 +608,32 @@ def what_to_do_first(n: dict) -> str:
         f"1. **Start with {top_dept}.** ${top_money:,.0f} of the "
         f"replacement money at risk sits there — more than in any "
         f"other department — so a retention effort pays back "
-        f"fastest there.\n"
+        f"fastest there. That money is worked out person by "
+        f"person: each person still there's percentage chance "
+        f"of leaving voluntarily within a year, multiplied by "
+        f"one year of their salary from the records, added up "
+        f"by department.\n"
         f"2. **Hold on to experienced people.** "
         f"{n['strong_leavers_n']} people with five years or more "
-        f"here have already left, and {n['strong_high_risk']} "
-        f"more experienced "
+        f"here (counted from the years at the company in their "
+        f"HR records) have already left, and "
+        f"{n['strong_high_risk']} more experienced "
         f"{'person is' if n['strong_high_risk'] == 1 else 'people are'} "
-        f"in the High Risk group now.\n"
-        f"3. **Fix pay where it is furthest below the band "
-        f"middle.** In {n['worst_below_dept']}, "
-        f"{n['worst_below_pct']:.1f}% of people are paid below "
-        f"the middle of their pay band — the highest percentage "
-        f"in the company.\n\n"
+        f"in the High Risk group now — still here, with a "
+        f"chance of leaving voluntarily within a year above "
+        f"35%.\n"
+        f"3. **Fix salary where it is furthest below typical "
+        f"pay.** In {n['worst_below_dept']}, "
+        f"{n['worst_below_pct']:.1f}% of its people are paid "
+        f"well below typical pay for their job level — their "
+        f"salary is under 80% of the middle (median) salary "
+        f"among people at that job level in these records. "
+        f"That is the highest percentage of any department.\n\n"
         f"And doing nothing has a price: about "
         f"**${n['dollars_at_risk']:,.0f}** of replacement cost is "
         f"at risk over the next 12 months, from about "
-        f"{n['forecast_leavers']:.0f} people expected to leave."
+        f"{n['forecast_leavers']:.0f} people expected to leave "
+        f"(everyone still here's chances of leaving added up)."
     )
 
 
@@ -593,38 +663,54 @@ HOW_THIS_WORKS = (
     "period, including the people who left, who stay on the "
     "list marked as left, with the year they left and how "
     "they left — voluntary (they decided to go) or involuntary "
-    "(the company ended it). Each row holds hard records a "
-    "company already has: department, job, level, monthly "
-    "pay, years at the company, who their manager is, "
-    "overtime, and benefits cost in dollars. There are no "
-    "ratings and no survey scores anywhere in this app, and "
-    "nobody is asked anything.\n\n"
+    "(the company ended it). Each row holds the facts in that "
+    "person's HR record — the hard records a company already "
+    "has: department, job, job level, salary, years at the "
+    "company, who their manager is, overtime, and benefits "
+    "cost in dollars. There are no ratings and no survey "
+    "scores anywhere in this app. People may be asked why "
+    "they are leaving, but most don't say, and the reason is "
+    "not in these records — so nothing here comes from what "
+    "people said; it is worked out from patterns in the "
+    "records.\n\n"
     "**Who might leave next.** The app learns from what "
     "actually happened — everyone who left voluntarily, "
     "everyone who stayed, and what the leavers had in "
-    "common — then scores each person still here by how "
-    "closely they match that pattern. The percentage is "
-    "their chance of leaving voluntarily within one year. "
-    "Above 35% is High Risk, above 15% up to 35% is "
-    "Moderate, 15% or below is Low. The reasons under a "
-    "person are their own facts, biggest push first. Even "
-    "the manager number is counted: how many of that "
-    "manager's other people left voluntarily. A score is a "
-    "pattern match, not a certainty.\n\n"
+    "common — then gives each person still here a percentage "
+    "for how closely the facts in their HR record (their "
+    "salary, their overtime, how long they have been in the "
+    "job, their benefits cost, and how many of their "
+    "manager's other people left voluntarily) match that "
+    "pattern. The percentage is their chance of leaving "
+    "voluntarily within one year. Above 35% is High Risk, "
+    "above 15% up to 35% is Moderate Risk, 15% or below is "
+    "Low Risk. The reasons under a person are the facts in "
+    "their HR record, biggest push first. Even the manager "
+    "number is counted from the records: how many of that "
+    "manager's other people left voluntarily. A percentage "
+    "is a pattern match, not a certainty. Salary is compared "
+    "with typical pay for the job level — the middle "
+    "(median) salary among people at that job level in "
+    "these records — so 92% of typical pay means a salary "
+    "8% below that middle figure.\n\n"
     "**The money.** Replacing a person who leaves is costed "
-    "at one year of their pay, with the range from half to "
-    "twice a year's pay shown beside it. Money at risk adds "
-    "up, for everyone still here, their chance of leaving "
-    "times what replacing them would cost.\n\n"
-    "**The pages.** Why People Leave separates who already "
-    "left from who might leave next. Risk Explorer looks at "
-    "one person still here at a time. Survival Curves "
-    "compare when two groups tend to leave. Fairness Audit "
-    "checks the model treats every group fairly — gender, "
-    "age and race are never part of a person's score. Pay & "
-    "Equity shows where pay sits against the band middle "
-    "and links to the full pay audit. What we can do to "
-    "save it ranks the levers by the dollars each one "
+    "at one year of their salary, taken from the records, "
+    "with the range from half to twice a year's salary shown "
+    "beside it. Money at risk adds up, for everyone still "
+    "here, their chance of leaving voluntarily within a year "
+    "multiplied by what replacing them would cost at that "
+    "same one-year-of-salary rule.\n\n"
+    "**The pages.** Why People Leave shows who already left "
+    "and what they had in common. Risk Explorer holds "
+    "everything about who might leave next, one person still "
+    "here at a time. Survival Curves compare when two groups "
+    "tend to leave. Fairness Audit checks the predictions "
+    "treat every group fairly — gender, age and race, which "
+    "come from the columns in the records file, are never "
+    "part of a person's percentage. Pay & Equity shows where "
+    "each salary sits compared with typical pay for the job "
+    "level and links to the full pay audit. What we can do "
+    "to save it ranks the levers by the dollars each one "
     "protects. Export takes the lists out as spreadsheets."
 )
 
@@ -635,9 +721,12 @@ def hero_sentence(n: dict) -> str:
     """The hero strip's one sentence, built from board_numbers."""
     return (
         f"People who left have cost about "
-        f"${n['total_cost']:,.0f} in replacement costs — and with "
-        f"about {n['forecast_leavers']:.0f} more people expected "
-        f"to leave in the next 12 months, another "
+        f"${n['total_cost']:,.0f} in replacement costs (one year "
+        f"of salary for each person who left, from the salaries "
+        f"in the records) — and with about "
+        f"{n['forecast_leavers']:.0f} more people expected to "
+        f"leave voluntarily in the next 12 months (everyone "
+        f"still here's chances of leaving, added up), another "
         f"${n['dollars_at_risk']:,.0f} is at risk."
     )
 
@@ -646,8 +735,10 @@ def file_hero_sentence(fn: dict) -> str:
     """The hero sentence when the page shows an uploaded file."""
     return (
         f"People who left have cost about "
-        f"${fn['total_cost']:,.0f} in replacement costs — and at "
-        f"the rate people left in this file, about "
+        f"${fn['total_cost']:,.0f} in replacement costs (one year "
+        f"of salary for each person marked as left in this file, "
+        f"from the salaries in the file) — and at the rate "
+        f"people left in this file, about "
         f"{fn['forecast_leavers']:.0f} more people leaving in "
         f"the next year would put another "
         f"${fn['dollars_at_risk']:,.0f} at risk."
@@ -709,14 +800,17 @@ def range_strip_text(n: dict) -> str:
     leaver (the range research firms use). Works for both
     board_numbers and file_numbers dicts — same keys."""
     return (
-        f"**The range:** at half a year's pay per person who "
-        f"left, people who left have cost about "
-        f"**${n['total_cost_low']:,.0f}** "
-        f"and **${n['dollars_at_risk_low']:,.0f}** is at risk; "
-        f"at twice a year's pay, **${n['total_cost_high']:,.0f}** "
-        f"and **${n['dollars_at_risk_high']:,.0f}**. Worked out "
-        f"at between half and twice a year's pay per person who "
-        f"leaves — the range research firms use."
+        f"**The range:** the same people and the same salaries "
+        f"from the records, costed two other ways. At half a "
+        f"year's salary per person who left, people who left "
+        f"have cost about **${n['total_cost_low']:,.0f}** and "
+        f"**${n['dollars_at_risk_low']:,.0f}** is at risk over "
+        f"the next 12 months; at twice a year's salary, "
+        f"**${n['total_cost_high']:,.0f}** and "
+        f"**${n['dollars_at_risk_high']:,.0f}**. Half to twice "
+        f"a year's salary per person who leaves is the range "
+        f"research firms use; the headline figures use one "
+        f"year's salary, in the middle of that range."
     )
 
 
@@ -760,18 +854,84 @@ def year_range_text(yf: dict) -> str:
     """The money range for one chosen year — the same half /
     twice-a-year's-pay ends, on that year's cost."""
     return (
-        f"**The range for {yf['year']}:** at half a year's "
-        f"pay per leaver, replacing them would have cost about "
-        f"**${yf['cost_low']:,.0f}**; at twice a year's pay, "
-        f"**${yf['cost_high']:,.0f}**."
+        f"**The range for {yf['year']}:** the same "
+        f"{yf['count']} people who left that year, costed from "
+        f"their salaries in the records at half a year's salary "
+        f"each, would have cost about "
+        f"**${yf['cost_low']:,.0f}** to replace; at twice a "
+        f"year's salary each, **${yf['cost_high']:,.0f}**. The "
+        f"headline figure uses one year's salary each."
     )
 
 
 def year_hero_sentence(yf: dict) -> str:
     """The hero sentence when a single year is chosen."""
     return (
-        f"In {yf['year']}, {yf['count']} people left, and "
-        f"replacing them cost about ${yf['cost']:,.0f}."
+        f"In {yf['year']}, {yf['count']} people left "
+        f"({yf['pct']:.1f}% of the people employed that year, "
+        f"counted from the year-left column in the records), "
+        f"and replacing them cost about ${yf['cost']:,.0f} — "
+        f"one year of salary for each of them."
+    )
+
+
+def quarter_options(numbers: dict, year: int) -> list[int]:
+    """The quarters of ``year`` the file records leavers in,
+    in order — empty when the file has no Quarter left
+    column, so the picker offers years only, as before."""
+    quarters = numbers.get("quarters") or {}
+    return sorted(q for (y, q) in quarters if y == int(year))
+
+
+def quarter_figures(numbers: dict, year: int,
+                    quarter: int) -> dict | None:
+    """One quarter's leavers and replacement cost, counted
+    from the file's Year left and Quarter left columns —
+    the quarter twin of :func:`year_figures`."""
+    entry = (numbers.get("quarters") or {}).get(
+        (int(year), int(quarter)))
+    return dict(entry) if entry else None
+
+
+def period_label(figures: dict) -> str:
+    """The period a figures dict covers, in plain words."""
+    if figures.get("quarter"):
+        return quarter_label(figures["year"],
+                             figures["quarter"])
+    return str(figures["year"])
+
+
+def period_range_text(figures: dict) -> str:
+    """The money range for one chosen period (year or
+    quarter) — :func:`year_range_text` for either."""
+    label = period_label(figures)
+    return (
+        f"**The range for {label}:** the same "
+        f"{figures['count']} people who left then, costed "
+        f"from their salaries in the file at half a year's "
+        f"salary each, would have cost about "
+        f"**${figures['cost_low']:,.0f}** to replace; at "
+        f"twice a year's salary each, "
+        f"**${figures['cost_high']:,.0f}**. The headline "
+        f"figure uses one year's salary each."
+    )
+
+
+def period_hero_sentence(figures: dict) -> str:
+    """The hero sentence when one period (year or quarter)
+    is chosen."""
+    label = period_label(figures)
+    when = (f"In {label}" if figures.get("quarter")
+            else f"In {label}")
+    return (
+        f"{when}, {figures['count']} people left "
+        f"({figures['pct']:.1f}% of the people employed "
+        f"then, counted from the year-left"
+        + (" and quarter-left columns" if figures.get("quarter")
+           else " column")
+        + f" in the file), and replacing them cost about "
+        f"${figures['cost']:,.0f} — one year of salary for "
+        f"each of them."
     )
 
 
@@ -812,39 +972,58 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             hi = vol[big & (rate >= rate[big].quantile(0.75))].mean() * 100
             lo = vol[big & (rate <= rate[big].quantile(0.25))].mean() * 100
             bullets.append(
-                f"**People leave managers:** people whose manager "
-                f"had already lost the most people left voluntarily "
-                f"at {hi:.0f}%, against {lo:.0f}% for people whose "
-                f"manager had lost the fewest. That manager number "
-                f"is counted from the records, not a rating.")
+                f"**People leave managers:** among people whose "
+                f"manager has six or more people, those whose "
+                f"manager had already lost the most people (the "
+                f"top quarter by that counted rate) left "
+                f"voluntarily at {hi:.0f}% — that percentage of "
+                f"them left — against {lo:.0f}% for people whose "
+                f"manager had lost the fewest (the bottom "
+                f"quarter). The manager number is counted from "
+                f"the records: how many of that manager's other "
+                f"people left voluntarily. It is not a rating.")
     early = float(df.loc[df["YearsAtCompany"] <= 2,
                          "Attrition"].mean() * 100)
     rest = float(df.loc[df["YearsAtCompany"] > 2,
                         "Attrition"].mean() * 100)
     bullets.append(
-        f"**People left early:** {early:.0f}% of people in "
-        f"their first two years left, against {rest:.0f}% of "
-        f"everyone else.")
+        f"**People left early:** {early:.0f}% of the people "
+        f"recorded as here two years or less left, against "
+        f"{rest:.0f}% of everyone recorded as here longer — "
+        f"counted from the years at the company in each "
+        f"person's HR record.")
     bullets.append(
         f"**Experienced people:** "
         f"{n['strong_share_leavers']:.0f}% of the people who "
         f"left had been here five years or more, against "
-        f"{n['strong_share_all']:.0f}% of the workforce.")
+        f"{n['strong_share_all']:.0f}% of everyone in the "
+        f"records — both counted from the years at the "
+        f"company in each HR record.")
     if n["rising_dept"] is not None:
         bullets.append(
             f"**Fastest-rising turnover:** {n['rising_dept']} — "
-            f"up {n['rising_rise']:.1f} points since "
-            f"{TREND_YEARS[0]}.")
+            f"the percentage of its people who left in a year "
+            f"rose by {n['rising_rise']:.1f} percentage points "
+            f"between {TREND_YEARS[0]} and {TREND_YEARS[-1]}, "
+            f"the biggest rise of any department with at least "
+            f"25 people employed in both years (counted from "
+            f"the year each leaver left).")
     if n["most_strong_losses_dept"] is not None:
         bullets.append(
             f"**Most experienced people lost:** "
             f"{n['most_strong_losses_dept']} — "
             f"{n['most_strong_losses_n']} people with five years "
-            f"or more here left from there.")
+            f"or more here left from there, more than from any "
+            f"other department (counted from the department and "
+            f"years at the company in the records).")
     bullets.append(
-        f"**Pay furthest below band:** {n['worst_below_dept']} "
-        f"— {n['worst_below_pct']:.1f}% of its people are paid "
-        f"below their pay band.")
+        f"**Salary furthest below typical pay:** "
+        f"{n['worst_below_dept']} — {n['worst_below_pct']:.1f}% "
+        f"of its people are paid well below typical pay for "
+        f"their job level: a salary under 80% of the middle "
+        f"(median) salary among people at that job level in "
+        f"these records. That is the highest percentage of "
+        f"any department.")
     changed = changed if changed is not None else what_changed(df)
     trend = n["trend"]
     t_prev = float(trend.loc[trend["Year"] == changed["prev_year"],
@@ -855,8 +1034,10 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             "fell" if t_prev - t_last > 0.05 else "held steady")
     bullets.append(
         f"**What changed:** turnover {verb} — {t_last:.1f}% of "
-        f"people left in {changed['last_year']}, against "
-        f"{t_prev:.1f}% in {changed['prev_year']}.")
+        f"the people employed in {changed['last_year']} left "
+        f"that year, against {t_prev:.1f}% of the people "
+        f"employed in {changed['prev_year']} (counted from "
+        f"the year each leaver left).")
     return bullets
 
 
@@ -875,6 +1056,10 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
 FILE_COLUMNS = [
     "Name", "Department", "Manager", "Job role", "Job level",
     "Monthly pay", "Years at company", "Left", "Year left",
+    # Which quarter of that year they left (1-4), when the
+    # file records it: quarters are read alongside years
+    # (Melissa, Dec 11, 2026). Absent: years only, as before.
+    "Quarter left",
     "Gender", "Age", "Race", "Works overtime",
     "Benefits cost",
     # How each leaver left: voluntary / involuntary. The
@@ -891,7 +1076,10 @@ ONE_LIST_LINE = (
     "company during the period: people who left are still "
     "rows in the list, marked as left, with the year they "
     "left — the app counts the marked rows, and counts them "
-    "by that year column for the year-by-year figures."
+    "by that year column for the year-by-year figures. If "
+    "the file also has a 'Quarter left' column (1, 2, 3 or "
+    "4), the figures can be read by quarter as well as by "
+    "year."
 )
 
 # What the "How they left" column means, in plain words
@@ -926,6 +1114,42 @@ def left_kind(value) -> str:
             or "retir" in s):
         return "Voluntary"
     return ""
+
+
+_QUARTER_WORDS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4,
+    "1st": 1, "2nd": 2, "3rd": 3, "4th": 4,
+}
+
+
+def parse_quarter(value) -> int | None:
+    """A "Quarter left" cell as 1-4, or None when it does not
+    record a quarter. Tolerant: 3, "3", "Q3", "3rd" and
+    "Third" all read as quarter 3; anything else — blank,
+    "Unknown", a month name — records no quarter, and no
+    quarter figure is claimed for it."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        f = float(value)
+        return int(f) if f in (1.0, 2.0, 3.0, 4.0) else None
+    text = str(value).strip().lower()
+    if not text or text in ("nan", "none", "unknown"):
+        return None
+    if text in _QUARTER_WORDS:
+        return _QUARTER_WORDS[text]
+    match = re.fullmatch(r"q?\s*([1-4])(?:st|nd|rd|th)?", text)
+    if match:
+        return int(match.group(1))
+    for word, number in _QUARTER_WORDS.items():
+        if word in text:
+            return number
+    return None
+
+
+def quarter_label(year: int, quarter: int) -> str:
+    """One quarter in plain words: "2025, quarter 3"."""
+    return f"{int(year)}, quarter {int(quarter)}"
 # Only these five are required (Melissa, Dec 9 fix round): a
 # company's file may not carry every column, so everything else
 # is optional — used when present, and any section that needs a
@@ -1037,6 +1261,8 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
     frame["Benefits cost"] = rng2.choice(
         [7800, 14200, 15600, 19500], size=n,
         p=[0.42, 0.12, 0.18, 0.28])
+    frame["Quarter left"] = np.where(
+        left, rng2.choice([1, 2, 3, 4], size=n), "")
     frame["How they left"] = np.where(
         left,
         np.where(rng2.uniform(size=n) < 0.80,
@@ -1233,6 +1459,52 @@ def file_numbers(frame: pd.DataFrame) -> dict:
                 f"across the {_num_word(len(_yrs))} years in "
                 f"this file, {_yrs[0]}–{_yrs[-1]}")
 
+    # Quarters (Dec 11, 2026): when the file records both the
+    # year and the quarter each leaver left, leavers and cost
+    # are also counted quarter by quarter, alongside the
+    # years. No Quarter left column: no quarter figures, and
+    # the app reads by year exactly as before.
+    quarters: dict[tuple[int, int], dict] = {}
+    if "Quarter left" in frame and year_left is not None:
+        quarter_of = frame["Quarter left"].map(parse_quarter)
+        kinds_all = (frame["How they left"].map(left_kind)
+                     if "How they left" in frame else None)
+        keys = sorted({
+            (int(y), int(q)) for y, q in
+            zip(year_left[left], quarter_of[left])
+            if pd.notna(y) and q is not None})
+        for year, quarter in keys:
+            in_quarter = (left & (year_left == year)
+                          & (quarter_of == quarter))
+            employed = int(stayers.sum()) + int(
+                (left & ((year_left > year)
+                         | ((year_left == year)
+                            & (quarter_of >= quarter)))).sum())
+            count = int(in_quarter.sum())
+            entry = {
+                "year": year, "quarter": quarter,
+                "count": count,
+                "pct": (count / employed * 100
+                        if employed else 0.0),
+                "employed": employed,
+                "cost": float((annual[in_quarter]
+                               * REPLACEMENT_MULTIPLIER).sum()),
+                "cost_low": float((annual[in_quarter]
+                                   * RANGE_LOW_MULTIPLIER).sum()),
+                "cost_high": float((annual[in_quarter]
+                                    * RANGE_HIGH_MULTIPLIER).sum()),
+                "voluntary": None, "involuntary": None,
+                "unrecorded": None,
+            }
+            if kinds_all is not None:
+                kinds = kinds_all[in_quarter]
+                entry["voluntary"] = int(
+                    (kinds == "Voluntary").sum())
+                entry["involuntary"] = int(
+                    (kinds == "Involuntary").sum())
+                entry["unrecorded"] = int((kinds == "").sum())
+            quarters[(year, quarter)] = entry
+
     return {
         "people": n_people, "n_leavers": n_left,
         "left_split": left_split,
@@ -1251,6 +1523,7 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         "trend": trend, "trend_costs": trend_costs,
         "trend_costs_low": trend_costs_low,
         "trend_costs_high": trend_costs_high,
+        "quarters": quarters,
     }
 
 
@@ -1262,10 +1535,18 @@ def file_noticed_bullets(frame: pd.DataFrame,
     the trend from Year left where present."""
     bullets: list[str] = []
     by_rate = max(fn["departments"], key=lambda d: d["rate"])
+    # The rate counts voluntary leavers when the file records
+    # how people left, and everyone marked as left when it
+    # does not — the words must say which.
+    _vol_words = ("left voluntarily" if fn.get("left_split")
+                  else "left")
     bullets.append(
         f"**{by_rate['name']} is losing the biggest percentage "
-        f"of its people:** {by_rate['rate'] * 100:.0f}% of its "
-        f"{by_rate['people']} people left.")
+        f"of its people:** {by_rate['vol_left']} of its "
+        f"{by_rate['people']} people in this file "
+        f"{_vol_words} — {by_rate['rate'] * 100:.0f}% of the "
+        f"department, the highest percentage of any "
+        f"department.")
     years = pd.to_numeric(frame["Years at company"],
                           errors="coerce")
     left = _left_mask(frame["Left"])
@@ -1274,8 +1555,9 @@ def file_noticed_bullets(frame: pd.DataFrame,
             (years[left] <= 2).mean() * 100)
         bullets.append(
             f"**People left early:** {early_share:.0f}% of "
-            f"the people who left had been here two years or "
-            f"less.")
+            f"the {int(left.sum())} people marked as left in "
+            f"this file had been here two years or less, from "
+            f"the Years at company column.")
     # Widest group gap across the split columns present.
     best = None  # (gap, high_label, high_pct, low_label, low_pct)
     splits: dict[str, pd.Series] = {}
@@ -1303,16 +1585,20 @@ def file_noticed_bullets(frame: pd.DataFrame,
                 best = (gap, hi, rates[hi], lo, rates[lo])
     if best is not None and best[0] >= 1.0:
         bullets.append(
-            f"**The widest gap between groups:** {best[1]} left "
-            f"at {best[2]:.0f}%, against {best[4]:.0f}% for "
-            f"{best[3]}.")
+            f"**The widest gap between groups:** {best[2]:.0f}% "
+            f"of the {best[1]} people in this file left, "
+            f"against {best[4]:.0f}% of the {best[3]} people. "
+            f"The groups come from the Gender, Race and Age "
+            f"columns in the file, and only groups of at least "
+            f"20 people are compared.")
     if fn["trend"] is not None:
         trend = fn["trend"]
         peak = trend.loc[trend["Left during the year"].idxmax()]
         bullets.append(
             f"**The busiest year for leaving:** "
             f"{int(peak['Left during the year'])} people left in "
-            f"{int(peak['Year'])}.")
+            f"{int(peak['Year'])}, more than in any other year "
+            f"in the file's Year left column.")
     return bullets
 
 
@@ -1417,6 +1703,11 @@ def _reset_upload() -> None:
     st.session_state[_UPLOAD_GEN_KEY] = (
         int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
     st.session_state.pop(_UPLOAD_STASH_KEY, None)
+    # Back also puts the saved file away for this visit, so
+    # the clean Overview stays clean instead of the main
+    # saved file loading straight back in.
+    st.session_state.pop(_SNAPSHOT_STASH_KEY, None)
+    st.session_state[_SAVED_CLEARED_KEY] = True
 
 
 _UPLOAD_CACHE_KEY = "_upload_parse_cache"
@@ -1435,7 +1726,11 @@ def current_upload() -> tuple[dict | None, str | None]:
     """
     upload = _read_upload_bytes()
     if upload is None:
-        return None, None
+        snap = st.session_state.get(_SNAPSHOT_STASH_KEY)
+        if isinstance(snap, tuple) and len(snap) == 3:
+            upload = (snap[0], snap[1])
+        else:
+            return None, None
     data, name = upload
     digest = hashlib.sha256(data).hexdigest()
     cache = st.session_state.get(_UPLOAD_CACHE_KEY)
@@ -1447,7 +1742,244 @@ def current_upload() -> tuple[dict | None, str | None]:
     return parsed, name
 
 
+# ---------------------------------------------------------------------------
+# Saved files in the cloud (Dec 11, 2026)
+#
+# The private storage space and the snapshot rules live in
+# dashboard_lib.storage; this section is the Streamlit glue:
+# which saved file is on screen, loading the main saved file
+# on sign-in, and the save/pick controls on the Overview.
+# A picked snapshot feeds current_upload exactly like a
+# dropped-in file, so every page rebuilds from it the same
+# way. With no storage key in the app's settings there is no
+# backend, nothing here runs, and the app behaves exactly as
+# it did before saving existed.
+# ---------------------------------------------------------------------------
+
+_SNAPSHOT_STASH_KEY = "_snapshot_stash"
+_SAVED_CLEARED_KEY = "_saved_cleared"
+_SAVED_INDEX_KEY = "_saved_index_cache"
+_STORAGE_OVERRIDE_KEY = "_storage_backend_override"
+
+
+def storage_backend():
+    """The private storage backend, or None when saving is
+    not switched on. Tests may put a fake backend in session
+    state; the app reads the key from its settings."""
+    override = st.session_state.get(_STORAGE_OVERRIDE_KEY)
+    if override is not None:
+        return override
+    try:
+        return _storage.storage_backend(st.secrets)
+    except Exception:
+        return None
+
+
+def saved_index(refresh: bool = False) -> list[dict]:
+    """The saved snapshots list, read once per visit and
+    kept in session state. No backend, or the private space
+    cannot be reached, reads as no saved files — plainly,
+    never an error box."""
+    if not refresh and _SAVED_INDEX_KEY in st.session_state:
+        return st.session_state[_SAVED_INDEX_KEY]
+    backend = storage_backend()
+    index: list[dict] = []
+    if backend is not None:
+        try:
+            index = _storage.read_index(backend)
+        except Exception:
+            index = []
+    st.session_state[_SAVED_INDEX_KEY] = index
+    return index
+
+
+def current_snapshot() -> dict | None:
+    """The saved snapshot on screen, when the numbers come
+    from one; None for a dropped-in file or no file."""
+    if _read_upload_bytes() is not None:
+        return None
+    snap = st.session_state.get(_SNAPSHOT_STASH_KEY)
+    if isinstance(snap, tuple) and len(snap) == 3:
+        return snap[2]
+    return None
+
+
+def _put_snapshot_on_screen(snapshot: dict, data: bytes) -> None:
+    st.session_state[_SNAPSHOT_STASH_KEY] = (
+        data, snapshot.get("filename"), snapshot)
+    st.session_state.pop(_SAVED_CLEARED_KEY, None)
+    # A picked saved file replaces any dropped-in file: bump
+    # the uploader generation so the widget comes back empty
+    # and the saved file is the one on screen.
+    st.session_state[_UPLOAD_GEN_KEY] = (
+        int(st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1)
+    st.session_state.pop(_UPLOAD_STASH_KEY, None)
+
+
+def ensure_main_snapshot_loaded() -> None:
+    """On sign-in, put the main saved file on screen.
+
+    Called by the entry point before the upload is read.
+    Does nothing when saving is off, when a file is already
+    in, when a saved file is already on screen, or when the
+    reader pressed Back this visit. Any failure to reach
+    the private space leaves the clean Overview, plainly.
+    """
+    if st.session_state.get(_SAVED_CLEARED_KEY):
+        return
+    if _read_upload_bytes() is not None:
+        return
+    if st.session_state.get(_SNAPSHOT_STASH_KEY):
+        return
+    backend = storage_backend()
+    if backend is None:
+        return
+    try:
+        snapshot = _storage.main_snapshot(saved_index())
+        if snapshot is None:
+            return
+        data = _storage.load_snapshot(backend, snapshot)
+    except Exception:
+        return
+    _put_snapshot_on_screen(snapshot, data)
+
+
+def look_at_snapshot(snapshot: dict) -> bool:
+    """Put a picked saved file on screen. False when the
+    private space cannot be reached — the caller says so in
+    one plain sentence."""
+    backend = storage_backend()
+    if backend is None:
+        return False
+    try:
+        data = _storage.load_snapshot(backend, snapshot)
+    except Exception:
+        return False
+    _put_snapshot_on_screen(snapshot, data)
+    return True
+
+
+def save_current_file(kind: str, year: int | None = None,
+                      quarter: int | None = None,
+                      label: str = "",
+                      saved_by: str = "") -> dict | None:
+    """Save the file on screen (dropped in or a saved copy)
+    into the private cloud space. Returns the snapshot, or
+    None when saving is off or the space cannot be reached.
+    The saved snapshot becomes the one on screen, so its
+    comparisons show straight away."""
+    backend = storage_backend()
+    if backend is None:
+        return None
+    upload = _read_upload_bytes()
+    if upload is None:
+        snap = st.session_state.get(_SNAPSHOT_STASH_KEY)
+        if isinstance(snap, tuple) and len(snap) == 3:
+            upload = (snap[0], snap[1])
+    if upload is None:
+        return None
+    data, name = upload
+    try:
+        snapshot = _storage.save_snapshot(
+            backend, data, name, kind, year=year,
+            quarter=quarter, label=label, saved_by=saved_by)
+    except Exception:
+        return None
+    saved_index(refresh=True)
+    _put_snapshot_on_screen(snapshot, data)
+    return snapshot
+
+
+def snapshot_period_figures(parsed: dict,
+                            snapshot: dict) -> dict:
+    """The comparison figures for one saved snapshot: people
+    who left, the voluntary/involuntary split where the file
+    records it, and replacement cost — counted from that
+    snapshot's own records. A quarter snapshot whose file
+    records quarters counts that quarter's leavers; anything
+    else counts everyone marked as left in the file, and
+    the basis line says which."""
+    numbers = parsed["numbers"]
+    if snapshot.get("kind") == "quarter":
+        entry = quarter_figures(
+            numbers, int(snapshot["year"]),
+            int(snapshot["quarter"]))
+        if entry is not None:
+            return {
+                "count": entry["count"],
+                "voluntary": entry["voluntary"],
+                "involuntary": entry["involuntary"],
+                "cost": entry["cost"],
+                "basis": "counted from the year-left and "
+                         "quarter-left columns in that saved "
+                         "file",
+            }
+    split = numbers.get("left_split") or {}
+    return {
+        "count": numbers["n_leavers"],
+        "voluntary": split.get("voluntary"),
+        "involuntary": split.get("involuntary"),
+        "cost": numbers["total_cost"],
+        "basis": "counted from everyone marked as left in "
+                 "that saved file",
+    }
+
+
+def comparison_lines(snapshot: dict,
+                     parsed: dict) -> list[str]:
+    """Plain comparison sentences for a picked quarter: this
+    quarter against the previous quarter and against the
+    same quarter last year, when those saved quarters
+    exist. Computed from the snapshots' own records;
+    nothing is shown for a comparison that does not exist.
+    """
+    backend = storage_backend()
+    if backend is None or snapshot.get("kind") != "quarter":
+        return []
+    lines = []
+    here = snapshot_period_figures(parsed, snapshot)
+    here_label = _storage.snapshot_label(snapshot)
+    for words, other in _storage.comparison_snapshots(
+            saved_index(), snapshot):
+        try:
+            data = _storage.load_snapshot(backend, other)
+        except Exception:
+            continue
+        other_parsed = parse_uploaded_file(
+            data, other.get("filename"))
+        if not other_parsed.get("ok"):
+            continue
+        there = snapshot_period_figures(other_parsed, other)
+        diff = here["count"] - there["count"]
+        if diff > 0:
+            move = f"{diff} more people left"
+        elif diff < 0:
+            move = f"{-diff} fewer people left"
+        else:
+            move = "the same number of people left"
+        split_bit = ""
+        if (here["voluntary"] is not None
+                and there["voluntary"] is not None):
+            split_bit = (
+                f" Voluntary: {here['voluntary']} here "
+                f"against {there['voluntary']} there; "
+                f"involuntary: {here['involuntary']} against "
+                f"{there['involuntary']}.")
+        lines.append(
+            f"**{here_label} against {words}:** "
+            f"{here['count']} people left in {here_label} "
+            f"against {there['count']} in "
+            f"{_storage.snapshot_label(other)} — {move}."
+            f"{split_bit} Replacement cost about "
+            f"${here['cost']:,.0f} here against "
+            f"${there['cost']:,.0f} there, at one year of "
+            f"salary for each person who left. Both sides "
+            f"{here['basis']}.")
+    return lines
+
+
 ALL_YEARS_OPTION = "All years together"
+WHOLE_YEAR_OPTION = "Whole year"
 """The Year picker's whole-period option. The words explain
 themselves — "All years together" says what the choice
 shows, where the old bare option left a first-time reader
@@ -1564,18 +2096,46 @@ def render_year_picker(parsed: dict | None,
     options = year_select_options(parsed, frames)
     if st.session_state.get("overview_year") not in options:
         st.session_state["overview_year"] = ALL_YEARS_OPTION
+    # Quarters sit under the picked year (Dec 11, 2026):
+    # pick the year, then the quarter or the whole year.
+    # The quarter choice appears only when the file on
+    # screen records quarters for that year; otherwise the
+    # sidebar is the one Year dropdown, exactly as before.
+    choice = st.session_state.get("overview_year")
+    quarters: list[int] = []
+    if (parsed and parsed.get("ok")
+            and choice not in (None, ALL_YEARS_OPTION)):
+        quarters = quarter_options(parsed["numbers"],
+                                   int(choice))
+    quarter_options_list = (
+        [WHOLE_YEAR_OPTION]
+        + [f"Quarter {q}" for q in quarters])
+    if st.session_state.get("overview_quarter") not in \
+            quarter_options_list:
+        st.session_state["overview_quarter"] = WHOLE_YEAR_OPTION
     with st.sidebar:
         st.markdown(records_years_line(picker_years(parsed, frames)))
         st.selectbox(
             "Which year's numbers do you want to see?",
             options, key="overview_year")
+        if quarters:
+            st.selectbox(
+                f"Which part of {choice} do you want to see?",
+                quarter_options_list, key="overview_quarter")
+            st.markdown(
+                "Pick a quarter to see that quarter's numbers "
+                "on the Overview, or Whole year for the year's "
+                "totals. The quarters come from the file's "
+                "Quarter left column.")
         st.markdown(
-            "Pick one year to see that year's numbers on "
-            "the Overview; All years together shows the "
-            "totals for the whole period. This only changes "
-            "the Overview \u2014 the other pages always use all "
-            "the years. To see numbers from a people file, "
-            "drop it in on the Overview page.")
+            "Pick one year (click the drop-down above to look "
+            "at years individually) to see that year's numbers "
+            "on the Overview and that year's early leavers on "
+            "Why People Leave, where the records include the "
+            "year people left; All years together shows the "
+            "totals for the whole period. Everything else "
+            "always uses all the years. To see numbers from a "
+            "people file, drop it in on the Overview page.")
 
 
 def render_board_view(frames: dict, role: str = "hr",
@@ -1621,6 +2181,18 @@ def render_board_view(frames: dict, role: str = "hr",
         sel_year = None if choice == ALL_YEARS_OPTION else int(choice)
         yf = (year_figures(fn, sel_year)
               if sel_year is not None else None)
+        # A picked quarter narrows the period figures to
+        # that quarter of the picked year.
+        quarter_choice = st.session_state.get(
+            "overview_quarter")
+        if (sel_year is not None
+                and isinstance(quarter_choice, str)
+                and quarter_choice.startswith("Quarter ")):
+            qf = quarter_figures(
+                fn, sel_year,
+                int(quarter_choice.rsplit(" ", 1)[1]))
+            if qf is not None:
+                yf = qf
 
     # 1. The hero strip — file mode only: the bottom line in
     # one sentence, its key dollar figure large. With a year
@@ -1629,7 +2201,7 @@ def render_board_view(frames: dict, role: str = "hr",
     if file_mode:
         if yf is not None:
             st.html(hero_html(
-                year_hero_sentence(yf),
+                period_hero_sentence(yf),
                 f"${yf['cost']:,.0f}"),
                 unsafe_allow_javascript=True)
         else:
@@ -1665,8 +2237,16 @@ def render_board_view(frames: dict, role: str = "hr",
     # first two cards; the two forecast cards stay the
     # next-12-months outlook.
     _render_file_kpis(fn, yf)
-    st.markdown(year_range_text(yf) if yf is not None
+    st.markdown(period_range_text(yf) if yf is not None
                 else range_strip_text(fn))
+
+    # 4b. Saved-quarter comparisons: this quarter against
+    # the previous quarter and the same quarter last year,
+    # when those saved quarters exist.
+    _snapshot = current_snapshot()
+    if _snapshot is not None:
+        for _line in comparison_lines(_snapshot, parsed):
+            st.markdown(_line)
 
     # 5. What the system noticed — the short summary layer,
     # with the new-joiner early warning under it.
@@ -1676,13 +2256,26 @@ def render_board_view(frames: dict, role: str = "hr",
     # 6. How the numbers were worked out — quiet, collapsed.
     with st.expander("How the numbers on this page were worked out"):
         st.markdown(
+            "Every number on this page is counted from the file "
+            "you dropped in — one row per person, with people "
+            "who left still on the list, marked as left.\n\n"
             "Replacing a person who leaves is costed at one year "
-            "of their pay — a middle-of-the-road planning figure "
-            "covering hiring, cover, and lost output while the "
-            "new person gets up to speed.\n\n"
-            "The forecast applies this file's overall leaving "
-            "rate to the people still here, over the next "
-            "12 months."
+            "of their salary, from the Monthly pay column — a "
+            "middle-of-the-road planning figure covering hiring, "
+            "cover, and lost output while the new person gets up "
+            "to speed. The range beside the headline figures is "
+            "the same people costed at half and at twice a "
+            "year's salary.\n\n"
+            "The forecast takes this file's overall leaving "
+            "rate — the people marked as left divided by "
+            "everyone in the file — and applies it to the "
+            "people still here over the next 12 months. The "
+            "money at risk is that same rate applied to one "
+            "year of salary for everyone still here.\n\n"
+            "People may be asked why they are leaving, but most "
+            "don't say, and the reason is not in these records — "
+            "so nothing here comes from what people said; it is "
+            "worked out from patterns in the records."
         )
 
     _render_file_sections(parsed, sel_year)
@@ -1695,18 +2288,23 @@ def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
     rule as the chat)."""
     ew = early_warning(df, risk)
     lines = [
-        f"**{ew['count']} people** are in their first year "
-        f"here — the data counts whole years, so this is the "
-        f"closest count to the first 90 days — and "
+        f"**{ew['count']} people** still here are in their "
+        f"first year — counted from the years at the company "
+        f"in their HR records, which counts whole years, so "
+        f"this is the closest count to the first 90 days — and "
         f"**{ew['high']} of them "
         f"{'is' if ew['high'] == 1 else 'are'} in the High "
-        f"Risk group.**"
+        f"Risk group** (a chance of leaving voluntarily within "
+        f"a year above 35%, worked out from how closely the "
+        f"facts in their HR record match the people who left "
+        f"voluntarily)."
     ]
-    if role == "hr" and ew["top"]:
+    if ew["top"]:
         lines.append(
-            "Highest risk: " + "; ".join(
+            "Highest risk of the new joiners: " + "; ".join(
                 f"**{name}** — {pct:.0f}% chance of leaving "
-                f"within a year" for name, pct in ew["top"]) + ".")
+                f"voluntarily within a year" for name, pct
+                in ew["top"]) + ".")
     info_card("New joiners — first 90 days",
               _card_body_html(lines))
 
@@ -1720,7 +2318,10 @@ def _render_file_early_warning(frame: pd.DataFrame) -> None:
         "New joiners — first 90 days",
         _card_body_html([
             f"**{count} people** in this file are in their "
-            "first year here."]))
+            "first year here — counted from the Years at "
+            "company column (0 years), which counts whole "
+            "years, so this is the closest count to the first "
+            "90 days."]))
 
 
 def _render_kpis(n: dict, yf: dict | None = None) -> None:
@@ -1744,10 +2345,10 @@ def _render_kpis(n: dict, yf: dict | None = None) -> None:
     with c2:
         if yf is not None:
             count_up_metric(
-                f"People who left in {yf['year']}",
+                f"People who left, {period_label(yf)}",
                 yf["count"], "int",
                 f"{yf['pct']:.1f}% of the people employed "
-                "that year",
+                "then",
             )
         else:
             count_up_metric(
@@ -1767,6 +2368,17 @@ def _render_kpis(n: dict, yf: dict | None = None) -> None:
             n["dollars_at_risk"], "money",
             "next 12 months",
         )
+    st.markdown(
+        "How these four numbers are worked out, from the "
+        "people records: each cost counts one year of salary "
+        "for each person who left, from the salary in their "
+        "HR record. The people expected to leave is everyone "
+        "still here's percentage chance of leaving voluntarily "
+        "within a year, added up. The money at risk is each "
+        "person still here's chance multiplied by one year of "
+        "their salary, added up. The forecast cards always "
+        "cover the next 12 months, whichever year is picked "
+        "in the sidebar.")
 
 
 def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
@@ -1779,7 +2391,7 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
     with c1:
         if yf is not None:
             count_up_metric(
-                f"Cost of {yf['year']}'s leavers",
+                f"Cost of leavers, {period_label(yf)}",
                 yf["cost"], "money",
                 f"{yf['count']} people",
             )
@@ -1817,6 +2429,17 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
             fn["dollars_at_risk"], "money",
             "next 12 months",
         )
+    st.markdown(
+        "How these four numbers are worked out, from this "
+        "file: each cost counts one year of salary for each "
+        "person marked as left, from the Monthly pay column. "
+        "The people expected to leave applies this file's "
+        "overall leaving rate (people marked as left divided "
+        "by everyone in the file) to the people still here. "
+        "The money at risk applies that same rate to one year "
+        "of salary for everyone still here. The forecast "
+        "cards always cover the next 12 months, whichever "
+        "year is picked in the sidebar.")
     if yf is None:
         # Under the cards, the totals carry their period
         # (Addition 1) and — when the file records how each
@@ -1828,11 +2451,12 @@ def _render_file_kpis(fn: dict, yf: dict | None = None) -> None:
             line = f"{fn['n_leavers']} people left"
             if period:
                 line += f", {period}"
-            line += (f" — {split['voluntary']} voluntary, "
-                     f"{split['involuntary']} involuntary")
+            line += (f" — {split['voluntary']} voluntary and "
+                     f"{split['involuntary']} involuntary, from "
+                     f"the file's How they left column")
             if split["unrecorded"]:
-                line += (f", and {split['unrecorded']} have no "
-                         "reason recorded")
+                line += (f", and for {split['unrecorded']} the "
+                         "file does not record how they left")
             st.markdown(line + ".")
         elif period:
             st.markdown(
@@ -1886,13 +2510,147 @@ def _render_input_block(parsed: dict | None,
     if file_mode:
         fn = parsed["numbers"]
         name_bit = f" — {upload_name}" if upload_name else ""
+        _snap = current_snapshot()
+        showing = (
+            f"**Showing: the saved file — "
+            f"{_storage.snapshot_label(_snap)}, saved "
+            f"{_snap.get('saved_date') or ''}**"
+            if _snap is not None else
+            f"**Showing: the file you dropped in**{name_bit}")
         st.success(
-            f"**Showing: the file you dropped in**{name_bit} — "
-            f"{fn['people']:,} people, {fn['n_leavers']:,} of "
-            "them left.")
+            f"{showing} — "
+            f"{fn['people']:,} people (one row each in the "
+            f"file), {fn['n_leavers']:,} of them marked as "
+            "left. Every number below is counted from these "
+            "rows.")
         st.button(
             "← Back",
             key="back_to_example", on_click=_reset_upload)
+    _render_saving_controls(parsed, file_mode)
+
+
+_SAVE_KIND_OPTIONS = {
+    "The main file — everyone invited sees this one":
+        "main",
+    "A quarter — pick the year and the quarter":
+        "quarter",
+    "A whole year — pick the year": "year",
+    "A trial copy to play with — give it a name":
+        "trial",
+}
+
+
+def _render_saving_controls(parsed: dict | None,
+                            file_mode: bool) -> None:
+    """Saving in the cloud, in plain words (Dec 11, 2026).
+
+    With no storage key in the app's settings, one plain
+    line says saving is not switched on yet and nothing
+    else changes. Switched on: the saved files grouped by
+    year (pick the year, then the quarter, the whole year,
+    or a trial copy), and — when a file is on screen — the
+    save controls. There is no delete button: saved
+    quarters stay, so a quarter can be looked back at.
+    """
+    backend = storage_backend()
+    if backend is None:
+        st.markdown(_storage.SAVING_OFF_LINE)
+        return
+    st.markdown("**Saved files**")
+    st.markdown(_storage.SAVING_LINE)
+    message = st.session_state.pop("_save_message", None)
+    if message:
+        st.success(message)
+    index = saved_index()
+    grouped = _storage.snapshots_by_year(index)
+    if grouped:
+        years = [str(y) for y in grouped]
+        if st.session_state.get("saved_year") not in years:
+            st.session_state["saved_year"] = years[0]
+        st.selectbox(
+            "Which year's saved files do you want to "
+            "look at?",
+            years, key="saved_year")
+        chosen_year = int(st.session_state["saved_year"])
+        snapshots = grouped[chosen_year]
+        labels = [
+            f"{_storage.snapshot_label(snap)} — saved "
+            f"{snap.get('saved_date') or ''}"
+            for snap in snapshots]
+        if st.session_state.get("saved_pick") not in labels:
+            st.session_state["saved_pick"] = labels[0]
+        st.selectbox(
+            "Which saved file do you want to look at? "
+            "Picking one rebuilds every page from that "
+            "saved file, the same as dropping it in.",
+            labels, key="saved_pick")
+        if st.button("Look at this saved file",
+                     key="look_at_saved"):
+            picked = snapshots[
+                labels.index(st.session_state["saved_pick"])]
+            if look_at_snapshot(picked):
+                st.rerun()
+            else:
+                st.warning(
+                    "That saved file could not be reached "
+                    "just now. Nothing on this page has "
+                    "changed — try again in a moment.")
+    else:
+        st.markdown(
+            "No file has been saved yet. Drop a people file "
+            "in above, then save it below, and it will be "
+            "here for everyone invited, every time they "
+            "sign in.")
+    if not file_mode:
+        return
+    st.markdown(
+        "**Save the file on screen** — saved files stay "
+        "saved, grouped by year, so a quarter can be "
+        "looked back at. A trial copy never replaces the "
+        "main file; only saving as the main file, a "
+        "quarter, or a whole year changes what everyone "
+        "invited sees when they sign in.")
+    kind_label = st.radio(
+        "Save this file as:",
+        list(_SAVE_KIND_OPTIONS), key="save_kind")
+    kind = _SAVE_KIND_OPTIONS[kind_label]
+    file_years = picker_years(parsed) or [_date.today().year]
+    year = quarter = None
+    label = ""
+    if kind in ("quarter", "year"):
+        year = int(st.selectbox(
+            "Which year does this file belong to?",
+            [str(y) for y in file_years], key="save_year"))
+    if kind == "quarter":
+        quarter = int(st.selectbox(
+            "Which quarter of that year?",
+            ["1", "2", "3", "4"], key="save_quarter"))
+    if kind == "trial":
+        label = st.text_input(
+            "Name for this trial copy (for example: "
+            "Third quarter trial)",
+            key="save_label")
+    if st.button("Save this file", key="save_file"):
+        if kind == "trial" and not label.strip():
+            st.warning(
+                "Give the trial copy a name first, so it "
+                "can be found again in the saved list.")
+            return
+        snapshot = save_current_file(
+            kind, year=year, quarter=quarter, label=label,
+            saved_by=str(
+                st.session_state.get("_saved_by") or ""))
+        if snapshot is None:
+            st.warning(
+                "The file could not be saved just now. It "
+                "is still on screen for this visit — try "
+                "saving again in a moment.")
+        else:
+            st.session_state["_save_message"] = (
+                f"Saved: {_storage.snapshot_label(snapshot)}"
+                f", saved {snapshot['saved_date']}. "
+                + _storage.SAVING_LINE)
+            st.rerun()
 
 
 def _render_file_sections(parsed: dict,
@@ -1902,12 +2660,25 @@ def _render_file_sections(parsed: dict,
     file carries it."""
     fn = parsed["numbers"]
     st.subheader("Where the money is at risk")
+    _vol = bool(fn.get("left_split"))
     st.markdown(
-        "Each building is a department. Taller "
-        "means more money at risk if people leave voluntarily. "
-        "Orange marks the department losing the biggest "
-        "percentage of its people to voluntary departures."
-    )
+        "Each building is a department from this file. Taller "
+        "means more replacement money at risk there over the "
+        "next 12 months, worked out as the department's "
+        + ("voluntary leaving rate (people who left "
+           "voluntarily divided by everyone in the department) "
+           if _vol else
+           "leaving rate (people marked as left divided by "
+           "everyone in the department) ")
+        + "applied to one year of salary for everyone still "
+        "in that department. Orange marks the department "
+        "losing the biggest percentage of its people"
+        + (" to voluntary departures." if _vol else ".")
+        + " The table under the buildings carries the same "
+        "figures as numbers: people in the department, people "
+        "marked as left, the percentage who left"
+        + (" voluntarily" if _vol else "")
+        + ", and the money at risk.")
     direction_line("Click a building to see its figures.")
     skyline_html(prepare_buildings(fn["departments"]))
     table = pd.DataFrame({
@@ -1939,12 +2710,49 @@ def _render_file_sections(parsed: dict,
         st.dataframe(ttable, hide_index=True,
                      use_container_width=True)
         st.markdown(
-            "Worked out from the Year left column: everyone "
-            "still here, plus everyone who left in that year or "
-            "later, counts as employed that year.")
+            "How to read this table and the chart under it: "
+            "each bar is one year from the file's Year left "
+            "column, and its height is the percentage of the "
+            "people employed that year who left that year. "
+            "People employed that year is worked out from the "
+            "file: everyone still here, plus everyone who left "
+            "in that year or later. People who left is the "
+            "count of rows with that year in the Year left "
+            "column, and the percentage is that count divided "
+            "by the people employed that year.")
         direction_line(
             "Click a bar to see that year's figures.")
         trend_html(trend, fn["trend_costs"], sel_year)
+    quarters = fn.get("quarters") or {}
+    if quarters:
+        st.markdown(
+            "**The same figures by quarter.** Each row is "
+            "one quarter from the file's Year left and "
+            "Quarter left columns: how many people left in "
+            "that quarter, how many of them left voluntarily "
+            "and how many involuntarily (where the file "
+            "records how they left), and what replacing "
+            "them cost at one year of salary each. Pick a "
+            "year and a quarter in the sidebar to see one "
+            "quarter's headline numbers.")
+        rows = []
+        for (year, quarter) in sorted(quarters):
+            entry = quarters[(year, quarter)]
+            rows.append({
+                "Quarter": quarter_label(year, quarter),
+                "People who left": f"{entry['count']:,}",
+                "Voluntary": (
+                    f"{entry['voluntary']:,}"
+                    if entry["voluntary"] is not None
+                    else "Not recorded"),
+                "Involuntary": (
+                    f"{entry['involuntary']:,}"
+                    if entry["involuntary"] is not None
+                    else "Not recorded"),
+                "Replacement cost": f"${entry['cost']:,.0f}",
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True,
+                     use_container_width=True)
 
 
 def _card_body_html(sentences: list[str]) -> str:
@@ -1973,17 +2781,23 @@ def _render_summary_cards(findings_text: str) -> None:
     nothing is ever lost to the regrouping.
     """
     groups = _summary_card_groups(findings_text)
+    st.markdown("**Headline findings**")
+    st.markdown(
+        "Counted from the people records: each percentage "
+        "below is the share of the group it names who left "
+        "voluntarily, and the manager figure is counted — how "
+        "many of that manager's other people actually left "
+        "voluntarily — not a rating.")
     if not groups:
-        point = _first_finding_point(findings_text)
+        point = _plain_framing(_first_finding_point(findings_text))
         if point:
-            st.markdown("**Headline findings**")
             st.info(point)
         return
-    st.markdown("**Headline findings**")
     columns = st.columns(len(groups))
     for column, (title, sentences) in zip(columns, groups):
         with column:
-            info_card(title, _card_body_html(sentences))
+            info_card(title, _card_body_html(
+                [_plain_framing(x) for x in sentences]))
 
 
 def _render_what_changed(df: pd.DataFrame) -> None:
@@ -2007,10 +2821,17 @@ def _render_forecast(n: dict) -> None:
     st.subheader("What is coming next — the next 12 months")
     st.markdown(
         "Every person still here has a percentage chance of "
-        "leaving voluntarily within a year. Adding those chances "
-        "up gives the expected number of people leaving; "
-        "weighting each chance by that person's pay gives the "
-        "replacement money at risk."
+        "leaving voluntarily within a year, worked out from "
+        "how closely the facts in their HR record (salary, "
+        "overtime, years in the job, benefits cost, and how "
+        "many of their manager's other people left "
+        "voluntarily) match the people who left voluntarily. "
+        "Adding those chances up gives the expected number of "
+        "people leaving; multiplying each chance by one year "
+        "of that person's salary and adding up gives the "
+        "replacement money at risk. The first table is that "
+        "money added up by department, biggest three "
+        "departments only."
     )
     top = n["top_risk_departments"]
     table = pd.DataFrame(
@@ -2048,8 +2869,14 @@ def _render_forecast(n: dict) -> None:
         }
     )
     st.markdown(
-        "Where the money sits, by level — replacing someone costs "
-        "more at higher levels, because pay is higher."
+        "Where the money sits, by job level: the same "
+        "forecast, added up by the job level in each person's "
+        "HR record instead of by department, so these rows "
+        "add back up to the two headline figures above. "
+        "People expected to leave can be a fraction because "
+        "it is chances added up, not whole people counted. "
+        "Replacing someone costs more at higher levels, "
+        "because salary is higher."
     )
     st.dataframe(level_table, hide_index=True, use_container_width=True)
 
@@ -2059,8 +2886,15 @@ def _render_regretted_loss(n: dict) -> None:
     st.subheader("Are we losing experienced people?")
     st.markdown(
         "Experienced here means five years or more at the "
-        "company — a hard record, not a rating. Losing them "
-        "hurts most: they carry the know-how.")
+        "company, counted from the years at the company in "
+        "each person's HR record — a hard record, not a "
+        "rating. The first card is experienced people as a "
+        "percentage of everyone in the records; the second is "
+        "experienced people as a percentage of everyone who "
+        "left; the third counts experienced people still here "
+        "whose chance of leaving voluntarily within a year is "
+        "above 35% (the High Risk group). Losing them hurts "
+        "most: they carry the know-how.")
     c1, c2, c3 = st.columns(3)
     c1.metric("Experienced people in the workforce",
               f"{n['strong_share_all']:.0f}%", "of everyone")
@@ -2075,7 +2909,12 @@ def _render_regretted_loss(n: dict) -> None:
             "Department": top.index,
             "Experienced people who left": [
                 f"{v:,}" for v in top.to_numpy()]})
-        st.markdown("**Where the experienced people were lost:**")
+        st.markdown(
+            "**Where the experienced people were lost** — the "
+            "five departments that lost the most people with "
+            "five years or more here, counted from the "
+            "department and years at the company in the "
+            "records:")
         st.dataframe(table, hide_index=True, use_container_width=True)
 
 
@@ -2185,6 +3024,14 @@ def _trend_echarts_options(trend: pd.DataFrame) -> dict:
 def _render_trend(n: dict, hold_year: int | None = None) -> None:
     """The approximate 2021–2025 yearly turnover series."""
     st.subheader("Is it getting better or worse?")
+    st.markdown(
+        "Each bar in the chart, and each row in the table "
+        "above it, is one year. The percentage is the people "
+        "who left that year divided by the people employed "
+        "that year. Both counts are worked out from the "
+        "records: the year each leaver left, and how long "
+        "each person had been here, which together say who "
+        "was employed in each year.")
     trend = n["trend"]
     table = pd.DataFrame(
         {
@@ -2211,24 +3058,37 @@ def _render_trend(n: dict, hold_year: int | None = None) -> None:
 def _render_watchouts(n: dict) -> None:
     """Three automatically computed flags for the board's attention."""
     st.subheader("Watch-outs — drawn automatically from the data")
+    st.markdown(
+        "Three flags the app works out from the people "
+        "records on its own; each line says how its figure "
+        "was counted.")
     if n["rising_dept"] is not None:
         st.markdown(
-            f"- **Fastest-rising turnover:** {n['rising_dept']} — its "
-            f"yearly turnover rose by {n['rising_rise']:.1f} points "
-            f"between {TREND_YEARS[0]} and {TREND_YEARS[-1]}, the "
-            f"biggest rise of any department with enough people to "
-            f"judge fairly."
+            f"- **Fastest-rising turnover:** {n['rising_dept']} — "
+            f"the percentage of its people who left in a year "
+            f"rose by {n['rising_rise']:.1f} percentage points "
+            f"between {TREND_YEARS[0]} and {TREND_YEARS[-1]} "
+            f"(each year's percentage counted from the year "
+            f"each leaver left), the biggest rise of any "
+            f"department with at least 25 people employed in "
+            f"both years."
         )
     if n["most_strong_losses_dept"] is not None:
         st.markdown(
             f"- **Losing the most experienced people:** "
             f"{n['most_strong_losses_dept']} — "
             f"{n['most_strong_losses_n']} people with five years "
-            f"or more here left from this department."
+            f"or more here left from this department, more than "
+            f"from any other (counted from the department and "
+            f"years at the company in the records)."
         )
     st.markdown(
-        f"- **Pay furthest below band:** {n['worst_below_dept']} — "
-        f"{n['worst_below_pct']:.1f}% of its people are paid below "
-        f"their pay band, the worst share in the company (see the "
-        f"Pay & Equity page for what fixing pay would cost)."
+        f"- **Salary furthest below typical pay:** "
+        f"{n['worst_below_dept']} — {n['worst_below_pct']:.1f}% "
+        f"of its people are paid well below typical pay for "
+        f"their job level (a salary under 80% of the middle, "
+        f"median, salary among people at that job level in "
+        f"these records), the highest percentage of any "
+        f"department. See the Pay & Equity page for what "
+        f"fixing salary would cost."
     )

@@ -361,9 +361,14 @@ function deptAnswer(d){
   let out = "**" + d.name + " is " + rel + ".**\\n\\n" +
     "It has lost " + d.left + " of its " + d.people + " people — " +
     pct1(d.pct) + " against " + pct1(PACK.company_pct) +
-    " across the whole company. About " + Math.round(d.expected) +
-    " more are expected to leave in the next year, putting about " +
-    money(d.money) + " of replacement cost at risk.";
+    " across the whole company. Those percentages are counted " +
+    "from the records: the people marked as left, divided by " +
+    "everyone in the department. About " + Math.round(d.expected) +
+    " more are expected to leave voluntarily in the next 12 " +
+    "months — that adds up the chance of leaving of everyone " +
+    "still there — putting about " + money(d.money) +
+    " of replacement cost at risk, which weights each person's " +
+    "chance by their yearly salary.";
   out += "\\n\\n" + d.driver_text;
   return out;
 }
@@ -373,17 +378,35 @@ function personAnswer(p){
   const head = "**" + p.name + "** (#" + pad4(p.id) + ") — " +
     p.department + (detail && detail.job_role
       ? ", " + detail.job_role : "") + ". " +
-    p.tier + ": a " + pct1(p.pct) + " chance of leaving within a " +
-    "year, and this person " + status + ".";
+    p.tier + ": a " + pct1(p.pct) + " chance of leaving " +
+    "voluntarily within a year, and this person " + status + ".";
   if(!detail)
     return head + "\\n\\nFor their full reasons, open them in the " +
       "Risk Explorer.";
   let out = head;
+  out += "\\n\\nThat chance is worked out from the facts in " +
+    "their HR record — salary compared with typical pay for " +
+    "their job level, regular overtime, years in the job, " +
+    "benefits cost in dollars, and how many of their " +
+    "manager's other people left voluntarily — matched " +
+    "against the patterns of everyone who left voluntarily " +
+    "and everyone who stayed. Gender, age and race are " +
+    "never part of it.";
   out += "\\n\\n" + (detail.push_labels.length
-    ? "What's pushing them out: " + detail.push_labels.join("; ") + "."
+    ? "What's pushing them out, from the facts in their HR " +
+      "record: " + detail.push_labels.join("; ") + "."
     : "Nothing in the records is pushing this person toward leaving.");
-  out += "\\n\\nWhy they stay — published research says people stay " +
-    "for: " + (PACK.stay_factors || []).join("; ") + ".";
+  if(detail.manager_count_text &&
+     detail.push_labels.some(l => /manager/i.test(l)))
+    out += "\\n\\nThe manager number counted out: " +
+      detail.manager_count_text + ". That is counted from " +
+      "the records — it means this manager has already lost " +
+      "several people, which is why it pushes this person's " +
+      "chance up.";
+  out += "\\n\\nWhy employees stay — published research says " +
+    "people stay for: " + (PACK.stay_factors || []).join("; ") +
+    ". That is research about people generally, not numbers " +
+    "from these records.";
   out += "\\n\\n" + detail.fix_line;
   return out;
 }
@@ -392,14 +415,24 @@ function attentionAnswer(){
     const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
       pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
       " chance of leaving voluntarily within a year, " + p.tier + ".");
-    return "**Start with the people at the top of the risk list.**\\n\\n" +
+    return "**Start with the people at the top of the risk " +
+      "list** — the highest chance of leaving voluntarily " +
+      "within a year, among people still here. Each chance " +
+      "is worked out from the facts in their HR record " +
+      "matched against the patterns of everyone who left " +
+      "voluntarily and everyone who stayed:\\n\\n" +
       lines.join("\\n");
   }
   const lines = (PACK.attention_departments || []).map(d => "- **" +
     d.name + "** — " + money(d.money) + " of replacement money at " +
     "risk, " + d.high + " people in the High Risk group.");
-  return PACK.restriction_line + "\\n\\n**The departments carrying " +
-    "the most risk:**\\n" + lines.join("\\n");
+  return PACK.restriction_line + "\\n\\n**At department level, " +
+    "attention belongs here first** — ranked by replacement " +
+    "money at risk over the next 12 months, which weights " +
+    "each person still here's chance of leaving voluntarily " +
+    "within a year by their yearly salary. The High Risk " +
+    "count is the people still here in the highest risk " +
+    "group on the Risk Explorer page:\\n" + lines.join("\\n");
 }
 function changedAnswer(){
   const c = PACK.changed;
@@ -408,9 +441,11 @@ function changedAnswer(){
       "so I can't say whether the numbers rose or fell over " +
       "time — the pages show the file's totals.";
   let out = "**Across the years in the data, the percentage who left has " + c.direction +
-    " — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
-    pct1(c.last_pct) + " in " + c.last_year + ".** " +
-    c.direction_line;
+    "** — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
+    pct1(c.last_pct) + " in " + c.last_year + ". Each year's " +
+    "percentage is counted from the records: the people who " +
+    "left in that year, divided by everyone employed during " +
+    "that year. " + c.direction_line;
   if(c.rise_line) out += "\\n\\n" + c.rise_line;
   if(c.fall_line) out += "\\n\\n" + c.fall_line;
   return out;
@@ -428,42 +463,55 @@ function costAnswer(){
       b.latest_year + " alone (" + money(b.latest_year_cost) + ")";
   totals += ".";
   return "**People who left have cost about " +
-    money(b.total_cost) + " in replacement costs** — " + totals +
-    " Looking ahead, about " +
+    money(b.total_cost) + " in replacement costs.** " + totals +
+    " That cost is priced at one year's salary for each " +
+    "person who left, from the salary in their record. " +
+    "Looking ahead, about " +
     Math.round(b.forecast_leavers) + " people still here are " +
-    "expected to leave voluntarily in the " +
-    "next 12 months, putting about **" + money(b.dollars_at_risk) +
-    "** of replacement cost at risk.";
+    "expected to leave voluntarily in the next 12 months — " +
+    "that adds up the chance of leaving of everyone still " +
+    "here — putting about **" + money(b.dollars_at_risk) +
+    "** of replacement cost at risk, which weights each " +
+    "person's chance by their yearly salary.";
 }
 function fairnessAnswer(){
   const f = PACK.fairness;
   let out = "**Of the " + f.total + " fairness checks — three " +
     "each for " + f.chars_text + " — " + f.passed +
     " pass and " + (f.total - f.passed) + " are flagged.**";
+  const tail = " Gender, age and race are never used as " +
+    "reasons for a person's chance of leaving — they are only " +
+    "checked, here and on the Fairness Audit page, where " +
+    "every check is shown group by group.";
   if(f.flagged.length){
     const listing = f.flagged.map(x => x.check + " (for " +
-      x.characteristic.toLowerCase() + ")").join("; ");
-    out += "\\n\\nThe flags are on: " + listing + ". A flag marks " +
-      "where the model's numbers should not be trusted group by " +
-      "group until someone has looked closely. Gender, age and " +
-      "race are never used as reasons for a person's risk — they " +
-      "are only checked, here and on the Fairness Audit page.";
+      x.characteristic + ")").join("; ");
+    out += " The flags are on: " + listing + ". A flag marks " +
+      "where the numbers should not be trusted group by " +
+      "group until someone has looked closely. " +
+      (f.how_line || "") + tail;
   } else {
-    out += "\\n\\nNo check is flagged: on the audit's evidence " +
-      "the model's predictions treat every group fairly. Gender, " +
-      "age and race are never used as reasons for a person's " +
-      "risk — they are only checked, here and on the Fairness " +
-      "Audit page.";
+    out += " No check is flagged: on the audit's evidence " +
+      "the predictions treat every group fairly. " +
+      (f.how_line || "") + tail;
   }
   return out;
 }
 function payAnswer(){
   const p = PACK.pay;
   return "**" + p.people.toLocaleString("en-US") +
-    " people still here are paid below the middle of " +
-    "their pay band.** Pay below the band middle is one " +
-    "of the facts the people who left voluntarily had in " +
-    "common.\\n\\n" + p.pointer;
+    " people still here are paid a salary below typical " +
+    "pay for their job level.** Typical pay is the middle " +
+    "salary of the people at that job level in these " +
+    "records, and the count compares each person still " +
+    "here's salary in the records with that middle figure. " +
+    "A salary below typical pay is one of the facts the " +
+    "people who left voluntarily had in common — salary is " +
+    "on the leaving side. People may be asked why they are " +
+    "leaving, but most don't say, and the reason is not in " +
+    "these records — so nothing here comes from what people " +
+    "said. It is worked out from patterns in the records." +
+    "\\n\\n" + p.pointer;
 }
 
 function stayAnswer(){
@@ -473,14 +521,19 @@ function stayAnswer(){
   const p2 = s.total_leavers
     ? Math.round(s.first_two / s.total_leavers * 100) : 0;
   return "**The typical person here has been at the company " +
-    s.median_years.toFixed(1) + " years.**\\n\\nThe people who " +
-    "left mostly went early: of the " +
+    s.median_years.toFixed(1) + " years** — the middle value " +
+    "of the years-at-the-company column in the records. The " +
+    "people who left mostly went early: of the " +
     s.total_leavers.toLocaleString("en-US") +
     " people who left, " + s.first_two.toLocaleString("en-US") +
     " (" + p2 + "%) went within their first two years, and " +
     s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
-    "their first year alone. The first two years are where " +
-    "keeping people is won or lost.";
+    "their first year alone, counted from the records. The " +
+    "first two years are where keeping people is won or " +
+    "lost.\\n\\nWhy employees stay — published research says " +
+    "people stay for: " + (PACK.stay_factors || []).join("; ") +
+    ". That is research about people generally, not numbers " +
+    "from these records.";
 }
 function reasonsAnswer(){
   // PACK.reasons is the GROUPED drivers list — built by
@@ -490,11 +543,20 @@ function reasonsAnswer(){
   // raw model features, and never a removed reason.
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
-  const head = "**Nobody was asked why they left. The biggest " +
-    "things the people who left voluntarily had in common, " +
-    "worked out from patterns in the records, are: " +
-    listing + ".** There are no ratings and no survey " +
-    "scores behind these — every fact is a hard record.";
+  const head = "**The biggest things the people who left " +
+    "voluntarily had in common are: " + listing + ".** " +
+    "People may be asked why they are leaving, but most " +
+    "don't say, and the reason is not in these records — so " +
+    "nothing here comes from what people said. It is worked " +
+    "out from patterns in the records: everyone who left " +
+    "voluntarily compared with everyone who stayed, ranking " +
+    "the facts in their HR records — salary compared with " +
+    "typical pay for their job level, regular overtime, " +
+    "benefits cost in dollars, years in the job, and how " +
+    "many of each manager's other people left voluntarily — " +
+    "by how strongly each separated the leavers from the " +
+    "stayers. There are no ratings and no survey scores " +
+    "behind these — every fact is a hard record.";
   // The manager line is only added when the manager really is
   // the top reason in this data.
   if(!PACK.manager_top) return head;
@@ -504,10 +566,16 @@ function reasonsAnswer(){
 function benefitsAnswer(){
   const lines = PACK.benefits.tiers.map(t => "- " + t.name + ": " +
     money(t.cost) + " a year");
-  return "**Benefits cost is in dollars a year in the " +
-    "records — no rating. It averages about " +
-    money(PACK.benefits.blended) + " per person per year.**" +
-    "\\n\\nThe steps:\\n" + lines.join("\\n");
+  return "**Benefits are in the records as what each person's " +
+    "package is worth in dollars a year** — no rating, and " +
+    "the records do not say what the cover includes. The " +
+    "packages average about " + money(PACK.benefits.blended) +
+    " per person per year. Better benefits — a richer " +
+    "package worth more dollars a year — is one of the " +
+    "what-if levers, because a low-value package is one of " +
+    "the facts the people who left voluntarily had in " +
+    "common.\\n\\nThe package values in the records:\\n" +
+    lines.join("\\n");
 }
 function whatifAnswer(lever){
   const w = PACK.whatif[lever];
@@ -515,9 +583,15 @@ function whatifAnswer(lever){
   const head = "If " + w.group_text + " (" +
     w.people.toLocaleString("en-US") + " people) were " +
     w.change_text + ", expect ";
-  const tail = " That is an estimate, worked out by " +
-    "re-scoring each of those people with just that one change " +
-    "— not a promise.";
+  const tail = " How that is worked out: each of those real " +
+    "people still here is re-scored with just that one fact " +
+    "in their HR record changed and their chance of leaving " +
+    "voluntarily within a year worked out again; the drops " +
+    "in chance add up to the fewer leavers, and weighting " +
+    "each drop by that person's yearly salary gives the " +
+    "dollars. That is an estimate from patterns in the " +
+    "records, not a promise, and it does not subtract what " +
+    "the change itself would cost.";
   if(w.avoided >= 0){
     const avoided = Math.round(w.avoided).toString();
     return "**That change would keep about " + avoided +
@@ -554,13 +628,20 @@ function countsAnswer(){
     " people, and " + c.leavers.toLocaleString("en-US") +
     " have left (" + c.pct.toFixed(1) + "% of the workforce), " +
     "costing about " + money(c.cost) + " in replacement " +
-    "costs.**\\n\\nThe department with the most leavers is " +
+    "costs.** Those counts come straight from the file, one " +
+    "row per person, and the cost is priced at one year's " +
+    "salary for each person who left, from the monthly pay " +
+    "column in the file.\\n\\nThe department with the most leavers is " +
     c.top_dept + ", with " +
     c.top_dept_left.toLocaleString("en-US") +
     " people gone.\\n\\n" + PACK.counts_line;
 }
 function answer(qRaw){
   const q = qRaw.toLowerCase();
+  if(/\b(save|saved|saving|quarter|quarters|cloud|stored|storage)\b/.test(q) ||
+     (q.includes("where is") && q.includes("file")) ||
+     q.includes("where does"))
+    return PACK.saving_answer || countsAnswer();
   if(PACK.counts_only) return countsAnswer();
   // what-if first (mirrors the Python routing: a lever plus an
   // explicit "what if" or an action verb)
