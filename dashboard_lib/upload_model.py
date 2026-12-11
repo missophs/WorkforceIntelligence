@@ -1162,16 +1162,13 @@ def render_counts_page(frames: dict) -> None:
         "Each row counts the people in that department in "
         "the file, how many of them left, and the "
         "percentage of the department who left.")
-    st.table(
-        pd.DataFrame({
-            "Department": agg["Department"],
-            "People in department":
-                agg["people"].astype(int).map("{:,}".format),
-            "People who left": agg["left"].astype(int).map(
-                "{:,}".format),
-            "Percentage of the department who left":
-                agg["pct"].map("{:.1f}%".format),
-        }).style.hide(axis="index"))
+    from .ui import sortable_table
+    sortable_table(pd.DataFrame({
+        "Department": agg["Department"],
+        "People in department": agg["people"].astype(int),
+        "People who left": agg["left"].astype(int),
+        "Percentage of the department who left": agg["pct"],
+    }))
 
     table = group_leaving_table(df)
     if not table.empty:
@@ -1192,15 +1189,4 @@ def render_counts_page(frames: dict) -> None:
             "Voluntary": "Left voluntarily",
             "Involuntary": "Left involuntarily",
         })
-        display["Percentage who left"] = display[
-            "Percentage who left"].map("{:.1f}%".format)
-        display["People in group"] = display[
-            "People in group"].map("{:,}".format)
-        display["People who left"] = display["People who left"].map(
-            "{:,}".format)
-        for _split_col in ("Left voluntarily",
-                           "Left involuntarily"):
-            if _split_col in display:
-                display[_split_col] = display[_split_col].map(
-                    "{:,}".format)
-        st.table(display.style.hide(axis="index"))
+        sortable_table(display)

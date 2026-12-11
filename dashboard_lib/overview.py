@@ -34,7 +34,7 @@ from .reasons import (
 from .ui import (
     count_up_metric, direction_line, echarts_document, echarts_html,
     echarts_timeline, group_heading, js_fn, page_intro,
-    tier_threshold_rows,
+    sortable_table, tier_threshold_rows,
 )
 
 # Exit years present in the generated data (leavers carry an ExitYear;
@@ -1709,11 +1709,10 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
                 rows.append({
                     "Department": r["Department"],
                     "Quarter": f"Q{q}",
-                    "People": f"{int(r['people']):,}",
-                    "People who left voluntarily":
-                        f"{left_q:,}",
+                    "People": int(r['people']),
+                    "People who left voluntarily": left_q,
                     "Percentage who left voluntarily":
-                        f"{left_q / max(int(r['people']), 1) * 100:.1f}%",
+                        left_q / max(int(r['people']), 1) * 100,
                 })
             unrecorded = int(basis[in_dept
                                    & exit_q.isna()].sum())
@@ -1721,11 +1720,10 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
                 rows.append({
                     "Department": r["Department"],
                     "Quarter": "Quarter not recorded",
-                    "People": f"{int(r['people']):,}",
-                    "People who left voluntarily":
-                        f"{unrecorded:,}",
+                    "People": int(r['people']),
+                    "People who left voluntarily": unrecorded,
                     "Percentage who left voluntarily":
-                        f"{unrecorded / max(int(r['people']), 1) * 100:.1f}%",
+                        unrecorded / max(int(r['people']), 1) * 100,
                 })
         for q in quarters:
             left_q = int(basis[exit_q == q].sum())
@@ -1733,20 +1731,19 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
                 "Department":
                     "All departments (whole company)",
                 "Quarter": f"Q{q}",
-                "People": f"{total_people:,}",
-                "People who left voluntarily":
-                    f"{left_q:,}",
+                "People": total_people,
+                "People who left voluntarily": left_q,
                 "Percentage who left voluntarily":
-                    f"{left_q / max(total_people, 1) * 100:.1f}%",
+                    left_q / max(total_people, 1) * 100,
             })
         table = pd.DataFrame(rows)
     else:
         table = pd.DataFrame(
             {
                 "Department": agg["Department"],
-                "People": agg["people"].astype(int).map("{:,}".format),
-                "People who left voluntarily": agg["left"].astype(int).map("{:,}".format),
-                "Percentage who left voluntarily": agg["turnover"].map("{:.1f}%".format),
+                "People": agg["people"].astype(int),
+                "People who left voluntarily": agg["left"].astype(int),
+                "Percentage who left voluntarily": agg["turnover"],
             }
         )
         # Whole-company line, kept at the bottom rather
@@ -1755,10 +1752,10 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
         total_row = pd.DataFrame(
             {
                 "Department": ["All departments (whole company)"],
-                "People": [f"{total_people:,}"],
-                "People who left voluntarily": [f"{total_left:,}"],
+                "People": [total_people],
+                "People who left voluntarily": [total_left],
                 "Percentage who left voluntarily": [
-                    f"{total_left / total_people * 100:.1f}%"
+                    total_left / total_people * 100
                 ],
             }
         )
@@ -1793,7 +1790,7 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
             "highest percentage at the top. The "
             "whole-company line at the bottom is the same "
             "figures for everyone employed then.")
-        st.dataframe(table, hide_index=True, use_container_width=True)
+        sortable_table(table)
 
 def _early_leaver_selection(df: pd.DataFrame):
     """Which leavers the Leaving early snapshot counts.
@@ -1951,18 +1948,16 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
     table = pd.DataFrame(
         {
             "Department": agg["Department"],
-            "People who left": agg["left"].astype(int).map("{:,}".format),
-            "Left in first year": agg["first_year"].astype(int).map("{:,}".format),
-            "Left within two years": agg["first_two"].astype(int).map("{:,}".format),
-            "Percentage of leavers who left within two years": agg["share_two"].map(
-                "{:.1f}%".format
-            ),
+            "People who left": agg["left"].astype(int),
+            "Left in first year": agg["first_year"].astype(int),
+            "Left within two years": agg["first_two"].astype(int),
+            "Percentage of leavers who left within two years":
+                agg["share_two"],
         }
     )
-    # A static table, not a dataframe grid (Dec 9 fix round,
-    # D5): the grid clipped the long headers and cells behind
-    # ellipses; a table wraps every word in full.
-    st.table(table.style.hide(axis="index"))
+    # Sortable grid (Dec 11, 2026): click a column name to
+    # sort, click again to reverse.
+    sortable_table(table)
 
 def group_leaving_table(df: pd.DataFrame,
                         quarters: list[int] | None = None
@@ -2161,17 +2156,10 @@ def _render_who_left_by_group(df: pd.DataFrame,
         "whether the *predictions* treat every group "
         "fairly, and age, race and gender are never part "
         "of a person's percentage chance of leaving.")
-    display = table.copy()
-    display["Percentage who left"] = display[
-        "Percentage who left"].map("{:.1f}%".format)
-    display["People"] = display["People"].map("{:,}".format)
-    display["People who left"] = display["People who left"].map(
-        "{:,}".format)
-    for _split_col in ("Voluntary", "Involuntary"):
-        if _split_col in display:
-            display[_split_col] = display[_split_col].map(
-                "{:,}".format)
-    st.table(display.style.hide(axis="index"))
+    # Sortable grid (Dec 11, 2026): numbers stay numbers so
+    # sorting is by size; display formatting is column
+    # config inside sortable_table.
+    sortable_table(table)
 
 
 # Group keys kept out of the global drivers chart on top of the

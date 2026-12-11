@@ -119,6 +119,38 @@ def direction_line(text: str) -> None:
         f"{_html.escape(text)}</div>")
 
 
+SORT_TABLE_LINE = (
+    "Click a column name to sort the table by that column. "
+    "Click it again to reverse the order.")
+
+
+def sortable_table(table: pd.DataFrame) -> None:
+    """A leaver table the reader can sort (Melissa, Dec 11,
+    2026: "we're going to need to be able to sort it if we
+    want. How do we do that?"). The direction line sits
+    directly above the table and says how. Rendered with
+    ``st.dataframe`` — clicking a column name sorts by it,
+    clicking again reverses — and the number columns stay
+    numbers (formatted for display only, via column config)
+    so percentages and counts sort by size, not as text.
+    Percentage columns hold 0–100 values and show one
+    decimal place with a % sign."""
+    direction_line(SORT_TABLE_LINE)
+    config = {}
+    for col in table.columns:
+        if not pd.api.types.is_numeric_dtype(table[col]):
+            continue
+        if "percentage" in str(col).lower():
+            config[col] = st.column_config.NumberColumn(
+                format="%.1f%%")
+        else:
+            config[col] = st.column_config.NumberColumn(
+                format="%,d")
+    st.dataframe(table, hide_index=True,
+                 use_container_width=True,
+                 column_config=config)
+
+
 def table_style() -> None:
     """Table CSS that keeps every column fully visible
     (Dec 10 evening, item 27): headings and cells wrap onto
