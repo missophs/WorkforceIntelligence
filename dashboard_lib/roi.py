@@ -4,9 +4,12 @@ No hypothetical program. The money at risk is counted from
 people still here: each person's chance of leaving
 voluntarily within a year, times what replacing them costs.
 Each lever then re-scores the real people it touches with
-one hard fact changed — a manager whose people stay, pay
-at the band middle, no regular overtime, the next benefits
-step — and ranks the levers by the dollars protected.
+one hard fact changed — a manager whose people stay, a
+salary increase up to typical pay for their job level, no
+regular overtime, better benefits worth more dollars a
+year — and ranks the levers by the dollars protected.
+Wording only in the Dec 10 evening round: the lever
+calculations and dollar figures are unchanged.
 First-two-years support has no single fact to change, so
 its strength is a labelled guess the reader can move.
 """
@@ -21,11 +24,15 @@ from .config import CHART_ACCENT, CHART_HIGHLIGHT
 from .features import MIN_MANAGER_OTHERS
 from .ui import count_up_metric, direction_line, echarts_html, js_fn
 
+# The benefits packages in the records, by what each is
+# worth in dollars a year (and the share of people on each).
+# The records carry the dollar value only, not what the
+# cover includes.
 BENEFITS_TIERS = [
-    ("Lowest step", 7800, 0.42),
-    ("Second step", 14200, 0.12),
-    ("Third step", 15600, 0.18),
-    ("Top step", 19500, 0.28),
+    ("Lowest-value package", 7800, 0.42),
+    ("Second package", 14200, 0.12),
+    ("Third package", 15600, 0.18),
+    ("Richest package", 19500, 0.28),
 ]
 
 
@@ -93,17 +100,27 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                                    df["ManagerLeaveRate"])))
             add("manager", "Fix the worst managers first", mask,
                 _prob_1yr(cph, changed),
-                "People whose manager had lost more people "
-                "than stronger managers "
+                "This touches people still here whose manager "
+                "has already lost a lot of people, counted "
+                "from the records: of that manager's other "
+                "people (everyone who reported to them except "
+                "this person, counted only when there are at "
+                "least 5 others), the share who left "
+                "voluntarily is higher than stronger managers' "
                 + ("(stronger managers lost none of their "
-                   "other people), " if target <= 0 else
-                   f"(over {target * 100:.0f}% of their other "
-                   "people left voluntarily), ")
-                + "re-scored as if their "
-                "manager's people stayed at that stronger "
-                "rate. Coaching, support, or a move — the "
-                "lever is the manager, counted from the "
-                "records.")
+                   "other people). " if target <= 0 else
+                   f"(stronger managers lost {target * 100:.0f}% "
+                   "or fewer of their other people "
+                   "voluntarily). ")
+                + "Each person is then re-scored as if they "
+                "had a manager who does not micromanage, "
+                "shows appreciation, and takes an interest "
+                "in their team and how everyone is doing — "
+                "the kind of manager whose people stay at "
+                "that stronger rate. Coaching, support, or a "
+                "move: the lever is the manager. The manager "
+                "number is counted from the records, not a "
+                "rating.")
         if "CompaRatio" in df and "BandMidpoint" in df:
             mask = (df["CompaRatio"] < 1.0).to_numpy()
             changed = _scaled_change(
@@ -113,13 +130,24 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
             changed = _scaled_change(
                 changed, df, "CompaRatio",
                 pd.Series(np.where(mask, 1.0, df["CompaRatio"])))
-            add("pay", "Bring pay up to the band middle", mask,
+            add("pay",
+                "Give a salary increase to people paid below "
+                "typical pay",
+                mask,
                 _prob_1yr(cph, changed),
-                "People still here paid below the middle of "
-                "their band, re-scored at the band middle. "
-                "What the fix itself costs is priced in Pay "
-                "Equity & Compensation Intelligence — link "
-                "below.")
+                "This touches people still here whose salary "
+                "is below typical pay for their job level. "
+                "Typical pay is the middle salary of the "
+                "people at that job level in these records. "
+                "Each person is re-scored as if their salary "
+                "were increased to that typical figure, with "
+                "nothing else changed. The dollars protected "
+                "are the replacement cost avoided if fewer "
+                "of them leave — they do not subtract what "
+                "the salary increases themselves would cost. "
+                "What the increases would cost is priced in "
+                "Pay Equity & Compensation Intelligence — "
+                "link below.")
         if "OverTime" in df:
             mask = (pd.to_numeric(df["OverTime"], errors="coerce")
                     == 1).to_numpy()
@@ -128,10 +156,14 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 pd.Series(np.where(mask, 0, df["OverTime"])))
             add("overtime", "Stop the regular overtime", mask,
                 _prob_1yr(cph, changed),
-                "People who regularly work overtime, "
-                "re-scored with no regular overtime. Good "
-                "work-life balance holds people here; "
-                "overtime is its opposite in the records.")
+                "This touches people still here who regularly "
+                "work overtime, from the overtime column in "
+                "the records. Each person is re-scored with "
+                "no regular overtime and nothing else "
+                "changed. Work-life balance is on both "
+                "sides: good balance is a reason employees "
+                "stay, and regular overtime is its opposite "
+                "in the records, on the leaving side.")
         if "BenefitsCost" in df:
             nxt = df["BenefitsCost"].map(
                 lambda v: next_benefits_tier(float(v)))
@@ -140,10 +172,18 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 cox, df, "BenefitsCost",
                 pd.Series(np.where(mask, nxt.fillna(0),
                                    df["BenefitsCost"])))
-            add("benefits", "Move benefits one step up", mask,
+            add("benefits", "Better benefits", mask,
                 _prob_1yr(cph, changed),
-                "People below the top benefits step, "
-                "re-scored one step up in dollars a year.")
+                "This touches people still here whose "
+                "benefits package is not already the richest "
+                "in the records. Each person is re-scored "
+                "with better benefits: a richer package "
+                "worth more dollars a year, using the higher "
+                "package values already in these records. "
+                "The records carry only what each package is "
+                "worth in dollars a year, not what the cover "
+                "includes, so this tests a package worth "
+                "more, not a named change to the cover.")
     if "YearsAtCompany" in df:
         mask = (pd.to_numeric(df["YearsAtCompany"],
                               errors="coerce") < 2).to_numpy() & current
@@ -157,11 +197,18 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "dollars": float(dollars_each[mask].sum() * cut),
                 "note": (
                     "Onboarding and early support for people "
-                    "in their first two years. There is no "
-                    "single fact to re-score here, so this "
-                    "one uses your guess below: support cuts "
-                    "their chance of leaving voluntarily by "
-                    f"{early_support_pct:.0f}%.")})
+                    "still here in their first two years at "
+                    "the company, counted from the years-at-"
+                    "the-company column in the records. There "
+                    "is no single fact in their HR record to "
+                    "change and re-score here, so this lever "
+                    "rests on a guess, labelled as one: the "
+                    "slider above, currently set to support "
+                    "cutting their chance of leaving "
+                    "voluntarily by "
+                    f"{early_support_pct:.0f}%. Move the "
+                    "slider and this lever's people, fewer "
+                    "leavers and dollars move with it.")})
     levers.sort(key=lambda x: -x["dollars"])
     return {"money_at_risk": float(dollars_each[current].sum()),
             "expected_leavers": float(prob[current].sum()),
@@ -212,9 +259,16 @@ def render_roi_calculator(frames, models=None):
     st.markdown(
         "What leaving costs, and what can be done to save "
         "it — lever by lever, ranked by the dollars each "
-        "one protects. Every lever re-scores the real "
-        "people it touches with one fact changed. These are "
-        "estimates from patterns, not promises.")
+        "one protects. People may be asked why they are "
+        "leaving, but most don't say, and the reason is not "
+        "in these records — so nothing here comes from what "
+        "people said; every lever is worked out from "
+        "patterns in the records. Each lever re-scores the "
+        "real people still here whom it touches, changing "
+        "one fact in their HR record and working their "
+        "chance of leaving voluntarily within a year out "
+        "again. These are estimates from patterns, not "
+        "promises.")
     replacement = st.slider(
         "Replacing a person who leaves costs this many "
         "times their yearly pay (a guess you can move; "
@@ -239,11 +293,23 @@ def render_roi_calculator(frames, models=None):
             figures["money_at_risk"], "money",
             f"at {replacement:.1f} times yearly pay per leaver")
     st.markdown(
-        "How that is counted: each person still here has a "
-        "percentage chance of leaving voluntarily within a "
-        "year. Adding the chances gives the people; "
-        "weighting each chance by that person's pay gives "
-        "the money.")
+        "How those two numbers are counted, and where they "
+        "come from: each person still here has a percentage "
+        "chance of leaving voluntarily within a year, "
+        "worked out from the facts in their HR record "
+        "matched against the patterns of everyone who left "
+        "voluntarily and everyone who stayed (Risk Explorer "
+        "shows one person at a time). Adding all those "
+        "chances together gives the people expected to "
+        "leave. The money weights each person's chance by "
+        "what replacing them would cost — their yearly "
+        "salary times the replacement guess on the slider "
+        "above, currently "
+        f"{replacement:.1f} times yearly pay — and adds "
+        "that up over everyone still here. Move either "
+        "slider and the money, and every lever below, "
+        "moves with it; the guesses are labelled because "
+        "they are guesses, not counted from the records.")
     levers = figures["levers"]
     if not levers:
         st.markdown(
@@ -252,17 +318,31 @@ def render_roi_calculator(frames, models=None):
     st.subheader("The levers, ranked by dollars protected")
     direction_line(
         "Hover over a bar to find out the dollars that "
-        "lever protects.")
+        "lever protects. The same numbers are in the table "
+        "under the chart.")
     echarts_html(_lever_chart_options(levers),
-                 int(max(260, 44 * len(levers) + 80)))
+                 int(max(240, 40 * len(levers) + 70)))
+    st.markdown(
+        "How each change's numbers are worked out: "
+        "\u201cPeople it touches\u201d counts the people "
+        "still here the change applies to. \u201cFewer "
+        "leavers expected\u201d adds up how much each of "
+        "those people's chance of leaving voluntarily "
+        "within a year drops when that one fact is changed "
+        "and their percentage is worked out again. "
+        "\u201cDollars protected\u201d weights each "
+        "person's drop in chance by their yearly salary "
+        "times the replacement guess above — the "
+        "replacement cost avoided, before what the change "
+        "itself costs.")
     st.table(pd.DataFrame({
-        "Lever": [x["title"] for x in levers],
+        "Change": [x["title"] for x in levers],
         "People it touches": [f"{x['people']:,}" for x in levers],
         "Fewer leavers expected": [
             f"About {x['fewer_leavers']:.1f}" for x in levers],
         "Dollars protected": [
             f"${x['dollars']:,.0f}" for x in levers],
-    }))
+    }).style.hide(axis="index"))
     for x in levers:
         st.markdown(
             f"**{x['title']}** — touches {x['people']:,} "
@@ -270,8 +350,9 @@ def render_roi_calculator(frames, models=None):
             f"{x['fewer_leavers']:.1f} fewer leavers and "
             f"${x['dollars']:,.0f} protected. {x['note']}")
     st.markdown(
-        "The full pay audit, including what bringing pay "
-        "to the band middle would cost, lives in Pay "
+        "The full pay audit, including what the salary "
+        "increases up to typical pay for each job level "
+        "would cost, lives in Pay "
         "Equity & Compensation Intelligence: "
         '<a href="https://total-rewards-intelligence.'
         'streamlit.app/" target="_blank" rel="noopener">'
@@ -281,4 +362,6 @@ def render_roi_calculator(frames, models=None):
     st.markdown(
         "Levers overlap — the same person can be touched "
         "by more than one — so the dollars do not simply "
-        "add up. Start at the top.")
+        "add up. Start at the top, with the lever that "
+        "protects the most dollars for the people it "
+        "touches.")

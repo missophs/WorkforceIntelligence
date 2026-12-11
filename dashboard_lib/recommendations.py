@@ -1,17 +1,22 @@
 """Retention actions from hard records only.
 
-Rules fire on facts a company holds: a manager whose other
-people keep leaving voluntarily (counted), regular overtime,
-the first two years, pay below the band middle, and low
-benefits cost in dollars. Ranked by how strongly that fact
-pushes this person toward leaving; the push number itself
-is never shown. No ratings, no stock options.
+Rules fire on facts in a person's HR record: a manager whose
+other people keep leaving voluntarily (counted from the
+records), regular overtime, the first two years, a salary
+well below typical pay for their job level (typical pay is
+the middle, or median, salary among people at that job level
+in these records), and a benefits package with a low dollar
+value. Ranked by how strongly that fact pushes this person
+toward leaving; the push number itself is never shown. Every
+number in an action says what it is, how it was worked out,
+and where it came from. No ratings, no stock options.
 """
 from __future__ import annotations
 
 import pandas as pd
 
 from .features import BENEFITS_TIERS, MIN_MANAGER_OTHERS
+from .reasons import manager_rate_text, typical_pay
 
 
 def _manager_fires(r) -> bool:
@@ -25,83 +30,165 @@ RECOMMENDATION_RULES: list[tuple] = [
         _manager_fires,
         "ManagerLeaveRate",
         "Look hard at the manager relationship",
-        "A large percentage of this manager's other people "
-        "left voluntarily — counted from the records, not a "
-        "rating. People leave managers. A skip-level "
-        "conversation, coaching for the manager, or a move "
-        "to a manager whose people stay are the options to "
-        "weigh first.",
+        "People leave managers. A skip-level conversation, "
+        "coaching for the manager, or a move to a manager "
+        "whose people stay are the options to weigh first.",
     ),
     (
         lambda r: r.get("OverTime", 0) == 1,
         "OverTime",
         "Reduce the overtime load",
-        "Regular overtime is one of the clearest hard facts "
-        "the people who left voluntarily had in common, and "
-        "it is one a company can change. Share the workload "
-        "across the team. Good work-life balance is a "
-        "reason people stay; regular overtime is its "
-        "opposite in the records.",
+        "Regular overtime is one of the clearest facts in "
+        "the HR records that the people who left voluntarily "
+        "had in common, and it is one a company can change. "
+        "Share the workload across the team. Good work-life "
+        "balance is a reason employees stay; regular "
+        "overtime is its opposite in the records.",
     ),
     (
         lambda r: r.get("YearsAtCompany", 99) < 2,
         "YearsAtCompany",
         "Reinforce the first two years",
-        "This person is in their first two years — when "
-        "people are most likely to leave voluntarily. Pair "
-        "them with a mentor and check in at 90 and 180 days.",
+        "The first two years are when people are most likely "
+        "to leave voluntarily — that comes from the pattern "
+        "across everyone in these records who left "
+        "voluntarily and everyone who stayed. Pair them "
+        "with a mentor and check in at 90 and 180 days.",
     ),
     (
         lambda r: float(r.get("CompaRatio", 1.0)) < 0.90,
         "CompaRatio",
-        "Check the pay against the band",
-        "Their pay sits well below the middle of their pay "
-        "band. The Pay & Equity page shows the position; "
-        "the full pay audit prices the fix.",
+        "Check their salary against typical pay for their job level",
+        "Flag it for a salary check. The Pay & Equity page "
+        "shows where their salary sits; the full pay audit "
+        "prices the fix.",
     ),
     (
         lambda r: float(r.get("BenefitsCost", 99999)) <= BENEFITS_TIERS[0],
         "BenefitsCost",
         "Review the benefits package",
-        "Their benefits cost is at the lowest step. Health "
-        "cover, retirement and leave are the parts people "
-        "compare first when another employer calls.",
+        "Health cover, retirement and leave are the parts "
+        "people compare first when another employer calls. "
+        "What matters to the employee is richer cover, or "
+        "the same cover costing them less; these records "
+        "only carry the dollar value of the package, so "
+        "that is the figure to check and improve.",
     ),
 ]
+
+
+def _typical_pay_sentence(emp_row: pd.Series,
+                          df: pd.DataFrame) -> str:
+    """How the typical-pay figure was worked out, with the
+    dollars: this person's salary, the typical figure, and
+    how many people at their job level that middle salary is
+    based on."""
+    typical = typical_pay(emp_row)
+    income = emp_row.get("MonthlyIncome")
+    if not typical or income is None:
+        return ""
+    level = emp_row.get("JobLevel")
+    based_on = ""
+    if level is not None and "JobLevel" in df:
+        n = int((df["JobLevel"] == level).sum())
+        if n:
+            based_on = (f", worked out from the salaries of "
+                        f"the {n:,} people at job level "
+                        f"{int(level)} in these records")
+    return (
+        f"Their salary is ${float(income):,.0f} a month. "
+        f"Typical pay for their job level is "
+        f"${typical:,.0f} a month — the middle (median) "
+        f"salary among people at that job level{based_on}. "
+        f"So they are paid {float(income) / typical * 100:.0f}% "
+        f"of typical pay for their job level. ")
+
+
+def _numbers_sentence(feature: str, emp_row: pd.Series,
+                      df: pd.DataFrame) -> str:
+    """The figures behind one action, explained where the
+    action sits."""
+    if feature == "ManagerLeaveRate":
+        text = manager_rate_text(emp_row)
+        if not text:
+            return ""
+        return (f"For this person: {text}. That is counted "
+                f"from the records — of all the other people "
+                f"who report to the same manager, that many "
+                f"left voluntarily. It is a count, not a "
+                f"rating of the manager. ")
+    if feature == "OverTime":
+        return ("For this person: their HR record shows "
+                "regular overtime. ")
+    if feature == "YearsAtCompany":
+        years = int(emp_row.get("YearsAtCompany", 0) or 0)
+        when = ("less than a year" if years == 0
+                else "1 year" if years == 1 else f"{years} years")
+        return f"For this person: they have been here {when}. "
+    if feature == "CompaRatio":
+        return _typical_pay_sentence(emp_row, df)
+    if feature == "BenefitsCost":
+        value = emp_row.get("BenefitsCost")
+        if value is None:
+            return ""
+        sentence = (
+            f"For this person: their benefits package is "
+            f"worth ${float(value):,.0f} a year in these "
+            f"records — the dollar value of their cover. ")
+        if "BenefitsCost" in df and len(df):
+            typical = float(df["BenefitsCost"].median())
+            sentence += (
+                f"The typical figure across everyone in "
+                f"these records is ${typical:,.0f} a year "
+                f"(the middle value), so theirs sits below "
+                f"what most people here get. ")
+        return sentence
+    return ""
 
 
 def build_recommendations(emp_row: pd.Series,
                           shap_contrib: pd.Series,
                           df: pd.DataFrame) -> list[dict]:
     recs: list[dict] = []
+    fired = set()
     for trigger, feature, headline, detail in RECOMMENDATION_RULES:
         try:
             if not trigger(emp_row):
                 continue
         except Exception:
             continue
+        fired.add(feature)
         recs.append({
             "headline": headline,
-            "detail": detail,
+            "detail": _numbers_sentence(feature, emp_row, df) + detail,
             "feature": feature,
             "priority": float(shap_contrib.get(feature, 0.0)),
         })
+    # The same-level salary check below says the same thing as
+    # the typical-pay action above when both fire (typical pay
+    # is the middle salary at the level), so it only appears
+    # when that action did not.
     job_level = emp_row.get("JobLevel")
     income = emp_row.get("MonthlyIncome")
-    if job_level is not None and income is not None and "JobLevel" in df:
+    if ("CompaRatio" not in fired and job_level is not None
+            and income is not None and "JobLevel" in df):
         peers = df.loc[df["JobLevel"] == job_level, "MonthlyIncome"]
         if len(peers) >= 10:
             peer_median = float(peers.median())
             if float(income) < 0.85 * peer_median:
                 gap_pct = (peer_median - float(income)) / peer_median * 100
                 recs.append({
-                    "headline": "Check pay against people at the same level",
+                    "headline": "Check their salary against typical "
+                                "pay for their job level",
                     "detail": (
-                        f"Their pay is {gap_pct:.0f}% below the "
-                        f"typical pay for job level "
-                        f"{int(job_level)} "
-                        f"(${peer_median:,.0f} a month). Flag it "
-                        "for a pay comparison check."),
+                        f"Their salary is ${float(income):,.0f} "
+                        f"a month, {gap_pct:.0f}% below typical "
+                        f"pay for job level {int(job_level)} "
+                        f"(${peer_median:,.0f} a month). Typical "
+                        f"pay is the middle (median) salary "
+                        f"among the {len(peers):,} people at "
+                        f"that job level in these records. "
+                        f"Flag it for a salary check."),
                     "feature": "MonthlyIncome",
                     "priority": float(
                         shap_contrib.get("MonthlyIncome", 0.0)),
