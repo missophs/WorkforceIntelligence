@@ -54,6 +54,7 @@ from dashboard_lib.board import (
     ONE_LIST_LINE,
     VOLUNTARY_KIND_LINE,
     current_upload,
+    ensure_main_snapshot_loaded,
     render_board_view,
     render_year_picker,
 )
@@ -199,7 +200,20 @@ _ASK_LINE = (
 _INPUT_LINE = (
     "**Your people file** — drop a file with one row per "
     "person into the upload box at the top of this page, "
-    "and the Overview works its numbers out from it."
+    "and every page works its numbers out from that file "
+    "instead. The columns the app reads are the facts in "
+    "each person's HR record: name, department, monthly "
+    "pay (their salary), years at the company, and whether "
+    "they left — plus, when the file has them, job role, "
+    "job level, manager, gender, age, race, regular "
+    "overtime, benefits cost in dollars a year, the year "
+    "they left, the quarter they left (1, 2, 3 or 4, when "
+    "the file records it), and how they left (voluntary: "
+    "they decided "
+    "to go; involuntary: the company ended it). Gender, age "
+    "and race come from those columns in the file and are "
+    "only ever checked on the Fairness Audit page — they "
+    "are never reasons for a person's risk."
 )
 
 
@@ -215,58 +229,99 @@ def _start_here_steps(meta: dict) -> dict[str, str]:
     return {
         "board": (
             "**Overview** — the one-page summary for the top of the "
-            "company: what people leaving costs, how many "
-            "voluntary and how many involuntary, what is coming in the "
-            "next 12 months, whether experienced people are leaving, "
-            "the trend, and three "
-            "watch-outs drawn automatically from the data. Just read "
-            "it."
+            "company: what people leaving costs, how many left "
+            "voluntarily and how many involuntarily, what is coming "
+            "in the next 12 months, whether experienced people are "
+            "leaving, the trend, and three watch-outs drawn "
+            "automatically from the records. Every number there "
+            "says where it came from: leaver counts are counted "
+            "from the records, replacement cost is priced from "
+            "each leaver's salary, and the forecast adds up the "
+            "chances of leaving of everyone still here. Just read it."
         ),
         "overview": (
-            "**Why People Leave** — read the headline findings box first, then the "
-            "four numbers at the top. Scroll down to see which departments "
-            "and jobs lose the most people, how many leavers went early, "
-            "and what the people who left had in common."
+            "**Why People Leave** — the past: who already left. "
+            "Read the headline findings box first, then the four "
+            "numbers at the top. Scroll down to see which "
+            "departments and jobs lost the most people, how many "
+            "leavers went early, and what the people who left "
+            "voluntarily had in common. People may be asked why "
+            "they are leaving, but most don't say, and the reason "
+            "is not in these records — so nothing here comes from "
+            "what people said; it is worked out from patterns in "
+            "the records. All of the risk material — who might "
+            "leave next — is on the Risk Explorer page."
         ),
         "risk": (
-            "**Risk Explorer** — look at one person still here "
-            "at a time. The filters are at the top of that page: "
-            "risk group, department, and the other choices there. "
-            "Then pick a person to see their percentage chance of "
-            "leaving voluntarily within a year, the reasons from "
-            "their own facts, what to do, their story, and the "
-            "Best-Fix Finder, which tests four single changes "
-            "(pay to the band middle, the next benefits step, no "
-            "overtime, a manager whose people stay) and shows "
-            "which one would help most."
+            "**Risk Explorer** — all of the risk material is on "
+            "this page: the risk groups, how well the prediction "
+            "did on people it had never seen, and one person "
+            "still here at a time. A person's risk percentage is "
+            "their chance of leaving voluntarily within a year, "
+            "worked out by matching the facts in their HR record "
+            "— their salary compared with typical pay for their "
+            "job level (typical pay is the middle salary at that "
+            "job level in these records), their overtime, how "
+            "long they have been in the job, their benefits "
+            "package in dollars, and how many of their manager's "
+            "other people left voluntarily — against the patterns "
+            "of everyone who left voluntarily and everyone who "
+            "stayed. Narrow the list with the filters at the top "
+            "of that page, then pick a person to see their "
+            "percentage, their reasons, what to do, and the "
+            "what-if tests: a salary increase up to typical pay "
+            "for their job level, better benefits (a richer "
+            "package worth more dollars a year), no regular "
+            "overtime, and a manager who does not micromanage, "
+            "shows appreciation, and takes an interest in their "
+            "team and how everyone is doing. Each what-if changes "
+            "one fact and works the percentage out again, so you "
+            "can see which single change would help most."
         ),
         "survival": (
             "**Survival Curves** — use the **Compare two groups of "
             "people** list to compare groups (for example, people who "
-            "work overtime vs. people who don't) and see *when* each "
-            "group tends to leave."
+            "work regular overtime vs. people who don't) and see "
+            "*when* each group tends to leave. The percentages are "
+            "counted from the records: of the people in each group, "
+            "how many were still here after each year. Where a "
+            "split uses gender, age or race, that information "
+            "comes from those columns in the records file."
         ),
         "fairness": (
-            "**Fairness Audit** — nothing to click here. Just read the "
-            "tables: they check that the model does not treat any group "
-            "unfairly."
+            "**Fairness Audit** — nothing to click here. Just read "
+            "the tables: they check, group by group, that the "
+            "prediction does not treat any group unfairly. The "
+            "gender, age and race the audit groups people by come "
+            "from those columns in the records file; they are "
+            "never used as reasons for a person's risk, only "
+            "checked here."
         ),
         "pay_equity": (
             "**Pay & Equity** — also just reading: how many people "
-            "sit below the middle of their pay band, why pay is part of why people left, "
-            "and a link at the bottom to the full pay audit."
+            "still here are paid a salary below typical pay for "
+            "their job level (the middle salary at that job level "
+            "in these records), why salary is part of why people "
+            "left, and a link at the bottom to the full pay audit."
         ),
         "roi": (
             "**What we can do to save it** — the money at risk "
-            "if people leave, then the levers ranked by the "
-            "dollars each one protects: stronger managers, "
-            "first-two-years support, pay below the band middle, "
-            "overtime, and benefits. Each lever is worked out "
-            "by re-scoring the real people it touches."
+            "if people leave voluntarily in the next 12 months, "
+            "then the levers ranked by the dollars each one "
+            "protects: fixing the worst managers first, stopping "
+            "regular overtime, better benefits, a salary increase "
+            "for people paid below typical pay for their job "
+            "level, and support in the first two years. Each "
+            "lever is worked out by re-scoring the real people "
+            "it touches with one fact changed; where a number "
+            "rests on a guess, the guess is labelled and you can "
+            "move it."
         ),
         "export": (
             "**Export** — take the app's lists and summaries out "
-            "as spreadsheets."
+            "as spreadsheets. Each download says what it contains "
+            "and where its numbers came from; they are the same "
+            "figures the pages show."
         ),
     }
 
@@ -282,23 +337,52 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     """
     steps = _start_here_steps(meta)
     lines = [f"• {_INPUT_LINE}", f"• {ONE_LIST_LINE}",
-             f"• {VOLUNTARY_KIND_LINE}"]
+             f"• {VOLUNTARY_KIND_LINE}",
+             "• **Saved files** — your file is saved in the "
+             "cloud, privately: sign in and your numbers "
+             "are where you left them, and nothing is "
+             "stored on your computer. Only people invited "
+             "by name can sign in, and everyone invited — "
+             "CEO, Finance and HR — sees everything. Save "
+             "a file as the main file, as a quarter (pick "
+             "the year, then the quarter), as a whole "
+             "year, or as a trial copy to play with. Saved "
+             "quarters group by year, and a picked quarter "
+             "compares against the previous quarter and "
+             "the same quarter last year when those saved "
+             "quarters exist. Saved files stay saved — "
+             "there is no delete button, so a quarter can "
+             "always be looked back at."]
     lines += [f"• {steps[key]}" for key in visible]
     lines.append(f"• {_ASK_LINE}")
     # How the prediction itself works, in plain words (Dec 9,
     # the upload-drives-everything build): the model goes by
     # what happened, not by what people say.
     lines.append(
-        "• **How can it predict this?** It doesn't go by what "
-        "people say. It goes by what happened — everyone who "
-        "left, everyone who stayed, and what the leavers had "
-        "in common. Then it checks who is still here that "
-        "matches. A score is a pattern match, not a certainty, "
-        "which is why the app shows how the model scored on "
-        "people it had never seen. "
+        "• **How can it predict this?** People may be asked "
+        "why they are leaving, but most don't say, and the "
+        "reason is not in these records — so nothing here "
+        "comes from what people said. It goes by what "
+        "happened: everyone who left voluntarily, everyone "
+        "who stayed, and what the leavers had in common in "
+        "the facts in their HR records — salary compared "
+        "with typical pay for their job level, regular "
+        "overtime, years in the job, benefits cost in "
+        "dollars, department, job level, and how many of "
+        "each manager's other people left voluntarily. "
+        "Gender, age and race are in the records too, but "
+        "they are never reasons for a person's percentage; "
+        "they are only checked on the Fairness Audit page. "
+        "A person's percentage is how strongly the facts in "
+        "their HR record match the leavers' pattern — a "
+        "pattern match, not a certainty — which is why the "
+        "Risk Explorer page, where all the risk material "
+        "lives, shows how the prediction scored on people "
+        "it had never seen. There are no ratings and no "
+        "survey scores anywhere in this. "
         f"{PERCENTAGE_REASONS_SENTENCE}"
     )
-    body = "\n\n".join(lines)
+    body = "\n".join(lines)
     st.info(
         "**How to use the dashboard**\n\n"
         "Use the page buttons at the top of this page, in order. "
@@ -689,6 +773,13 @@ def main() -> None:
     # a file is in; the loaded company's otherwise) — so the
     # upload is read (and parsed, once) here and handed to
     # the Overview when it renders.
+    # Saving in the cloud (Dec 11, 2026): the main saved
+    # file loads on sign-in, so invited people see the same
+    # numbers without re-uploading. No storage key in the
+    # settings: this does nothing and the app behaves as
+    # before.
+    st.session_state["_saved_by"] = email or ""
+    ensure_main_snapshot_loaded()
     parsed_upload, upload_name = current_upload()
     render_year_picker(parsed_upload, frames)
     file_mode = bool(parsed_upload and parsed_upload["ok"])
@@ -728,16 +819,18 @@ def main() -> None:
             # The clean Overview carries no numbers the reader
             # hasn't uploaded — including in this caption.
             st.caption(
-                "Who is likely to leave, why, and when — and what it "
-                "is worth doing about it."
+                "Who is likely to leave voluntarily, why, and when "
+                "— worked out from patterns in the records, and "
+                "what it is worth doing about it."
             )
         elif page == "board":
             # File mode: the caption counts the file on screen,
             # not the data loaded underneath.
             _nums = parsed_upload["numbers"]
             st.caption(
-                "Who is likely to leave, why, and when — and what it is worth "
-                f"doing about it. Showing "
+                "Who is likely to leave voluntarily, why, and when — "
+                "worked out from patterns in the records, and what "
+                f"it is worth doing about it. Showing "
                 f"{int(_nums['people']):,} people in "
                 f"{len(_nums['departments'])} departments, "
                 "from the file you dropped in."
@@ -747,18 +840,21 @@ def main() -> None:
             # screen — never the built-in dataset's people.
             _nums = parsed_upload["numbers"]
             st.caption(
-                "Who is likely to leave, why, and when — and what it is worth "
-                f"doing about it. Showing "
+                "Who is likely to leave voluntarily, why, and when — "
+                "worked out from patterns in the records, and what "
+                f"it is worth doing about it. Showing "
                 f"{int(_nums['people']):,} people in "
                 f"{len(_nums['departments'])} departments, "
                 "from the file you dropped in."
             )
         else:
             st.caption(
-                "Who is likely to leave, why, and when — and what it is worth "
-                f"doing about it. Showing "
+                "Who is likely to leave voluntarily, why, and when — "
+                "worked out from patterns in the records, and what "
+                f"it is worth doing about it. Showing "
                 f"{int(meta['employees']):,} employees in "
-                f"{int(meta['n_departments'])} departments."
+                f"{int(meta['n_departments'])} departments, "
+                "from the records loaded in the app."
             )
 
     if page == "board":
