@@ -344,20 +344,31 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     steps = _start_here_steps(meta)
     lines = [_INPUT_LINE, ONE_LIST_LINE,
              VOLUNTARY_KIND_LINE,
-             "**Saved files** — your file is saved in the "
+             "**Saved files** — one file, saved once a "
+             "year. That is the only saving: quarters are "
+             "never saved at all. Your file is saved in the "
              "cloud, privately: sign in and your numbers "
              "are where you left them, and nothing is "
              "stored on your computer. Only people invited "
              "by name can sign in, and everyone invited — "
-             "CEO, Finance and HR — sees everything.\n\nSave "
-             "a file as the main file, as a quarter (pick "
-             "the year, then the quarter), as a whole "
-             "year, or as a trial copy to play with. Saved "
-             "quarters group by year, and a picked quarter "
-             "compares against the previous quarter and "
-             "the same quarter last year when those saved "
-             "quarters exist. Saved files stay saved — "
-             "there is no delete button, so a quarter can "
+             "CEO, Finance and HR — sees everything, and "
+             "the most recently saved year's file is the "
+             "one that loads when they sign in.\n\n"
+             "Quarters are for looking. If the staff list "
+             "carries a Quarter column — Q1, Q2, Q3 or Q4 — "
+             "the app deciphers the quarters itself: pick "
+             "the year in the sidebar, then the whole year "
+             "or Q1, Q2, Q3 or Q4, and the Overview and Why "
+             "People Leave figures re-work themselves for "
+             "that quarter. A quarter lines up against the "
+             "quarter before it, and a year against the "
+             "year before. If the file has no Quarter "
+             "column, you just see the year — quarters "
+             "appear when the staff list carries that "
+             "column. The prediction and the other pages "
+             "always use all the years together, and say "
+             "so where they sit. Saved years stay saved — "
+             "there is no delete button, so any year can "
              "always be looked back at."]
     lines += [steps[key] for key in visible]
     lines.append(_ASK_LINE)
@@ -865,6 +876,29 @@ def main() -> None:
                 f"{int(meta['n_departments'])} departments, "
                 "from the records loaded in the app."
             )
+
+    # Pages that cannot honestly re-work by quarter or year
+    # say so in one plain line when a period is picked —
+    # periods are never mixed silently.
+    _period_pick = st.session_state.get("overview_year")
+    _period_picked = (
+        isinstance(_period_pick, str)
+        and _period_pick not in ("All years together", ""))
+    if _period_picked and page in (
+            "risk", "survival", "fairness", "pay_equity",
+            "roi", "export"):
+        _q = st.session_state.get("overview_quarter")
+        _label = (f"{_period_pick}, quarter {_q[1]}"
+                  if _q in ("Q1", "Q2", "Q3", "Q4")
+                  else str(_period_pick))
+        st.markdown(
+            f"You picked {_label} in the sidebar. This page "
+            f"uses all the years in the records together — "
+            f"the prediction is learned from the whole "
+            f"period, and a single quarter or year has too "
+            f"few people to work it out from on its own. "
+            f"The Overview and Why People Leave pages do "
+            f"follow the period you picked.")
 
     if page == "board":
         render_board_view(frames, role,
