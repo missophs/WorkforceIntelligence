@@ -450,14 +450,25 @@ _PILLS_KEY = "page_pills"
 
 # The page selector, styled as the tab bar it replaces: a quiet
 # row of page names with a rule under it, the current page filled
-# in the app's blue. Selectors verified against Streamlit 1.68's
-# pills markup in the local Chromium rig. The same block carries
-# the app-wide accessibility rules (Web Accessibility skill):
-# captions dark enough to read (4.5:1 on white) and a visible
-# focus ring on the page selector and the native buttons.
+# in navy. Selectors read off Streamlit 1.68's shipped frontend
+# (ButtonGroup chunk): st.pills renders a React Aria toggle
+# group inside div[data-testid="stButtonGroup"], each page a
+# <button data-variant="pills">, the chosen one carrying
+# data-selected plus role="radio" aria-checked="true". There is
+# no stPills container and no stBaseButton-pillsActive button —
+# the earlier selectors matched nothing, so the current page
+# wore Streamlit's default light-pink fill and red outline
+# (seen live Dec 11, 2026). Rules are scoped to the nav widget
+# key (st-key-page_pills) with the stButtonGroup container as
+# the same-widget fallback; this is the app's only pills widget.
+# The same block carries the app-wide accessibility rules (Web
+# Accessibility skill): captions dark enough to read (4.5:1 on
+# white) and a visible focus ring on the page selector and the
+# native buttons.
 _NAV_CSS = """
 <style>
-div[data-testid="stPills"] {
+div.st-key-page_pills div[data-testid="stButtonGroup"],
+div[data-testid="stButtonGroup"] {
   border-bottom: 2px solid #C9D4E4;
   padding-bottom: 8px;
   margin-bottom: 4px;
@@ -466,31 +477,34 @@ div[data-testid="stPills"] {
    lights up — bold white words on the navy fill with an
    orange bar under them, so it reads by weight, fill and
    bar, not by colour alone. The other pages stay quiet.
-   Streamlit marks the chosen pill with the pillsActive
-   button kind (aria-checked/aria-pressed covered too, in
-   case the markup names it either way). */
-div[data-testid="stPills"] button {
+   The chosen pill is button[data-variant="pills"]
+   [data-selected] (aria-checked="true" covered too). */
+div.st-key-page_pills button[data-variant="pills"],
+div[data-testid="stButtonGroup"] button[data-variant="pills"] {
   background: #EEF3FA !important;
   border: 1.5px solid #C9D4E4 !important;
   color: #31333F !important;
   font-weight: 600 !important;
 }
-div[data-testid="stPills"] button p {
+div.st-key-page_pills button[data-variant="pills"] *,
+div[data-testid="stButtonGroup"] button[data-variant="pills"] * {
   color: #31333F !important;
   font-weight: 600 !important;
 }
-div[data-testid="stPills"] button[data-testid="stBaseButton-pillsActive"],
-div[data-testid="stPills"] button[aria-checked="true"],
-div[data-testid="stPills"] button[aria-pressed="true"] {
+div.st-key-page_pills button[data-variant="pills"][data-selected],
+div.st-key-page_pills button[data-variant="pills"][aria-checked="true"],
+div[data-testid="stButtonGroup"] button[data-variant="pills"][data-selected],
+div[data-testid="stButtonGroup"] button[data-variant="pills"][aria-checked="true"] {
   background: #10243E !important;
   border: 2px solid #10243E !important;
   color: #FFFFFF !important;
   font-weight: 800 !important;
-  box-shadow: inset 0 -4px 0 #E8833A;
+  box-shadow: inset 0 -4px 0 #E8833A !important;
 }
-div[data-testid="stPills"] button[data-testid="stBaseButton-pillsActive"] p,
-div[data-testid="stPills"] button[aria-checked="true"] p,
-div[data-testid="stPills"] button[aria-pressed="true"] p {
+div.st-key-page_pills button[data-variant="pills"][data-selected] *,
+div.st-key-page_pills button[data-variant="pills"][aria-checked="true"] *,
+div[data-testid="stButtonGroup"] button[data-variant="pills"][data-selected] *,
+div[data-testid="stButtonGroup"] button[data-variant="pills"][aria-checked="true"] * {
   color: #FFFFFF !important;
   font-weight: 800 !important;
 }
@@ -555,7 +569,8 @@ div[data-testid="stMainBlockContainer"],
 .block-container {
   padding-bottom: 120px;
 }
-div[data-testid="stPills"] button:focus-visible,
+div.st-key-page_pills button[data-variant="pills"]:focus-visible,
+div[data-testid="stButtonGroup"] button[data-variant="pills"]:focus-visible,
 div[data-testid="stButton"] button:focus-visible {
   outline: 3px solid #E8833A;
   outline-offset: 2px;
