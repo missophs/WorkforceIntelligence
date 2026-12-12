@@ -702,7 +702,7 @@ HOW_THIS_WORKS = (
     "How they left. There are no ratings and no survey "
     "scores anywhere in this app.\n\n"
     "**Who might leave next.** The statistics point to why "
-    "people might leave: the app counts patterns across the "
+    "people might leave. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. The app counts patterns across the "
     "whole file — everyone who left voluntarily, everyone "
     "who stayed, and what the leavers had in common in the "
     "columns the file carries — then gives each person "
@@ -748,13 +748,16 @@ HOW_THIS_WORKS = (
     "full pay audit. What we can do to save it ranks the "
     "levers by the dollars each one protects. Export takes "
     "the lists out as spreadsheets.\n\n"
-    "**Saving and quarters.** One file is saved once a year "
-    "in the cloud, privately, and the quarters are part of "
+    "**Saving and quarters.** There is one saved file "
+    "for each year, saved in the cloud, privately, and "
+    "the quarters are part of "
     "that saved file. If the staff list carries a Quarter "
     "column (Q1, Q2, Q3 or Q4), the app works the quarters "
     "out from the saved file, and you pick the whole year "
     "or a quarter in the sidebar. Without that column, you "
-    "just see the whole year."
+    "just see the whole year. Save the same year "
+    "again whenever the file changes — the newer file "
+    "replaces the older one."
 )
 
 HERO_NAVY = "#10243E"
@@ -2119,7 +2122,8 @@ def look_at_snapshot(snapshot: dict) -> bool:
 def save_current_file(year: int,
                       saved_by: str = "") -> dict | None:
     """Save the file on screen as ``year``'s file — the one
-    saving there is (one file, saved once a year). Returns
+    saving there is (one saved file for each year;
+    saving the same year again replaces it). Returns
     the saved entry, or None when saving is off or the
     private space cannot be reached. The saved file becomes
     the one on screen."""
@@ -2359,6 +2363,42 @@ def render_year_picker(parsed: dict | None,
     says what a pick does, that it touches the Overview
     only, and where a reader's own file goes in."""
     options = year_select_options(parsed, frames)
+    # A file just dropped in, or a saved year just
+    # loaded, sets the year on the left to the latest
+    # year in that file (Melissa, Dec 12, 2026) — so
+    # the numbers on screen are that year's, not every
+    # year combined without the reader knowing. The
+    # reader can still pick All years together; only
+    # a different file arriving resets the pick.
+    _identity = None
+    if parsed and parsed.get("ok"):
+        _snap = current_snapshot()
+        if _snap is not None:
+            _identity = ("saved", _snap.get("id"),
+                         _snap.get("path"))
+        else:
+            _cache = st.session_state.get(_UPLOAD_CACHE_KEY)
+            _identity = ("upload", _cache[0]
+                         if isinstance(_cache, tuple)
+                         and len(_cache) == 3 else None,
+                         st.session_state.get(
+                             _UPLOAD_GEN_KEY, 0))
+    _prev_identity = st.session_state.get(
+        "_year_picker_file_identity")
+    if _identity != _prev_identity:
+        st.session_state["_year_picker_file_identity"] = \
+            _identity
+        _years = picker_years(parsed, frames)
+        if _identity is not None and _years:
+            st.session_state["overview_year"] = str(
+                max(_years))
+            st.session_state["overview_quarter"] = \
+                WHOLE_YEAR_OPTION
+        elif _identity is None and _prev_identity is not None:
+            st.session_state["overview_year"] = \
+                ALL_YEARS_OPTION
+            st.session_state["overview_quarter"] = \
+                WHOLE_YEAR_OPTION
     if st.session_state.get("overview_year") not in options:
         st.session_state["overview_year"] = ALL_YEARS_OPTION
     # Quarters sit under the picked year (Dec 11, 2026):
@@ -2409,8 +2449,13 @@ def render_year_picker(parsed: dict | None,
             "the totals for every year in the file together. "
             "The prediction and the other pages always use "
             "every year in the file together, and say so "
-            "where they sit. To see numbers from a people "
-            "file, drop it in on the Overview page.")
+            "where they sit. When you drop a file in, or "
+            "a saved file loads, this starts on the "
+            "latest year in that file, so the numbers on "
+            "screen are that year's. Pick All years "
+            "together if you want every year combined. "
+            "To see numbers from a people file, drop it "
+            "in on the Overview page.")
 
 
 def _wrapped_explanation(text: str) -> None:
@@ -2826,6 +2871,9 @@ def _render_input_block(parsed: dict | None,
         "Upload your people file",
         type=["csv", "xlsx"], key=_upload_widget_key(),
     )
+    # Save controls sit right below the upload box
+    # (Melissa, Dec 12, 2026) — not down the page.
+    _render_save_file_controls(parsed, file_mode)
     if parsed is not None and not parsed["ok"]:
         if parsed.get("unreadable"):
             st.warning(
@@ -2860,13 +2908,67 @@ def _render_input_block(parsed: dict | None,
         st.button(
             "← Back",
             key="back_to_example", on_click=_reset_upload)
+        st.markdown(
+            "Back clears the file on screen for this "
+            "visit and shows the built-in numbers again. "
+            "It does not delete a saved year's file — a "
+            "saved file still loads next time you sign "
+            "in.")
     _render_saving_controls(parsed, file_mode)
+
+
+def _render_save_file_controls(parsed: dict | None,
+                               file_mode: bool) -> None:
+    """The save controls, right below the upload box
+    (Melissa, Dec 12, 2026): pick the year the file
+    belongs to, then "Save this year's file". Saving
+    the same year again replaces that year's saved
+    file — there is one saved file for each year, and
+    the quarters are part of it."""
+    if not file_mode:
+        return
+    if storage_backend() is None:
+        st.markdown(_storage.SAVING_OFF_LINE)
+        return
+    st.markdown(
+        "**Save this file** — there is one saved file "
+        "for each year, and the quarters are part of "
+        "that saved file. Save the same year again "
+        "whenever the file changes: the newer file "
+        "replaces the older one. Saving makes it the "
+        "file everyone invited sees when they sign "
+        "in. Saved years can be looked back at, or "
+        "deleted, in Saved files below.")
+    file_years = picker_years(parsed) or [_date.today().year]
+    year = int(st.selectbox(
+        "Which year does this file belong to?",
+        [str(y) for y in sorted(file_years, reverse=True)],
+        key="save_year"))
+    if st.button("Save this year's file", key="save_file"):
+        snapshot = save_current_file(
+            year,
+            saved_by=str(
+                st.session_state.get("_saved_by") or ""))
+        if snapshot is None:
+            st.warning(
+                "The file could not be saved just now. It "
+                "is still on screen for this visit — try "
+                "saving again in a moment.")
+        else:
+            st.session_state["_save_message"] = (
+                f"Saved: {_storage.snapshot_label(snapshot)}"
+                f", saved {snapshot['saved_date']}. "
+                + _storage.SAVING_LINE)
+            st.rerun()
+
 
 
 def _render_saving_controls(parsed: dict | None,
                             file_mode: bool) -> None:
     """Saving in the cloud, in plain words (Dec 11, 2026,
-    simpler design): one file, saved once a year. The app
+    simpler design): one saved file for each year,
+    saved again whenever the file changes, replacing
+    the older one. The app
     works the quarters out itself from the file's Quarter
     column when someone picks what to look at. With no
     storage key in
@@ -2876,13 +2978,17 @@ def _render_saving_controls(parsed: dict | None,
     the year (Dec 12, 2026)."""
     backend = storage_backend()
     if backend is None:
-        st.markdown(_storage.SAVING_OFF_LINE)
+        if not file_mode:
+            st.markdown(_storage.SAVING_OFF_LINE)
         return
     st.markdown("**Saved files**")
     st.markdown(_storage.SAVING_LINE)
     st.markdown(
-        "One file is saved once a year, and the quarters "
-        "are part of that saved file. If the staff list "
+        "There is one saved file for each year, and "
+        "the quarters are part of that saved file. "
+        "Save the same year again whenever the file "
+        "changes — the newer file replaces the older "
+        "one. If the staff list "
         "carries a Quarter column (Q1, Q2, Q3 or Q4), the "
         "app works the quarters out from the saved file, "
         "and you pick the whole year or a quarter on the "
@@ -2964,36 +3070,9 @@ def _render_saving_controls(parsed: dict | None,
     else:
         st.markdown(
             "Drop a people file in above, then save it "
-            "below, and it will be here for everyone "
+            "right below the upload box, and it will "
+            "be here for everyone "
             "invited, every time they sign in.")
-    if not file_mode:
-        return
-    st.markdown(
-        "**Save the file on screen** — one file, saved once "
-        "a year. Saving it makes it the file everyone "
-        "invited sees when they sign in. Any saved year "
-        "can be looked back at above, or deleted there.")
-    file_years = picker_years(parsed) or [_date.today().year]
-    year = int(st.selectbox(
-        "Which year does this file belong to?",
-        [str(y) for y in sorted(file_years, reverse=True)],
-        key="save_year"))
-    if st.button("Save this year's file", key="save_file"):
-        snapshot = save_current_file(
-            year,
-            saved_by=str(
-                st.session_state.get("_saved_by") or ""))
-        if snapshot is None:
-            st.warning(
-                "The file could not be saved just now. It "
-                "is still on screen for this visit — try "
-                "saving again in a moment.")
-        else:
-            st.session_state["_save_message"] = (
-                f"Saved: {_storage.snapshot_label(snapshot)}"
-                f", saved {snapshot['saved_date']}. "
-                + _storage.SAVING_LINE)
-            st.rerun()
 
 
 def _render_file_sections(parsed: dict,
@@ -3209,7 +3288,13 @@ def _render_file_sections(parsed: dict,
             "People who left is the count of rows with that "
             "year in the Year left column, and the "
             "percentage is that count divided by the people "
-            "employed that year.")
+            "employed that year. For "
+            f"{int(trend.iloc[0]['Year'])}, that is "
+            f"{int(trend.iloc[0]['Left during the year']):,} "
+            f"of {int(trend.iloc[0]['Employed during the year']):,} "
+            "people employed then — everyone still here, "
+            "plus everyone who left in "
+            f"{int(trend.iloc[0]['Year'])} or later.")
         direction_line(
             "Click a bar to see that year's figures.")
         trend_html(trend, fn["trend_costs"], sel_year)
@@ -3576,7 +3661,11 @@ def _render_trend(n: dict, hold_year: int | None = None) -> None:
         "that year. Both counts are worked out from the "
         "file: the Year left column, and the Years at "
         "company column, which together say who was "
-        "employed in each year.")
+        "employed in each year. For "
+        f"{int(n['trend'].iloc[0]['Year'])}, that is "
+        f"{int(n['trend'].iloc[0]['Left during the year']):,} "
+        f"of {int(n['trend'].iloc[0]['Employed during the year']):,} "
+        "people employed then.")
     trend = n["trend"]
 
     # v15: the trend is 3D columns now (Melissa's scope: 3D only

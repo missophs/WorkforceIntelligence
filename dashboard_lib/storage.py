@@ -9,8 +9,9 @@ repository, read and written through GitHub's API with a key
 secrets). Nothing is stored on anyone's computer; invited
 people sign in and their numbers are where they left them.
 
-What is saved: one file, saved once a year (Melissa,
-Dec 11, 2026, simpler design). The staff list itself
+What is saved: one saved file for each year (Melissa,
+Dec 11, 2026, simpler design; Dec 12: saving the same
+year again replaces that year's saved file). The staff list itself
 carries a Quarter column (Q1, Q2, Q3, Q4) and the app
 works the quarters out itself from it when someone picks
 what to look at. The
@@ -61,13 +62,17 @@ SNAPSHOT_KINDS = ("year",)
 LEGACY_KINDS = ("main", "quarter", "trial")
 
 SAVING_LINE = (
-    "After you drop a file in, save it below with "
+    "After you drop a file in, save it right below with "
     "“Save this year’s file.” You do not have to drop a "
-    "file in every time. Once a year’s file is saved, it "
-    "is saved in the cloud, privately, and it loads when "
-    "you sign in — for everyone invited. Then pick the "
-    "year you want to look at on the left-hand side. "
-    "Nothing is stored on your computer."
+    "file in every time. There is one saved file for "
+    "each year, and the quarters are part of that saved "
+    "file. Save the same year again whenever the file "
+    "changes — the newer file replaces the older one. "
+    "Once a year’s file is saved, it is saved in the "
+    "cloud, privately, and it loads when you sign in — "
+    "for everyone invited. Then pick the year you want "
+    "to look at on the left-hand side. Nothing is "
+    "stored on your computer."
 )
 SAVING_OFF_LINE = (
     "Saving is not switched on yet, so a file you drop in "
@@ -264,8 +269,9 @@ def save_snapshot(backend, data: bytes, filename: str | None,
     stored as it arrived, plus one
     line in the index saying which year it belongs to, when
     it was saved and who saved it. Saving the same year
-    again adds a newer save for that year (the picker shows
-    the newest)."""
+    again replaces that year's saved file: the older
+    save for the year is removed, so there is always
+    one saved file for each year."""
     if kind not in SNAPSHOT_KINDS:
         raise StorageError(
             "only a year's file can be saved")
@@ -278,6 +284,9 @@ def save_snapshot(backend, data: bytes, filename: str | None,
     suffix = ".xlsx" if (filename or "").lower().endswith(
         ".xlsx") or data[:2] == b"PK" else ".csv"
     path = f"{SNAPSHOT_DIR}/{snapshot_id}{suffix}"
+    index = read_index(backend)
+    replaced = [s for s in index
+                if _entry_year(s) == int(year)]
     backend.write(path, data)
     snapshot = {
         "id": snapshot_id,
@@ -290,7 +299,12 @@ def save_snapshot(backend, data: bytes, filename: str | None,
         "saved_date": saved_date,
         "saved_by": str(saved_by or ""),
     }
-    index = read_index(backend)
+    for old in replaced:
+        old_path = str(old.get("path") or "")
+        if old_path and old_path != path:
+            backend.delete(old_path)
+    index = [s for s in index
+             if _entry_year(s) != int(year)]
     index.append(snapshot)
     backend.write(
         INDEX_PATH,

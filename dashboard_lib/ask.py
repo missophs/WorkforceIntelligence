@@ -79,7 +79,10 @@ def _full_view(role: str) -> bool:
 # Where the file lives and how quarters work, in plain
 # words (Dec 11, 2026). The widget carries the same words.
 SAVING_ANSWER = (
-    "**One people file, saved once a year.**\n\n"
+    "**One saved people file for each year.**\n\n"
+    "Save the same year again whenever the file "
+    "changes — the newer file replaces the older "
+    "one.\n\n"
     "Your people file is saved in the cloud, "
     "privately: sign in and your numbers are where "
     "you left them, and nothing is stored on your "
@@ -134,7 +137,8 @@ FALLBACK_OPENING = (
 # about a reasons column appears at all. The JS carries the
 # same words and the same dynamic sentence.
 STATISTICS_LINE = (
-    "The statistics point to why: counted patterns across "
+    "The statistics point to why. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. "
+    "Counted patterns across "
     "the file — everyone who left compared "
     "with everyone who stayed, and what the leavers had "
     "in common in the columns the file carries."

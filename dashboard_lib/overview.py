@@ -147,9 +147,6 @@ def overview_context_line(df: pd.DataFrame,
                      f"and {invol:,} left involuntarily, from "
                      f"the How they left column in the file.")
     pattern = (
-        "\n\nThe statistics point to why people leave. "
-        "What follows is what the people who left had in "
-        "common, from counted patterns across the file."
         "\n\nThe columns counted are the ones in each "
         "person's row in the file — for example salary, "
         "overtime, years in the job, benefits cost, and how "
@@ -205,6 +202,100 @@ def overview_context_line(df: pd.DataFrame,
             f"have left.{split}{pattern}")
 
 
+def _where_numbers_come_from(df: pd.DataFrame,
+                             period_label: str | None = None
+                             ) -> str:
+    """Where the numbers come from, bulleted in plain
+    pieces with a worked example from the file itself
+    (Melissa, Dec 12, 2026: the paragraph version was
+    confusing)."""
+    total = len(df)
+    left = int(pd.to_numeric(
+        df["Attrition"], errors="coerce").fillna(0).sum()) \
+        if "Attrition" in df.columns else 0
+    pct = left / total * 100 if total else 0.0
+    when = (f"in {period_label}" if period_label
+            else "in the file")
+    lines = [
+        "**Where these numbers come from.**",
+        "",
+        "- They are counted from the file: one row per "
+        "person, and the columns are the information in "
+        "the file about them.",
+        "- Each percentage below is the people who left "
+        "in the group it names, divided by everyone "
+        "employed in that group then.",
+        "- People still here are included in that "
+        "everyone — they are part of the group.",
+        f"- Example from this file: {left:,} of the "
+        f"{total:,} people employed {when} left, so "
+        f"the percentage who left is {pct:.1f}%.",
+    ]
+    # Manager worked example: one person whose manager
+    # has at least 5 other people in the file.
+    example = None
+    _left_words = "left voluntarily"
+    if "ManagerName" in df.columns:
+        managers = df["ManagerName"].astype(str)
+        voluntary = None
+        if "VoluntaryExit" in df.columns:
+            voluntary = pd.to_numeric(
+                df["VoluntaryExit"],
+                errors="coerce").fillna(0) == 1
+        elif "LeftKind" in df.columns and (
+                df["LeftKind"] == "Voluntary").any():
+            voluntary = df["LeftKind"] == "Voluntary"
+        elif "Attrition" in df.columns:
+            # No How they left values: count everyone
+            # who left, and say so in the example.
+            voluntary = pd.to_numeric(
+                df["Attrition"], errors="coerce"
+            ).fillna(0) == 1
+            _left_words = "left"
+        if voluntary is not None:
+            for name, group in df.groupby(managers):
+                if not str(name).strip() or len(group) < 6:
+                    continue
+                others = len(group) - 1
+                # Leave-one-out, for a person still here
+                # where the group has one.
+                still = group[pd.to_numeric(
+                    group["Attrition"], errors="coerce")
+                    .fillna(0) != 1] \
+                    if "Attrition" in group.columns \
+                    else group
+                person = (still.index[0] if len(still)
+                          else group.index[0])
+                other_rows = group.drop(index=person)
+                vol_left = int(voluntary.loc[
+                    other_rows.index].sum())
+                example = (vol_left, others,
+                           vol_left / others * 100
+                           if others else 0.0)
+                break
+    if example is not None:
+        vol_left, others, mpct = example
+        lines += [
+            "- The manager number is counted the same "
+            "way: how many of that manager's other "
+            f"people actually {_left_words}, out of "
+            "how many other people they had.",
+            f"- Example from this file: for one person "
+            f"here, {vol_left:,} of their manager's "
+            f"{others:,} other people {_left_words}, "
+            f"so that manager number is {mpct:.0f}%.",
+            "- It is not a rating. Nobody scored the "
+            "manager — the people who left were counted.",
+        ]
+    else:
+        lines += [
+            "- This file has no Manager column with "
+            "names in it, so there is no manager number "
+            "on this page.",
+        ]
+    return "\n".join(lines)
+
+
 def render_overview(frames: dict, models: dict) -> None:
     """Render the People who left and why people might leave tab into the current Streamlit container.
 
@@ -244,25 +335,11 @@ def render_overview(frames: dict, models: dict) -> None:
     # Counted-from explanation for the headline numbers,
     # above the who-left section (item 9): where every
     # number on this page comes from, before any of them.
-    st.markdown(
-        "**Where these numbers come from.**\n\n"
-        "They are counted from the file: one row per "
-        "person, and the columns are the information in "
-        "the file about them.\n\n"
-        "Each percentage below is the people who left in "
-        "the group it names, divided by everyone employed "
-        "in that group then — people still here included. "
-        "The manager number is counted the same way: how "
-        "many of that manager's other people actually "
-        "left voluntarily, out of how many other people "
-        "they had. It is not a rating.")
+    st.markdown(_where_numbers_come_from(
+        pdf, period_label))
 
-    # --- The past: who left ---------------------------------
-    st.subheader("Who left and what they had in common")
-    page_intro(overview_context_line(
-        pdf, from_file=bool(frames.get("upload_mode")),
-        period_label=period_label))
-
+    # Headline findings first, above the who-left
+    # section (Melissa, Dec 12, 2026).
     if picked:
         _render_headline_findings(
             period_label=period_label, period_frame=pdf,
@@ -271,6 +348,12 @@ def render_overview(frames: dict, models: dict) -> None:
         _render_headline_findings(
             frames["findings"], columns=df.columns,
             years_label=_every_year_label(df))
+
+    # --- The past: who left ---------------------------------
+    st.subheader("Who left and what they had in common")
+    page_intro(overview_context_line(
+        pdf, from_file=bool(frames.get("upload_mode")),
+        period_label=period_label))
 
     st.divider()
     _render_kpis(pdf, prisk, period_label)
@@ -757,6 +840,7 @@ def _render_headline_findings(findings_text: str = "",
         "finding is a counted pattern across the file — "
         "what the people who left voluntarily had in "
         "common, compared with the people who stayed.\n\n"
+        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
         "Each percentage is the share of the group it "
         "names who left voluntarily. The manager figure "
         "is counted — how many of that manager's other "

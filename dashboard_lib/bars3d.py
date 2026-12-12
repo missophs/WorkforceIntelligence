@@ -94,7 +94,7 @@ TREND_HEIGHT_PX = 480
 
 _RACE_READOUT_PX = 76
 _TREND_READOUT_PX = 66
-_TREND_LEGEND_PX = 50
+_TREND_LEGEND_PX = 92
 
 # Fallback lines: each names where the same numbers live, which
 # differs per page — the People who left and why people might leave table sits BELOW its
@@ -169,6 +169,9 @@ def trend_payload(trend: pd.DataFrame,
             "year": int(row["Year"]),
             "pct": float(row["Turnover"]),
             "count": int(row["Left during the year"]),
+            "employed": (int(row["Employed during the year"])
+                         if "Employed during the year"
+                         in trend.columns else None),
             "cost": (float(costs[i])
                      if costs is not None and i < len(costs)
                      else None),
@@ -740,7 +743,13 @@ def race_html(cum: pd.DataFrame) -> None:
 # ---------------------------------------------------------------------------
 
 def _trend_readout_text(row: dict) -> str:
-    """One year's readout line: "2025 — 5.0% left · 111 people"."""
+    """One year's readout line, denominator included so
+    the percentage is checkable: "2021 — 3 of 300 people
+    employed then left (1.0%)"."""
+    if row.get("employed"):
+        return (f"{row['year']} — {row['count']} of "
+                f"{row['employed']:,} people employed "
+                f"then left ({row['pct']:.1f}%)")
     return (f"{row['year']} — {row['pct']:.1f}% left · "
             f"{row['count']} people")
 
@@ -860,8 +869,11 @@ def trend_document(trend: pd.DataFrame,
               text-align: center; padding: 0 24px;
               font-size: 0.95rem; }}
   #legend {{ padding: 6px 2px 0 2px; font-size: 0.82rem;
-            line-height: 1.9; }}
-  #legend .item {{ white-space: nowrap; margin-right: 14px; }}
+            line-height: 1.9; display: flex; flex-wrap: wrap;
+            column-gap: 14px; max-width: 100%;
+            box-sizing: border-box; }}
+  #legend .item {{ white-space: normal;
+                   overflow-wrap: break-word; }}
 </style>
 <script type="importmap">
 {{"imports": {{"three": "{THREE_CDN}"}}}}
@@ -971,6 +983,10 @@ function init() {{
 
   function readoutText(i) {{
     var r = DATA[i];
+    if (r.employed) return r.year + ' — ' + r.count +
+      ' of ' + Number(r.employed).toLocaleString('en-US') +
+      ' people employed then left (' +
+      r.pct.toFixed(1) + '%)';
     return r.year + ' — ' + r.pct.toFixed(1) + '% left · ' +
       r.count + ' people';
   }}
@@ -1058,8 +1074,11 @@ function init() {{
     if (i < 0) {{ hideTrendPopup(); return; }}
     var r = DATA[i];
     POPUP_TITLE.textContent = String(r.year);
-    var body = r.count + ' people left — ' +
-      r.pct.toFixed(1) + '% turnover';
+    var body = r.count + ' people left' +
+      (r.employed ? ' of ' +
+        Number(r.employed).toLocaleString('en-US') +
+        ' people employed then' : '') + ' — ' +
+      r.pct.toFixed(1) + '% who left';
     if (r.cost !== null && r.cost !== undefined) {{
       body += '<br>Replacing them cost about $' +
         Math.round(r.cost).toLocaleString('en-US');
