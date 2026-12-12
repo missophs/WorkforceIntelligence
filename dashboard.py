@@ -506,9 +506,11 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
              "because one year on its own has too "
              "few people to learn the pattern "
              "from.\n\n"
-             "Saved years stay saved — there is no "
-             "delete button, so any year can always "
-             "be looked back at."]
+             "A saved year can be deleted in Saved "
+             "files on the Overview: pick the year, "
+             "press Delete a saved year, then "
+             "confirm. Only saved years can be "
+             "deleted."]
     lines += [steps[key] for key in visible]
     # How the prediction itself works, in plain words (Dec 9,
     # the upload-drives-everything build): the model goes by
