@@ -2920,30 +2920,28 @@ def _render_input_block(parsed: dict | None,
 def _render_save_file_controls(parsed: dict | None,
                                file_mode: bool) -> None:
     """The save controls, right below the upload box
-    (Melissa, Dec 12, 2026): pick the year the file
-    belongs to, then "Save this year's file". Saving
-    the same year again replaces that year's saved
-    file — there is one saved file for each year, and
-    the quarters are part of it."""
+    (Melissa, Dec 12, 2026), in her order: the
+    "Save this year's file" button immediately below
+    the upload, then "Which year does this file
+    belong to?", then the explanation. The button
+    saves under the year picked in the dropdown
+    below it — the pick lives in session state, set
+    before the button renders, so a click uses the
+    year on screen. Saving the same year again
+    replaces that year's saved file — there is one
+    saved file for each year, and the quarters are
+    part of it."""
     if not file_mode:
         return
     if storage_backend() is None:
         st.markdown(_storage.SAVING_OFF_LINE)
         return
-    st.markdown(
-        "**Save this file** — there is one saved file "
-        "for each year, and the quarters are part of "
-        "that saved file. Save the same year again "
-        "whenever the file changes: the newer file "
-        "replaces the older one. Saving makes it the "
-        "file everyone invited sees when they sign "
-        "in. Saved years can be looked back at, or "
-        "deleted, in Saved files below.")
     file_years = picker_years(parsed) or [_date.today().year]
-    year = int(st.selectbox(
-        "Which year does this file belong to?",
-        [str(y) for y in sorted(file_years, reverse=True)],
-        key="save_year"))
+    year_options = [
+        str(y) for y in sorted(file_years, reverse=True)]
+    if st.session_state.get("save_year") not in year_options:
+        st.session_state["save_year"] = year_options[0]
+    year = int(st.session_state["save_year"])
     if st.button("Save this year's file", key="save_file"):
         snapshot = save_current_file(
             year,
@@ -2960,7 +2958,19 @@ def _render_save_file_controls(parsed: dict | None,
                 f", saved {snapshot['saved_date']}. "
                 + _storage.SAVING_LINE)
             st.rerun()
-
+    st.selectbox(
+        "Which year does this file belong to?",
+        year_options,
+        key="save_year")
+    st.markdown(
+        "**Save this file** — there is one saved file "
+        "for each year, and the quarters are part of "
+        "that saved file. Save the same year again "
+        "whenever the file changes: the newer file "
+        "replaces the older one. Saving makes it the "
+        "file everyone invited sees when they sign "
+        "in. Saved years can be looked back at, or "
+        "deleted, in Saved files below.")
 
 
 def _render_saving_controls(parsed: dict | None,
