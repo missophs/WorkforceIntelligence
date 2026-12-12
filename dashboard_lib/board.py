@@ -2718,8 +2718,8 @@ def _render_saving_controls(parsed: dict | None,
         "are part of that saved file. If the staff list "
         "carries a Quarter column (Q1, Q2, Q3 or Q4), the "
         "app works the quarters out from the saved file, "
-        "and you pick the whole year or a quarter in the "
-        "sidebar.")
+        "and you pick the whole year or a quarter on the "
+        "left-hand side.")
     message = st.session_state.pop("_save_message", None)
     if message:
         st.success(message)

@@ -59,9 +59,13 @@ SNAPSHOT_KINDS = ("year",)
 LEGACY_KINDS = ("main", "quarter", "trial")
 
 SAVING_LINE = (
-    "Your file is saved in the cloud, privately — sign in "
-    "and your numbers are where you left them. Nothing is "
-    "stored on your computer."
+    "After you drop a file in, save it below with "
+    "“Save this year’s file.” You do not have to drop a "
+    "file in every time. Once a year’s file is saved, it "
+    "is saved in the cloud, privately, and it loads when "
+    "you sign in — for everyone invited. Then pick the "
+    "year you want to look at on the left-hand side. "
+    "Nothing is stored on your computer."
 )
 SAVING_OFF_LINE = (
     "Saving is not switched on yet, so a file you drop in "
