@@ -571,7 +571,7 @@ in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
 <p>That is what the money looks like {FORECAST_ASSUMPTION}</p>
-<p>The statistics point to why people leave. The findings
+<p>The statistics point to why people leave. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. The findings
 are counted patterns across the file: everyone who left{vol},
 everyone who stayed, and what the leavers
 had in common.</p>
@@ -730,6 +730,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "leavers had in common. Applying a pattern to "
         "one person is an assumption about that "
         "person, not a known reason.\n\n"
+        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
         + _split_text(df))
     _reasons = reasons_column_sentence(df.columns)
     if _reasons:
