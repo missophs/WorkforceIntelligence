@@ -103,8 +103,11 @@ SAVING_ANSWER = (
     "If the people file has no Quarter left column, "
     "you just see the year — quarters appear when "
     "the people file carries that column.\n\n"
-    "Saved years stay saved — there is no delete "
-    "button. The risk percentages always cover the "
+    "A saved year can be deleted in Saved files on "
+    "the Overview: pick the year, press Delete a "
+    "saved year, then confirm. Only saved years can "
+    "be deleted. The risk percentages always cover "
+    "the "
     "next 12 months, whichever period is picked."
 )
 

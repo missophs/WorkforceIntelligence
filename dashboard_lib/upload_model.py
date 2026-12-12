@@ -786,8 +786,10 @@ def _counts_frames(frame: pd.DataFrame, digest: str) -> dict:
             "everyone invited sees everything. Saved "
             "quarters group by year — pick the year, then "
             "the quarter or the whole year — and saved "
-            "files stay saved, with no delete button, so "
-            "a quarter can always be looked back at."),
+            "files can be deleted a year at a time in "
+            "Saved files on the Overview — pick the "
+            "year, press Delete a saved year, then "
+            "confirm."),
     }
 
 

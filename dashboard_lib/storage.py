@@ -15,8 +15,10 @@ carries a Quarter column (Q1, Q2, Q3, Q4) and the app
 works the quarters out itself from it when someone picks
 what to look at. The
 most recently saved year's file is what loads on sign-in
-for everyone invited. There is no delete anywhere: saved
-years stay, so any year can be looked back at. Index
+for everyone invited. A saved year can be deleted from
+the Saved files controls (Melissa, Dec 12, 2026: "how do
+we delete a year if we want to?") — only saved years,
+never the built-in numbers. Index
 entries written by the earlier design (main / quarter /
 trial saves) are still read gracefully — they list under
 their year like any saved file — but nothing new is saved
@@ -105,6 +107,9 @@ class MemoryBackend:
     def write(self, path: str, data: bytes) -> None:
         self.files[path] = bytes(data)
 
+    def delete(self, path: str) -> None:
+        self.files.pop(path, None)
+
 
 class GitHubBackend:
     """The private repository, through GitHub's contents API.
@@ -179,6 +184,19 @@ class GitHubBackend:
         self._request("PUT", path, payload)
 
 
+    def delete(self, path: str) -> None:
+        # Deleting needs the file's current version marker;
+        # a path that is already gone is not an error.
+        existing = self._request("GET", path)
+        if not existing or not existing.get("sha"):
+            return
+        self._request("DELETE", path, {
+            "message": f"Delete {path}",
+            "sha": existing["sha"],
+            "branch": self._branch,
+        })
+
+
 def storage_backend(secrets) -> GitHubBackend | None:
     """The storage backend from the app's settings, or None.
 
@@ -247,7 +265,7 @@ def save_snapshot(backend, data: bytes, filename: str | None,
     line in the index saying which year it belongs to, when
     it was saved and who saved it. Saving the same year
     again adds a newer save for that year (the picker shows
-    the newest); nothing is ever deleted."""
+    the newest)."""
     if kind not in SNAPSHOT_KINDS:
         raise StorageError(
             "only a year's file can be saved")
@@ -304,8 +322,7 @@ def snapshots_by_year(index: list[dict]) -> dict[int, list[dict]]:
     """Saved files by year, newest year first — one entry
     per saved year, the newest save of that year. Legacy
     entries group under their year (or their saved date's
-    year) the same way; older saves stay in the private
-    space, undeleted, but the picker shows one file per
+    year) the same way; the picker shows one file per
     year so it stays readable."""
     newest: dict[int, dict] = {}
     for snap in index:
@@ -318,6 +335,45 @@ def snapshots_by_year(index: list[dict]) -> dict[int, list[dict]]:
         newest[int(year)] = snap
     return {year: [newest[year]]
             for year in sorted(newest, reverse=True)}
+
+
+def _entry_year(snapshot: dict) -> int | None:
+    year = snapshot.get("year")
+    if year:
+        try:
+            return int(year)
+        except (TypeError, ValueError):
+            return None
+    try:
+        return int(str(snapshot.get("saved_date"))[:4])
+    except (TypeError, ValueError):
+        return None
+
+
+def delete_year(backend, year: int) -> int:
+    """Delete one saved year (Melissa, Dec 12, 2026).
+
+    Every save belonging to that year is removed — its
+    file in the private space and its line in the list —
+    so the year no longer loads for anyone. Other saved
+    years are untouched, and the built-in numbers are
+    never in storage, so they cannot be deleted. Returns
+    how many saves were removed; deleting a year that is
+    not saved removes nothing."""
+    year = int(year)
+    index = read_index(backend)
+    keep = [s for s in index if _entry_year(s) != year]
+    removed = [s for s in index if _entry_year(s) == year]
+    if not removed:
+        return 0
+    for snap in removed:
+        path = str(snap.get("path") or "")
+        if path:
+            backend.delete(path)
+    backend.write(
+        INDEX_PATH,
+        json.dumps(keep, indent=2).encode("utf-8"))
+    return len(removed)
 
 
 def previous_quarter(year: int, quarter: int) -> tuple[int, int]:

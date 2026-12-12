@@ -136,22 +136,38 @@ def sortable_table(table: pd.DataFrame) -> None:
     Percentage columns hold 0–100 values and show one
     decimal place with a % sign."""
     direction_line(SORT_TABLE_LINE)
-    config = {}
-    for col in table.columns:
-        if not pd.api.types.is_numeric_dtype(table[col]):
-            continue
-        if "percentage" in str(col).lower():
-            config[col] = st.column_config.NumberColumn(
-                format="%.1f%%")
-        elif "money" in str(col).lower() or "$" in str(col):
-            config[col] = st.column_config.NumberColumn(
-                format="$%,.0f")
-        else:
-            config[col] = st.column_config.NumberColumn(
-                format="%,d")
     st.dataframe(table, hide_index=True,
                  use_container_width=True,
-                 column_config=config)
+                 column_config=sortable_table_config(table))
+
+
+def sortable_table_config(table: pd.DataFrame) -> dict:
+    """Column settings for a sortable table.
+
+    Every column gets a set width (Dec 12, 2026): with no
+    widths, a wide table ran past the right edge of the
+    page and the right-aligned percentage values sat off
+    screen, so the percentage columns looked blank. Widths
+    keep every column — percentages included — inside the
+    page. Percentage columns hold 0–100 values and show
+    one decimal place with a % sign."""
+    config = {}
+    for col in table.columns:
+        name = str(col)
+        if not pd.api.types.is_numeric_dtype(table[col]):
+            config[col] = st.column_config.TextColumn(
+                width=min(190, max(95, len(name) * 9)))
+        elif "percentage" in name.lower():
+            config[col] = st.column_config.NumberColumn(
+                format="%.1f%%", width=132)
+        elif "money" in name.lower() or "$" in name:
+            config[col] = st.column_config.NumberColumn(
+                format="$%,.0f", width=142)
+        else:
+            config[col] = st.column_config.NumberColumn(
+                format="%,d",
+                width=min(132, max(80, len(name) * 8)))
+    return config
 
 
 def table_style() -> None:

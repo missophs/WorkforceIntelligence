@@ -2145,6 +2145,41 @@ def save_current_file(year: int,
     return snapshot
 
 
+def delete_saved_year(year: int) -> bool:
+    """Delete one saved year from the private space
+    (Melissa, Dec 12, 2026: "how do we delete a year if
+    we want to?"). Only saved years can be deleted; the
+    built-in numbers are never in storage. If the deleted
+    year was on screen, the newest remaining saved year
+    loads instead, or the clean Overview when none are
+    left. False when saving is off or the private space
+    cannot be reached."""
+    backend = storage_backend()
+    if backend is None:
+        return False
+    try:
+        removed = _storage.delete_year(backend, int(year))
+    except Exception:
+        return False
+    if not removed:
+        return False
+    index = saved_index(refresh=True)
+    current = current_snapshot()
+    current_year = None
+    if current is not None:
+        current_year = _storage._entry_year(current)
+    if current_year == int(year):
+        st.session_state.pop(_SNAPSHOT_STASH_KEY, None)
+        st.session_state.pop(_UPLOAD_CACHE_KEY, None)
+        st.session_state[_UPLOAD_GEN_KEY] = int(
+            st.session_state.get(_UPLOAD_GEN_KEY, 0)) + 1
+        st.session_state.pop(_UPLOAD_STASH_KEY, None)
+        nxt = _storage.main_snapshot(index)
+        if nxt is None or not look_at_snapshot(nxt):
+            st.session_state[_SAVED_CLEARED_KEY] = True
+    return True
+
+
 def _comparison_sentence(here: dict, there: dict,
                          here_label: str, there_label: str,
                          basis: str) -> str:
@@ -2836,8 +2871,9 @@ def _render_saving_controls(parsed: dict | None,
     column when someone picks what to look at. With no
     storage key in
     the app's settings, one plain line says saving is not
-    switched on yet and nothing else changes. There is no
-    delete button: saved years stay."""
+    switched on yet and nothing else changes. A saved
+    year can be deleted here, with a confirm step naming
+    the year (Dec 12, 2026)."""
     backend = storage_backend()
     if backend is None:
         st.markdown(_storage.SAVING_OFF_LINE)
@@ -2880,6 +2916,51 @@ def _render_saving_controls(parsed: dict | None,
                     "That saved file could not be reached "
                     "just now. Nothing on this page has "
                     "changed — try again in a moment.")
+        st.markdown(
+            "**Delete a saved year** — this removes that "
+            "year's saved file for everyone invited. It "
+            "cannot be undone. Only saved years can be "
+            "deleted; the built-in numbers are not "
+            "touched.")
+        if st.session_state.get(
+                "delete_year_pick") not in years:
+            st.session_state["delete_year_pick"] = years[0]
+        st.selectbox(
+            "Which saved year do you want to delete?",
+            years, key="delete_year_pick")
+        _delete_year = int(
+            st.session_state["delete_year_pick"])
+        if st.session_state.get(
+                "_delete_confirm_year") == _delete_year:
+            st.warning(
+                f"Delete the {_delete_year} file? It will "
+                f"no longer load for anyone invited, and "
+                f"this cannot be undone.")
+            if st.button(
+                    f"Yes, delete the {_delete_year} file",
+                    key="confirm_delete_year"):
+                st.session_state.pop(
+                    "_delete_confirm_year", None)
+                if delete_saved_year(_delete_year):
+                    st.session_state["_save_message"] = (
+                        f"Deleted: the {_delete_year} "
+                        f"file. It no longer loads for "
+                        f"anyone invited.")
+                    st.rerun()
+                else:
+                    st.warning(
+                        "That saved year could not be "
+                        "deleted just now. Nothing has "
+                        "changed — try again in a moment.")
+            if st.button("Keep it", key="keep_saved_year"):
+                st.session_state.pop(
+                    "_delete_confirm_year", None)
+                st.rerun()
+        elif st.button("Delete a saved year",
+                       key="delete_saved_year"):
+            st.session_state[
+                "_delete_confirm_year"] = _delete_year
+            st.rerun()
     else:
         st.markdown(
             "Drop a people file in above, then save it "
@@ -2890,8 +2971,8 @@ def _render_saving_controls(parsed: dict | None,
     st.markdown(
         "**Save the file on screen** — one file, saved once "
         "a year. Saving it makes it the file everyone "
-        "invited sees when they sign in. Saved years stay "
-        "saved, so any year can be looked back at.")
+        "invited sees when they sign in. Any saved year "
+        "can be looked back at above, or deleted there.")
     file_years = picker_years(parsed) or [_date.today().year]
     year = int(st.selectbox(
         "Which year does this file belong to?",
@@ -2938,6 +3019,21 @@ def _render_file_sections(parsed: dict,
         _period_words = str(sel_year)
     _unrecorded = sum(d["unrecorded_left"]
                       for d in departments)
+    _frame = parsed["frame"]
+    _has_quarter = (
+        "Quarter left" in _frame
+        and _frame["Quarter left"].map(
+            parse_quarter).notna().any())
+    # Quarters in this table too (Melissa, Dec 12, 2026:
+    # "I thought we were going to have quarters in here"):
+    # a picked year splits each department into Q1-Q4
+    # rows; a picked quarter shows that quarter; every
+    # year together stays unsplit.
+    _table_quarters = (
+        [sel_quarter] if sel_quarter is not None
+        and _has_quarter else
+        [1, 2, 3, 4] if sel_year is not None
+        and _has_quarter else None)
     st.markdown(
         "This is a prediction about the next 12 months, not "
         "people who already left. Each building is a "
@@ -2980,6 +3076,27 @@ def _render_file_sections(parsed: dict,
            "involuntary and shows everyone who left "
            "together")
         + ", and the money at risk."
+        + ("\n\nThe Quarter column splits each "
+           "department's leavers by the quarter they "
+           "left, from the file's Quarter left column; "
+           "the Q1 to Q4 counts add up to the year's "
+           "leavers. People in a quarter row is "
+           "everyone employed in the department then, "
+           "and each percentage is that quarter's count "
+           "divided by those people. The money at risk "
+           "in a quarter row is worked out from that "
+           "quarter's leaving rate, so the quarter "
+           "rows' money does not add up to the whole "
+           "year's money."
+           if _table_quarters and sel_quarter is None
+           else
+           "\n\nThe Quarter column shows the quarter "
+           "picked on the left-hand side, from the "
+           "file's Quarter left column."
+           if _table_quarters else
+           "\n\nPick a year on the left-hand side to "
+           "see this table split by quarter, Q1 to Q4."
+           if _has_quarter and sel_year is None else "")
         + (f"\n\nFor {_unrecorded:,} "
            f"{'person' if _unrecorded == 1 else 'people'} "
            "who left in this period, the How they left "
@@ -2992,34 +3109,85 @@ def _render_file_sections(parsed: dict,
             "in every row." if _vol else "")))
     direction_line("Click a building to see its figures.")
     skyline_html(prepare_buildings(departments))
-    if _vol:
-        table = pd.DataFrame({
-            "Department": [d["name"] for d in departments],
-            "People": [d["people"] for d in departments],
-            "People who left": [d["left"]
-                                for d in departments],
-            "Left voluntarily": [d["vol_left"]
-                                 for d in departments],
-            "Left involuntarily": [d["invol_left"]
-                                   for d in departments],
-            "Percentage who left voluntarily": [
-                d["rate"] * 100 for d in departments],
-            "Percentage who left involuntarily": [
-                d["invol_rate"] * 100 for d in departments],
-            "Replacement money at risk": [
-                round(d["dollars"]) for d in departments],
-        })
+    def _dept_row(d, quarter=None):
+        row = {"Department": d["name"]}
+        if quarter is not None:
+            row["Quarter"] = quarter
+        row["People"] = d["people"]
+        row["People who left"] = d["left"]
+        if _vol:
+            row["Left voluntarily"] = d["vol_left"]
+            row["Left involuntarily"] = d["invol_left"]
+            row["Percentage who left voluntarily"] = (
+                d["rate"] * 100)
+            row["Percentage who left involuntarily"] = (
+                d["invol_rate"] * 100)
+        else:
+            row["Percentage who left"] = d["rate"] * 100
+        row["Replacement money at risk"] = round(
+            d["dollars"])
+        return row
+
+    if _table_quarters:
+        _by_quarter = {
+            q: {d["name"]: d for d in department_figures(
+                _frame, sel_year, q)}
+            for q in _table_quarters}
+        _rows = []
+        for d in departments:
+            for q in _table_quarters:
+                qd = _by_quarter[q].get(d["name"])
+                if qd is not None:
+                    _rows.append(_dept_row(qd, f"Q{q}"))
+            if sel_quarter is None:
+                # Leavers in the picked year whose Quarter
+                # left cell is blank get their own row, so
+                # the quarter rows still add up to the
+                # year's leavers.
+                _left = _left_mask(_frame["Left"])
+                _yl = pd.to_numeric(
+                    _frame["Year left"], errors="coerce")
+                _qo = _frame["Quarter left"].map(
+                    parse_quarter)
+                _blank = (_left & (_yl == sel_year)
+                          & _qo.isna()
+                          & (_frame["Department"].astype(str)
+                             == d["name"]))
+                if int(_blank.sum()):
+                    _kinds = (_frame["How they left"].map(
+                        left_kind)
+                        if "How they left" in _frame
+                        else pd.Series([""] * len(_frame),
+                                       index=_frame.index))
+                    _vol_n = int((_blank & (
+                        _kinds == "Voluntary")).sum())
+                    _invol_n = int((_blank & (
+                        _kinds == "Involuntary")).sum())
+                    _people = max(int(d["people"]), 1)
+                    _rate = ((_vol_n if _vol else
+                              int(_blank.sum())) / _people)
+                    _stayer_pay = float((
+                        pd.to_numeric(
+                            _frame["Monthly pay"],
+                            errors="coerce").fillna(0.0)
+                        * 12)[(~_left) & (
+                            _frame["Department"].astype(str)
+                            == d["name"])].sum())
+                    _rows.append(_dept_row({
+                        "name": d["name"],
+                        "people": d["people"],
+                        "left": int(_blank.sum()),
+                        "vol_left": _vol_n,
+                        "invol_left": _invol_n,
+                        "rate": _rate,
+                        "invol_rate": _invol_n / _people,
+                        "dollars": (_rate * _stayer_pay
+                                    * REPLACEMENT_MULTIPLIER),
+                    }, "Quarter not recorded"))
+        table = pd.DataFrame(_rows)
     else:
-        table = pd.DataFrame({
-            "Department": [d["name"] for d in departments],
-            "People": [d["people"] for d in departments],
-            "People who left": [d["left"]
-                                for d in departments],
-            "Percentage who left": [
-                d["rate"] * 100 for d in departments],
-            "Replacement money at risk": [
-                round(d["dollars"]) for d in departments],
-        })
+        table = pd.DataFrame(
+            [_dept_row(d) for d in departments])
     sortable_table(table)
 
     if fn["trend"] is not None:
