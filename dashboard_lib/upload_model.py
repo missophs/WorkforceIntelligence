@@ -75,11 +75,13 @@ class UploadModelError(RuntimeError):
 # The one plain line the counts-only pages carry where the
 # model's outputs would go (Melissa's wording, Dec 9 task).
 COUNTS_ONLY_LINE = (
-    "This file is too small to build the prediction model "
-    "from — under 50 people, or under 10 leavers — so "
-    "these pages show the counts from the file only. No "
-    "risk percentages are shown, because there are not "
-    "enough people in the file to work them out honestly."
+    "This file is too small to work out chances of "
+    "leaving from — under 50 people, or under 10 people "
+    "who left voluntarily where the file says how they "
+    "left — so these pages show the counts from the file "
+    "only. No risk percentages are shown, because there "
+    "are not enough people in the file to work them out "
+    "honestly."
 )
 
 # Rating columns in a file are ignored silently: companies
