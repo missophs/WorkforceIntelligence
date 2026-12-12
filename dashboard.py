@@ -470,8 +470,10 @@ def _render_start_here(meta: dict, visible: list[str]) -> None:
     steps = _start_here_steps(meta)
     lines = [_INPUT_LINE, ONE_LIST_LINE,
              VOLUNTARY_KIND_LINE,
-             "**Saved files** — one people file, "
-             "saved once a year.\n\n"
+             "**Saved files** — one saved people file "
+             "for each year. Save the same year again "
+             "whenever the file changes: the newer "
+             "file replaces the older one.\n\n"
              "Your people file is saved in the "
              "cloud, privately: sign in and your "
              "numbers are where you left them, and "
