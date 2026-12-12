@@ -540,9 +540,11 @@ def _howto_answers(frames: dict | None = None) -> dict:
             "summaries out as spreadsheets."),
         "uploading": (
             "Drop a people file into the upload box "
-            "at the top of the Overview page, and "
-            "every page works its numbers out from "
-            "that file instead.\n\n"
+            "on the Overview, and every page works "
+            "from that file. The x on the upload box "
+            "clears it. Save this year's file, right "
+            "under the upload box, saves it for "
+            "everyone invited.\n\n"
             "The people file has one row per person. "
             "The columns the app reads are Name, "
             "Department, Monthly pay (their salary), "

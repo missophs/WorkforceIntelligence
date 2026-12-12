@@ -411,9 +411,11 @@ const HOWTO_FALLBACK = {
     "**Export** — lists and summaries as " +
     "spreadsheets.",
   uploading: "Drop a people file into the upload " +
-    "box at the top of the Overview page, and " +
-    "every page works its numbers out from that " +
-    "file instead.\\n\\nThe people file has one row " +
+    "box on the Overview, and every page works " +
+    "from that file. The x on the upload box " +
+    "clears it. Save this year's file, right " +
+    "under the upload box, saves it for everyone " +
+    "invited.\\n\\nThe people file has one row " +
     "per person. The columns the app reads are " +
     "Name, Department, Monthly pay, Years at " +
     "company, and Left, plus — when the file has " +
@@ -1032,7 +1034,7 @@ def _fact_pack_cached(tenant_id: str, role: str) -> dict:
     and a script run does not finish while it is building, so
     the browser went on showing the previous page's leftover
     elements until the build finally landed (the upload →
-    "← Back" run was the visible case: the clean Overview
+    clear-the-upload run was the visible case: the clean Overview
     rendered at once, but the file's numbers stayed on screen
     for minutes, and a run stuck behind the explainer cache
     lock held by the replaced run's still-computing thread

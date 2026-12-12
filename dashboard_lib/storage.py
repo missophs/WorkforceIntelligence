@@ -62,24 +62,16 @@ SNAPSHOT_KINDS = ("year",)
 LEGACY_KINDS = ("main", "quarter", "trial")
 
 SAVING_LINE = (
-    "After you drop a file in, save it right below with "
-    "“Save this year’s file.” You do not have to drop a "
-    "file in every time. There is one saved file for "
-    "each year, and the quarters are part of that saved "
-    "file. Save the same year again whenever the file "
-    "changes — the newer file replaces the older one. "
-    "Once a year’s file is saved, it is saved in the "
-    "cloud, privately, and it loads when you sign in — "
-    "for everyone invited. Then pick the year you want "
-    "to look at on the left-hand side. Nothing is "
-    "stored on your computer."
+    "One saved file per year, in the cloud, privately. "
+    "Quarters are part of that file. Save again whenever "
+    "the file changes — the newer file replaces the "
+    "older one. A saved file loads when you sign in, for "
+    "everyone invited, so you do not drop a file in "
+    "every time. Pick the year on the left."
 )
 SAVING_OFF_LINE = (
-    "Saving is not switched on yet, so a file you drop in "
-    "works for this visit only. Once saving is switched on, "
-    "your file is saved in the cloud, privately — sign in "
-    "and your numbers are where you left them, and nothing "
-    "is stored on your computer."
+    "Saving is not switched on yet, so a file you drop "
+    "in works for this visit only."
 )
 
 

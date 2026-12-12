@@ -7,7 +7,7 @@ Equity app works. So when a valid people file is in, this
 module builds a complete dataset FROM THE FILE, in-session:
 the same ``frames`` / ``models`` shapes the pages, the chat
 fact pack and the Export page already consume, trained on the
-file's own rows. "← Back" on the Overview clears the upload,
+file's own rows. The x on the upload box clears it,
 and the whole app returns to the general dataset (the entry
 point simply stops calling this module).
 
