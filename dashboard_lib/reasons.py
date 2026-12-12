@@ -41,17 +41,21 @@ PUSH_EXCLUDED_KEYS = ("Age",)
 
 PERCENTAGE_REASONS_SENTENCE = (
     "The percentage tells you how likely someone is to leave "
-    "voluntarily within one year.\n\n"
+    "voluntarily in the next 12 months.\n\n"
     "The statistics point to why: the reasons are counted "
     "patterns across the file — what the people who left "
     "voluntarily had in common, compared with the people who "
     "stayed.\n\n"
     "For one person, those patterns are applied to the "
-    "columns in their row in the file: their salary, their "
-    "overtime, how long they have been in the job, their "
-    "benefits cost, and how many of their manager's other "
-    "people left voluntarily. That application to one person "
-    "is an assumption, not a known reason for that person."
+    "columns this file carries in their row: their salary "
+    "and how long they have been in the job, and — only "
+    "where the file carries those columns — their overtime, "
+    "their benefits cost, their department and job level, "
+    "and how many of their manager's other people left "
+    "voluntarily. A column the file does not carry is never "
+    "filled in.\n\n"
+    "That application to one person is an assumption, not a "
+    "known reason for that person."
 )
 
 # How we know, in plain words — shown wherever reasons appear.
@@ -64,10 +68,13 @@ HOW_WE_KNOW_REASONS = (
     "are counted patterns across the file — everyone who "
     "left voluntarily, everyone who stayed, and what the "
     "leavers had in common.\n\n"
-    "Each reason is a column in the person's row in the "
-    "file: their salary, their overtime, how long they have "
-    "been in the job, what their benefits cost, and how many "
-    "of each manager's other people left voluntarily.\n\n"
+    "Each reason is a column this file carries in the "
+    "person's row: their salary and how long they have been "
+    "in the job, and — only where the file carries those "
+    "columns — their overtime, what their benefits cost, "
+    "their department and job level, and how many of each "
+    "manager's other people left voluntarily, counted from "
+    "the other people's rows in the file.\n\n"
     "Applying a counted pattern to one person is an "
     "assumption about that person, not a known reason. "
     "There are no ratings and no survey scores."
@@ -98,9 +105,122 @@ def reasons_column_sentence(columns) -> str:
     if not name:
         return ""
     return (
-        f"This file has a {name} column. The patterns here "
-        "are still counted across the whole file, as set out "
-        "above.")
+        f"This file has a {name} column, naming reasons "
+        "people gave for leaving. Those stated reasons are "
+        "not used in the percentages or in the reasons shown "
+        "here.\n\n"
+        "The percentages and reasons here are patterns "
+        "counted across the file, as set out above, from the "
+        "columns named there.")
+
+
+def file_years(df) -> list[int]:
+    """The years named in the file's year-left column, in
+    order — empty when the file names no years."""
+    if df is None or "ExitYear" not in getattr(df, "columns", []):
+        return []
+    years = pd.to_numeric(df["ExitYear"], errors="coerce")
+    return sorted({int(y) for y in years.dropna()})
+
+
+def years_in_file_text(df) -> str:
+    """The years in the file, named: "2021–2025", "2025", or
+    a plain statement that the file names no years."""
+    years = file_years(df)
+    if len(years) > 1:
+        return f"{years[0]}–{years[-1]}"
+    if years:
+        return str(years[0])
+    return ""
+
+
+def years_clause(df) -> str:
+    """A clause naming the years the counted pattern covers,
+    for use mid-sentence; plain when the file names none."""
+    years = years_in_file_text(df)
+    if years:
+        return f"the years in this file, {years}"
+    return "the years covered by this file, which the file does not name"
+
+
+def join_plain(items: list[str]) -> str:
+    """A plain-English list: "a, b and c"."""
+    items = [str(i) for i in items if str(i)]
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _column_names(source) -> list[str]:
+    cols = getattr(source, "columns", None)
+    if cols is None:
+        cols = getattr(source, "index", source)
+    return [str(c) for c in cols]
+
+
+def present_column_phrases(source) -> list[str]:
+    """The columns this file actually carries that a
+    percentage or reason can be worked out from, in plain
+    words — only the ones present. ``source`` is a frame or
+    one person's row."""
+    cols = _column_names(source)
+    phrases = []
+    if "MonthlyIncome" in cols:
+        phrases.append("their salary")
+    if "CompaRatio" in cols:
+        phrases.append(
+            "their salary compared with typical pay"
+            + (" for their job level" if "JobLevel" in cols
+               else " for their department"))
+    if "YearsAtCompany" in cols:
+        phrases.append("how long they have been in the job")
+    if any(c.startswith("Department_") for c in cols):
+        phrases.append("their department")
+    if "JobLevel" in cols:
+        phrases.append("their job level")
+    if "OverTime" in cols:
+        phrases.append("their overtime")
+    if "BenefitsCost" in cols:
+        phrases.append("what their benefits cost")
+    if "ManagerLeaveRate" in cols:
+        phrases.append(
+            "how many of their manager's other people left "
+            "voluntarily, counted from the other people's "
+            "rows in the file")
+    return phrases
+
+
+def missing_column_phrases(source) -> list[str]:
+    """Plain names for the optional columns this file does
+    not carry, so a page can say so instead of implying
+    them."""
+    cols = _column_names(source)
+    missing = []
+    if "OverTime" not in cols:
+        missing.append("no overtime column")
+    if "BenefitsCost" not in cols:
+        missing.append("no benefits cost column")
+    if "JobLevel" not in cols:
+        missing.append("no job level column")
+    if "ManagerLeaveRate" not in cols:
+        missing.append("no manager column")
+    return missing
+
+
+def missing_columns_sentence(source) -> str:
+    """One plain sentence naming the optional columns this
+    file does not carry — or nothing when it carries them
+    all."""
+    missing = missing_column_phrases(source)
+    if not missing:
+        return ""
+    return (
+        f"This file has {join_plain(missing)}, so nothing "
+        "here is worked out from "
+        + ("that column." if len(missing) == 1
+           else "those columns."))
 
 
 MANAGER_GROUP_KEY = "Their manager"
@@ -138,9 +258,10 @@ STAY_RESEARCH = (
      "less likely to have left two years later. "
      "(Gallup & Workhuman, 2024)"),
     ("Workplace culture",
-     "Where people rate the culture good or excellent, 15% "
-     "are looking for a new job or soon will be; where they "
-     "rate it poor or terrible, 57% are. (SHRM, 2024)"),
+     "Where people describe the culture as good or "
+     "excellent, 15% say they are looking for a new job or "
+     "soon will be; where they describe it as poor or "
+     "terrible, 57% say they are. (SHRM, 2024)"),
     ("Benefits",
      "Health insurance is the benefit people name most often "
      "when deciding whether to stay or leave — 72% name it, "
@@ -148,9 +269,9 @@ STAY_RESEARCH = (
      "(EBRI/Greenwald Workplace Wellness Survey, 2025, "
      "sponsored research)"),
     ("Learning and advancement",
-     "People who strongly agree their organization encourages "
-     "them to learn new skills are 47% less likely to be "
-     "looking or watching for another job. "
+     "People who say their organization encourages them to "
+     "learn new skills are 47% less likely to be looking "
+     "or watching for another job. "
      "(Gallup & Workhuman, 2024)"),
     ("Their team",
      "55% of workers say they would quit if they did not "
@@ -216,21 +337,61 @@ def typical_pay(emp_row: pd.Series) -> float | None:
     return None
 
 
-def salary_vs_typical_text(emp_row: pd.Series) -> str:
-    """This person's salary against typical pay for their job
-    level, in plain words with the dollars: e.g. "92% of
-    typical pay for their job level ($3,830 against typical
-    $4,165 a month)"."""
+def typical_pay_basis(emp_row: pd.Series) -> str:
+    """What typical pay is the middle salary among, for this
+    person: their job level where the file carries one,
+    otherwise their department."""
+    if "JobLevel" in emp_row.index:
+        return "their job level"
+    return "their department"
+
+
+def salary_vs_typical_text(emp_row: pd.Series,
+                           df: pd.DataFrame | None = None) -> str:
+    """This person's salary against typical pay, in plain
+    words with the dollars: e.g. "92% of typical pay for
+    their job level ($3,830 against typical $4,165 a
+    month)". Where the frame is given, the line also says
+    who was counted for the typical figure — everyone in
+    the file at that job level (or, with no job level
+    column, in that department), people still here and
+    people who left alike."""
     try:
         ratio = float(emp_row.get("CompaRatio"))
     except (TypeError, ValueError):
         return ""
-    text = f"{ratio * 100:.0f}% of typical pay for their job level"
+    basis = typical_pay_basis(emp_row)
+    text = f"{ratio * 100:.0f}% of typical pay for {basis}"
     typical = typical_pay(emp_row)
     income = emp_row.get("MonthlyIncome")
     if typical and income is not None:
         text += (f" (${float(income):,.0f} against typical "
                  f"${typical:,.0f} a month)")
+    if df is not None and typical:
+        counted = ""
+        if "JobLevel" in emp_row.index and "JobLevel" in df:
+            n = int((df["JobLevel"] == emp_row["JobLevel"]).sum())
+            if n:
+                counted = (
+                    f"typical pay is the middle (median) salary "
+                    f"among the {n:,} people at job level "
+                    f"{int(emp_row['JobLevel'])} in this file, "
+                    f"people still here and people who left "
+                    f"alike")
+        elif "JobLevel" not in emp_row.index:
+            dept = decode_onehot(emp_row, "Department")
+            col = f"Department_{dept}"
+            if col in df:
+                n = int((df[col] == 1).sum())
+                if n:
+                    counted = (
+                        f"this file has no job level column, so "
+                        f"typical pay is the middle (median) "
+                        f"salary among the {n:,} people in "
+                        f"{dept} in this file, people still "
+                        f"here and people who left alike")
+        if counted:
+            text += f" — {counted}"
     return text
 
 
@@ -279,23 +440,32 @@ def manager_counts(emp_row: pd.Series) -> tuple[int, int] | None:
     return int(round(rate * others)), others
 
 
-def manager_rate_text(emp_row: pd.Series) -> str:
+def manager_rate_text(emp_row: pd.Series,
+                      years_text: str = "") -> str:
     """The counted manager fact for one person, in plain words
     with the counts stated: e.g. "10 of their manager's 13
-    other people left voluntarily (77%)". Empty when the file
-    has no manager column; a plain too-small line when the
-    team cannot be counted."""
+    other people (not counting this person) left voluntarily
+    (77%)". Empty when the file has no manager column; a
+    plain too-small line, naming the fewer-than-five
+    threshold, when the team cannot be counted.
+    ``years_text`` names the years in the file the count
+    covers, where the caller has the frame."""
     if "ManagerLeaveRate" not in emp_row.index:
         return ""
     counts = manager_counts(emp_row)
     if counts is None:
-        return ("their manager's team is too small to count "
-                "how many of their other people left "
-                "voluntarily")
+        return ("their manager had fewer than five other "
+                "people in this file, so no manager count is "
+                "shown — a count needs at least five other "
+                "people, not counting this person")
     left, others = counts
     pct = left / others * 100 if others else 0.0
-    return (f"{left} of their manager's {others} other people "
-            f"left voluntarily ({pct:.0f}%)")
+    text = (f"{left} of their manager's {others} other people "
+            f"(not counting this person) left voluntarily "
+            f"({pct:.0f}%)")
+    if years_text:
+        text += f", counted across the years in this file, {years_text}"
+    return text
 
 
 def _value_for(key: str, emp_row: pd.Series) -> str:

@@ -36,10 +36,15 @@ from .reasons import (
     STAY_RESEARCH_CLOSING,
     _reason_for,  # re-exported for tests/callers
     group_shap_reasons,
+    join_plain,
     manager_rate_text,
+    missing_columns_sentence,
     panel_reasons,
+    present_column_phrases,
     reasons_column_sentence,
     salary_vs_typical_text,
+    years_clause,
+    years_in_file_text,
 )
 from .recommendations import build_recommendations
 from .ui import (
@@ -49,6 +54,7 @@ from .ui import (
     echarts_html,
     js_fn,
     page_intro,
+    sortable_table,
     tier_badge,
 )
 
@@ -159,7 +165,7 @@ def render_risk_explorer(frames: dict, models: dict) -> None:
     _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row, sf)
 
     st.divider()
-    _render_shap_panel(shap_series, emp_row)
+    _render_shap_panel(shap_series, emp_row, df)
 
     st.divider()
     _render_recommendations(emp_row, emp_risk, shap_series, df)
@@ -184,37 +190,44 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         _render_risk_tier_legend,
     )
 
+    df = frames["df"]
+    years_text = years_in_file_text(df)
+    columns_used = join_plain(present_column_phrases(df))
+    missing = missing_columns_sentence(df)
     st.subheader("What the risk percentage is")
     page_intro(
         "Every person still here gets one percentage: "
-        "their chance of leaving voluntarily within one "
-        "year.")
+        "how likely they are to leave voluntarily in "
+        "the next 12 months.")
     st.markdown(
         "**Where the pattern comes from.** The statistics "
-        "point to why people leave. The pattern is counted "
-        "across the file: everyone who left voluntarily, "
-        "everyone who stayed, and what the voluntary "
-        "leavers had in common.\n\n"
+        "point to why people leave.\n\n"
+        f"The pattern is counted across the file, over "
+        f"{years_clause(df)}: everyone who left "
+        f"voluntarily, everyone who stayed, and what the "
+        f"voluntary leavers had in common.\n\n"
         "**What a person's information is.** The file has "
         "one row per person. That person's information is "
         "the columns in their row in the file — nothing "
-        "else. The columns used are their salary, their "
-        "overtime, how long they have been in the job, "
-        "what their benefits cost, their department and "
-        "job level, and how many of their manager's other "
-        "people left voluntarily.\n\n"
-        "**How the percentage is worked out.** The counted "
-        "pattern is applied to those columns in that "
-        "person's row. Applying a pattern counted across "
-        "the file to one person is an assumption about "
-        "that person, not a known reason for them.\n\n"
+        "else.\n\n"
+        f"The columns this file carries, and that the "
+        f"percentage is worked out from, are: "
+        f"{columns_used}.\n\n"
+        + (f"{missing}\n\n" if missing else "")
+        + "**How the percentage is worked out.** The "
+        "counted pattern is applied to those columns in "
+        "that person's row.\n\n"
+        "Applying a pattern counted across the file to "
+        "one person is an assumption about that person, "
+        "not a known reason for them.\n\n"
         "**What is never in it.** There are no ratings "
         "and no survey scores. Age, gender and race are "
         "never part of a person's percentage; they are "
         "checked on the Fairness Audit page.\n\n"
         "The percentage tells you how likely someone is "
-        "to leave. The reasons under each person below "
-        "point to why, and they differ for every person.")
+        "to leave voluntarily in the next 12 months. The "
+        "reasons under each person below point to why, "
+        "and they differ for every person.")
     _reasons = reasons_column_sentence(frames["df"].columns)
     if _reasons:
         st.markdown(_reasons)
@@ -228,32 +241,66 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
 
     st.divider()
     st.subheader("What pushes people toward leaving — in general")
+    pushes = []
+    if "ManagerLeaveRate" in df.columns:
+        pushes.append(
+            "A manager whose other people keep leaving — "
+            "counted from the other people's rows in the "
+            "file, not a rating")
+    if "OverTime" in df.columns:
+        pushes.append("Regular overtime")
+    if "CompaRatio" in df.columns:
+        basis = ("their job level" if "JobLevel" in df.columns
+                 else "their department")
+        pushes.append(
+            f"A salary below typical pay for {basis} "
+            f"(typical pay is the middle, or median, salary "
+            f"among people at that "
+            f"{'job level' if basis == 'their job level' else 'department'} "
+            f"in this file, people still here and people "
+            f"who left alike)")
+    if "BenefitsCost" in df.columns:
+        pushes.append(
+            "A benefits package with a low dollar value")
+    pushes.append("Being in the first two years of the job")
+    push_lines = "\n\n".join(
+        f"- {item}." for item in pushes)
     st.markdown(
-        "Across the file, the columns that push people "
-        "toward leaving voluntarily are these.\n\n"
-        "A manager whose other people keep leaving — "
-        "counted from the file, not a rating. Regular "
-        "overtime. A salary below typical pay for their "
-        "job level. A benefits package with a low dollar "
-        "value. Being in the first two years of the job."
-        "\n\n**Years in the job, in plain words.** It "
-        "comes from the years-at-the-company column in "
-        "each person's row in the file. 0 means they had "
-        "not finished their first year; 1 means they "
-        "were in their second year.\n\n"
+        f"Across the file, over {years_clause(df)}, the "
+        f"columns this file carries that push people "
+        f"toward leaving voluntarily are these:\n\n"
+        f"{push_lines}"
+        + (f"\n\n{missing}" if missing else ""))
+    st.markdown(
+        "**Years in the job, in plain words.** It comes "
+        "from the years-at-the-company column in each "
+        "person's row in the file.\n\n"
+        "0 means they had not finished their first year; "
+        "1 means they were in their second year.")
+    st.markdown(
         "Salary belongs on this side: it is a reason "
-        "people leave, not a reason they stay. Simply "
-        "having been in the job a long time is not a "
-        "reason people stay either.\n\n"
-        "Work-life balance cuts both ways. Good balance "
-        "is a reason employees stay, and regular "
-        "overtime, its opposite in the file, pushes them "
-        "out.\n\n"
+        "people leave, not a reason they stay.\n\n"
+        "Simply having been in the job a long time is not "
+        "a reason people stay either.")
+    if "OverTime" in df.columns:
+        st.markdown(
+            "Work-life balance cuts both ways. Good "
+            "balance is a reason employees stay, and "
+            "regular overtime, its opposite in the file, "
+            "pushes them out.")
+    else:
+        st.markdown(
+            "Work-life balance is a reason employees stay. "
+            "This file has no overtime column, so regular "
+            "overtime — its opposite in a file that carries "
+            "that column — is not counted here.")
+    st.markdown(
         "What keeps people here — their manager, feeling "
         "appreciated, culture, benefits, learning and "
         "development, their team, and work-life balance "
         "— is set out with its published research under "
         "each person below.")
+
 
 # ---------------------------------------------------------------------------
 # Sub-sections
@@ -299,17 +346,20 @@ def _render_match_count(candidates: pd.DataFrame,
     """How many people match, and a clear way back to
     everyone when the list has been narrowed."""
     n = len(candidates)
+    counted = ("Still here is counted from the Left "
+               "column in the file: only people whose Left "
+               "column shows they have not left are listed.")
     if _filters_narrowed(filters):
         st.markdown(
             f"**{n:,} {'person' if n == 1 else 'people'} "
             f"still here match those choices.** The person "
-            f"picker below lists only them.")
+            f"picker below lists only them.\n\n{counted}")
         st.button("Show everyone again", on_click=_reset_filters)
     else:
         st.markdown(
             f"**Showing all {n:,} people still here.** "
             f"Narrow the list above if you want a shorter "
-            f"picker.")
+            f"picker.\n\n{counted}")
 
 
 def _render_tab_filters(df: pd.DataFrame) -> dict:
@@ -333,11 +383,16 @@ def _render_tab_filters(df: pd.DataFrame) -> dict:
         "There are too many people still here to scroll "
         "through one long picker, so these choices shorten "
         "it — for example, only High Risk people, or only "
-        "one department. Narrowing changes who is listed, "
-        "never anyone's percentage or reasons. Every choice "
-        "starts on everyone; change one at a time and the "
-        "count under the choices tells you how many people "
-        "are left in the list.")
+        "one department.\n\n"
+        "Narrowing changes who is listed, never anyone's "
+        "percentage or reasons.\n\n"
+        "Every choice starts on everyone. Change one at a "
+        "time, and the count under the choices tells you "
+        "how many people are left in the list.")
+    if "OverTime" not in df.columns:
+        st.markdown(
+            "This file has no overtime column, so there is "
+            "no overtime choice here.")
     c1, c2, c3 = st.columns(3)
     with c1:
         tier_choice = st.selectbox(
@@ -538,14 +593,15 @@ def _median_text(median_years: float | None) -> str:
         return "Over 20 years"
     if median_years < 1:
         return "Under 1 year"
-    if median_years == 1:
+    rounded = round(median_years)
+    if rounded <= 1:
         return "About 1 year"
-    return f"About {median_years:.0f} years"
+    return f"About {rounded:.0f} years"
 
 
 def person_header_figures(frames: dict, emp_id: int, sf) -> dict:
     """The four headline figures for one person's header (Dec 9
-    fix round, E5): risk tier, chance of leaving within 1 year,
+    fix round, E5): risk tier, chance of leaving in the next 12 months,
     time until they might leave (the median of their own
     survival curve), and their risk rank among the people still
     here — ranked by the same 1-year chance, highest first.
@@ -613,6 +669,9 @@ def _render_employee_header(frames: dict, emp_id: int,
             float(emp_risk["AttritionProb1Yr"]), emp_risk["Attrition"])
     )
     figures = person_header_figures(frames, emp_id, sf)
+    df = frames["df"]
+    years_text = years_in_file_text(df)
+    columns_used = join_plain(present_column_phrases(df))
     header = st.columns([1, 1, 1, 1])
     with header[0]:
         _header_card(
@@ -621,61 +680,80 @@ def _render_employee_header(frames: dict, emp_id: int,
                 "explained at the top of this page")
     with header[1]:
         _header_card(
-            "Chance of leaving voluntarily within 1 year",
+            "Chance of leaving voluntarily in the next "
+            "12 months",
             f"{figures['prob_pct']:.1f}%",
-            sub="worked out from patterns counted across the file, "
-                "as explained at the top of this page")
+            sub=f"worked out from the columns this file "
+                f"carries in their row — {columns_used} — "
+                f"applying a pattern counted across "
+                f"{years_clause(df)} to this one person, "
+                f"which is an assumption about them")
     with header[2]:
         _header_card(
             "Time until they might leave", figures["median_text"],
-            sub="when their chance of still being here drops "
-                "to half")
+            sub="a forecast: when their chance of still "
+                "being here drops to half, assuming the "
+                "pattern counted in this file carries on")
     with header[3]:
         _header_card(
             "Risk rank", _ordinal(figures["rank"]),
             sub=f"of {figures['n_current']:,} people still "
-                "here, highest risk first")
+                f"here, ranked by their chance of leaving "
+                f"voluntarily in the next 12 months, "
+                f"highest first")
 
-    # The detail line is assembled from the parts this person's
-    # row in the file actually has; an uploaded file may have no
-    # job role, no job level, no manager, no overtime or no
-    # benefits figure — those parts are simply left out,
-    # never filled in.
+    # The detail lines are assembled from the parts this
+    # person's row in the file actually has; an uploaded
+    # file may have no job role, no job level, no manager,
+    # no overtime or no benefits figure — those parts are
+    # simply left out, never filled in. Two short lines,
+    # not one wall: who they are, then the counted facts.
     st.markdown(
-        "The columns in their row in the file — the same facts the "
-        "percentage and the reasons below are worked out "
-        "from:")
-    parts = [f"**Department:** {decode_onehot(emp_row, 'Department')}"]
+        "The columns in their row in the file:")
+    st.markdown(
+        "Their role and their manager's name are shown to "
+        "identify the person and their job. The name "
+        "itself does not feed the percentage; where a "
+        "manager count is shown, it is the counted number "
+        "of that manager's other people who left "
+        "voluntarily, from the other people's rows in "
+        "the file.")
+    first = [f"**Department:** {decode_onehot(emp_row, 'Department')}"]
     if any(str(c).startswith("JobRole_") for c in emp_row.index):
-        parts.append(f"**Role:** {decode_onehot(emp_row, 'JobRole')}")
+        first.append(f"**Role:** {decode_onehot(emp_row, 'JobRole')}")
     if "JobLevel" in emp_row.index:
-        parts.append(f"**Job level:** {int(emp_row['JobLevel'])}")
-    if str(emp_row.get("ManagerName", "")).strip():
-        mgr = f"**Manager:** {emp_row['ManagerName']}"
-        rate_text = manager_rate_text(emp_row)
-        if rate_text:
-            mgr += f" ({rate_text})"
-        parts.append(mgr)
-    else:
-        parts.append("**Manager:** not in this file, so no "
-                     "manager reason is shown")
-    if "OverTime" in emp_row.index:
-        parts.append(
-            f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}")
-    if "BenefitsCost" in emp_row.index:
-        parts.append(
-            f"**Benefits cost:** "
-            f"${float(emp_row['BenefitsCost']):,.0f} a year")
+        first.append(f"**Job level:** {int(emp_row['JobLevel'])}")
     if "YearsAtCompany" in emp_row.index:
-        parts.append(
+        first.append(
             f"**Years in this job:** "
             f"{int(emp_row['YearsAtCompany'])}")
+    st.markdown("  •  ".join(first))
+    second = []
+    if str(emp_row.get("ManagerName", "")).strip():
+        mgr = f"**Manager:** {emp_row['ManagerName']}"
+        rate_text = manager_rate_text(
+            emp_row, years_text=years_text)
+        if rate_text:
+            mgr += f" ({rate_text})"
+        second.append(mgr)
+    else:
+        second.append(
+            "**Manager:** not in this file — this file has "
+            "no manager column, so no manager reason is "
+            "shown")
+    if "OverTime" in emp_row.index:
+        second.append(
+            f"**Overtime:** {'Yes' if emp_row['OverTime'] else 'No'}")
+    if "BenefitsCost" in emp_row.index:
+        second.append(
+            f"**Benefits cost:** "
+            f"${float(emp_row['BenefitsCost']):,.0f} a year")
     salary = f"**Salary:** ${float(emp_row['MonthlyIncome']):,.0f} a month"
-    vs_typical = salary_vs_typical_text(emp_row)
+    vs_typical = salary_vs_typical_text(emp_row, df)
     if vs_typical:
         salary += f" — {vs_typical}"
-    parts.append(salary)
-    st.markdown("  •  ".join(parts))
+    second.append(salary)
+    st.markdown("  •  ".join(second))
 
 
 def _compute_shap(models: dict, X_full: pd.DataFrame, emp_id: int,
@@ -776,7 +854,7 @@ def _survival_echarts_options(sf, stayed_years: float) -> dict:
             "type": "value",
             "min": 0,
             "max": SURVIVAL_XMAX_YEARS,
-            "name": "Years",
+            "name": "Years from today",
             "nameLocation": "middle",
             "nameGap": 30,
             "axisLabel": {"fontSize": 12},
@@ -787,7 +865,7 @@ def _survival_echarts_options(sf, stayed_years: float) -> dict:
             "type": "value",
             "min": 0,
             "max": 1,
-            "name": "Percentage still here",
+            "name": "Chance of still being here",
             "axisLabel": {
                 "fontSize": 12,
                 "formatter": js_fn(
@@ -804,7 +882,7 @@ def _survival_echarts_options(sf, stayed_years: float) -> dict:
             "symbol": "none",
             "emphasis": {"focus": "series",
                          "lineStyle": {"width": 4}},
-            "name": "Percentage still here",
+            "name": "Chance of still being here",
             "data": points,
             "lineStyle": {"width": 3, "color": CHART_ACCENT},
             "itemStyle": {"color": CHART_ACCENT},
@@ -870,19 +948,59 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
     how it was worked out, where it came from, and what each
     line means — said once, above the chart."""
     st.subheader("How likely is this person to still be here, year by year?")
+    # The method list names only the columns the forecast
+    # model actually carries for this file.
+    cox_cols = [str(c) for c in getattr(cox_fair, "columns", [])]
+    method_bits = []
+    if "MonthlyIncome" in cox_cols:
+        method_bits.append("similar salary")
+    if "CompaRatio" in cox_cols:
+        method_bits.append("similar salary compared with typical pay")
+    if "OverTime" in cox_cols:
+        method_bits.append("similar overtime")
+    if "BenefitsCost" in cox_cols:
+        method_bits.append("similar benefits cost")
+    if "JobLevel" in cox_cols:
+        method_bits.append("similar job level")
+    if "ManagerLeaveRate" in cox_cols:
+        method_bits.append(
+            "a similar manager count — how many of their "
+            "manager's other people left voluntarily, "
+            "counted from the other people's rows in the "
+            "file")
+    if any(c.startswith("Department_") for c in cox_cols):
+        method_bits.append("the same department")
+    if not method_bits:
+        method_bits = ["similar columns in their row in the file"]
+    if sf is None:
+        emp_cox = cox_fair.iloc[[emp_id]].drop(
+            columns=["SurvivalTime", "EventObserved"])
+        sf = cph_fair.predict_survival_function(emp_cox)
+    median = _median_survival_years(sf)
+    if median is None:
+        crossing = (
+            "The blue line does not cross the dashed "
+            "halfway line within the 20 years shown, so "
+            "the \u201ctime until they might leave\u201d "
+            "figure above says over 20 years.")
+    else:
+        crossing = (
+            "Where the blue line crosses the dashed "
+            "halfway line is the \u201ctime until they "
+            "might leave\u201d figure above.")
     st.markdown(
         "This forecast is worked out from the file.\n\n"
-        "It counts how long people whose rows in the "
-        "file look similar — similar salary, overtime, "
-        "years in the job, benefits cost and manager "
-        "count — stayed before leaving voluntarily, set "
-        "against the people who stayed.\n\n"
+        f"It counts how long people whose rows in the "
+        f"file look similar — {join_plain(method_bits)} — "
+        f"stayed before leaving voluntarily, set against "
+        f"the people who stayed.\n\n"
+        "It assumes the pattern counted in this file "
+        "carries on into the years ahead. Applying that "
+        "pattern to this one person is an assumption "
+        "about them, not a known future for them.\n\n"
         "The blue line is this person's chance of still "
         "being here as the years pass. It starts at 100% "
-        "today and falls as the years go by. Where it "
-        "crosses the dashed halfway line is the "
-        "\u201ctime until they might leave\u201d figure "
-        "above.\n\n"
+        f"today and falls as the years go by. {crossing}\n\n"
         "The red dashed line marks how long they have "
         "already been here, from the "
         "years-at-the-company column in their row in "
@@ -890,11 +1008,6 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
     direction_line(
         "Hover over the blue line to find out the chance of "
         "still being here at each year.")
-    if sf is None:
-        emp_cox = cox_fair.iloc[[emp_id]].drop(
-            columns=["SurvivalTime", "EventObserved"])
-        sf = cph_fair.predict_survival_function(emp_cox)
-
     # Animated ECharts through the app's self-sizing document
     # helper (ui.echarts_html — the established pattern from the
     # Survival Curves tab): this tab's content can mount while
@@ -934,19 +1047,25 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 # can follow. Keyed by the group keys of dashboard_lib.reasons.
 _REASON_DEFINITIONS = {
     "Their manager": (
-        "That is counted from the file: of all the other "
-        "people who report to the same manager, that many "
-        "left voluntarily. It is a count of people leaving, "
-        "not a rating of the manager."),
+        "That is counted from the other people's rows in "
+        "the file, not from this person's row: of all the "
+        "other people who report to the same manager, not "
+        "counting this person, that many left "
+        "voluntarily. It is a count of people leaving, "
+        "not a rating of the manager. A count is shown "
+        "only where the manager had at least five other "
+        "people."),
     "MonthlyIncome": (
-        "Their salary each month, from their row in the file. "
-        "Salary is a leave-side fact: a low salary pushes "
-        "people out."),
+        "Their salary each month, from their row in the "
+        "file. Salary is a leave-side fact: in the counted "
+        "pattern, people with a salary like theirs left "
+        "voluntarily more often."),
     "CompaRatio": (
         "Typical pay is the middle (median) salary among "
-        "people at their job level in this file, so "
-        "this says how their salary compares with what "
-        "people at their level are typically paid."),
+        "people at their job level in this file — or, "
+        "where this file has no job level column, among "
+        "people in their department — so this says how "
+        "their salary compares with that typical figure."),
     "OverTime": (
         "Whether they regularly work overtime, from their "
         "row in the file. Good work-life balance is a reason "
@@ -954,8 +1073,10 @@ _REASON_DEFINITIONS = {
         "in the file."),
     "BenefitsCost": (
         "The dollar value of their benefits package each "
-        "year — a higher figure means richer cover. The "
-        "file carries the dollar value only."),
+        "year, from the Benefits cost column — a higher "
+        "figure means richer cover. The file carries the "
+        "dollar value only; it does not say what the "
+        "package contains."),
     "YearsAtCompany": (
         "How long they have been in this job, from the "
         "years-at-the-company column in their row in "
@@ -963,9 +1084,18 @@ _REASON_DEFINITIONS = {
         "first year, 1 means they were in their second "
         "year. The first two years are when people are "
         "most likely to leave voluntarily."),
-    "JobLevel": "Their job level — how senior their job is.",
-    "Department": "The department they work in.",
-    "JobRole": "The job they do.",
+    "JobLevel": (
+        "Their job level — how senior their job is. In "
+        "the counted pattern, people at a job level like "
+        "theirs left voluntarily more often."),
+    "Department": (
+        "The department they work in. In the counted "
+        "pattern, people in that department left "
+        "voluntarily more often."),
+    "JobRole": (
+        "The job they do. In the counted pattern, people "
+        "in that kind of job left voluntarily more "
+        "often."),
 }
 
 # What each push means, in plain words, for the "in words"
@@ -974,27 +1104,39 @@ _REASON_DEFINITIONS = {
 _REASON_MEANINGS = {
     "Their manager": (
         "that many of the people who report to the same "
-        "manager have already left voluntarily, and people "
-        "leave managers"),
+        "manager have already left voluntarily, counted "
+        "from the other people's rows in the file, and "
+        "people leave managers"),
     "MonthlyIncome": (
-        "their salary itself is low, and salary is a "
-        "reason people leave"),
+        "in the counted pattern, people with a salary "
+        "like theirs left voluntarily more often, and "
+        "salary is a reason people leave"),
     "CompaRatio": (
-        "they are paid below what people at their job "
-        "level are typically paid"),
+        "they are paid below typical pay — typical pay "
+        "is the middle (median) salary among people at "
+        "their job level in this file, or in their "
+        "department where the file has no job level "
+        "column"),
     "OverTime": (
         "regular overtime is the opposite of the "
         "work-life balance that keeps employees here"),
     "BenefitsCost": (
-        "their benefits package is worth less than most "
-        "people's here, and benefits are one of the things "
-        "people compare when another employer calls"),
+        "in the counted pattern, people with a benefits "
+        "dollar value like theirs left voluntarily more "
+        "often, and benefits are one of the things people "
+        "compare when another employer calls"),
     "YearsAtCompany": (
         "they are in the early years, when voluntary "
-        "leaving is most common"),
-    "JobLevel": "their job level itself carries a push",
-    "Department": "their department has seen more voluntary leaving",
-    "JobRole": "their kind of job has seen more voluntary leaving",
+        "leaving is most common in the counted pattern"),
+    "JobLevel": (
+        "in the counted pattern, people at a job level "
+        "like theirs left voluntarily more often"),
+    "Department": (
+        "in the counted pattern, people in their "
+        "department left voluntarily more often"),
+    "JobRole": (
+        "in the counted pattern, people in their kind of "
+        "job left voluntarily more often"),
 }
 
 # Shorter names for the chart's axis, where the full plain
@@ -1005,13 +1147,38 @@ _AXIS_NAMES = {
 }
 
 
-def _reason_detail(name: str, value: str, key: str) -> str:
+def _reason_detail(name: str, value: str, key: str,
+                   years_text: str = "",
+                   department_level: bool = False) -> str:
     """The line a reasons-bar click pins: the reason, this
-    person's own value for it, and what the reason is."""
+    person's own value for it, what the reason is, and how
+    the push was counted — patterns across the file over
+    the years in the file, applied to one person as an
+    assumption (or, in the department view, averaged
+    across the department's people still here)."""
     definition = _REASON_DEFINITIONS.get(
         key, "One of the columns in their row in the file.")
     head = f"{name} — {value}" if str(value) else str(name)
-    return f"{head}. {definition}"
+    years = (f" over the years in this file, {years_text}"
+             if years_text else "")
+    if department_level:
+        counted = (
+            f"This is a department-level figure: the push "
+            f"is counted from patterns across the file"
+            f"{years} — everyone who left voluntarily "
+            f"against everyone who stayed — then averaged "
+            f"across this department's people still here. "
+            f"It is not one person's reason.")
+    else:
+        counted = (
+            f"The push is counted from patterns across "
+            f"the file{years}: everyone who left "
+            f"voluntarily against everyone who stayed, "
+            f"and what the voluntary leavers had in "
+            f"common. Applying that pattern to this one "
+            f"person is an assumption about them, not a "
+            f"known reason.")
+    return f"{head}. {definition} {counted}"
 
 
 def _vertical_reasons_options(bars: list[dict], color: str,
@@ -1068,7 +1235,9 @@ def _vertical_reasons_options(bars: list[dict], color: str,
             "type": "value",
             "min": 0,
             "name": axis_name,
-            "axisLabel": {"fontSize": 12},
+            # No tick numbers: they are not percentages or
+            # people, and the bar lengths are the point.
+            "axisLabel": {"show": False},
             "nameTextStyle": {"fontSize": 13},
             "splitLine": {"lineStyle": {"color": CHART_GRID}},
         },
@@ -1138,21 +1307,26 @@ def _vertical_reasons_document(bars: list[dict], color: str,
     return doc.replace("</body>", detail + "</body>")
 
 
-def _panel_in_words(contrib: pd.DataFrame) -> str:
-    """The chart in words, with the plain meaning added —
-    not the bar labels repeated."""
+def _panel_in_words(contrib: pd.DataFrame,
+                    years_text: str = "") -> str:
+    """The chart in words, as bullets, with the plain
+    meaning added — not the bar labels repeated."""
     bits = []
     for r in contrib.itertuples():
         meaning = _REASON_MEANINGS.get(str(r.key), "")
         head = (f"{r.name} — {r.value}" if str(r.value)
                 else str(r.name))
-        bits.append(f"{head}: {meaning}" if meaning else head)
-    return ("In words, strongest push first: "
-            + "; ".join(bits) + ".")
+        bits.append(f"- {head}: {meaning}." if meaning
+                    else f"- {head}.")
+    years = (f" Counted across the years in this file, "
+             f"{years_text}." if years_text else "")
+    return ("In words, strongest push first:" + years
+            + "\n\n" + "\n".join(bits))
 
 
 def _panel_bars(contrib: pd.DataFrame,
-                  holds: bool = False) -> list[dict]:
+                  holds: bool = False,
+                  years_text: str = "") -> list[dict]:
     """One panel frame as vertical-chart bars: pushes plot
     their strength; holds plot its size (their pull is
     negative). Each bar carries the person's value from
@@ -1165,7 +1339,8 @@ def _panel_bars(contrib: pd.DataFrame,
             "value": abs(shap) if holds else shap,
             "personValue": str(r.value),
             "detail": _reason_detail(
-                str(r.name), str(r.value), str(r.key)),
+                str(r.name), str(r.value), str(r.key),
+                years_text=years_text),
         })
     return bars
 
@@ -1173,20 +1348,25 @@ def _panel_bars(contrib: pd.DataFrame,
 def _render_why_employees_stay() -> None:
     st.subheader("Why employees stay")
     st.markdown(
-        "This is published research about people generally, "
-        "with its source and year on each line — not this "
-        "company's numbers, and nobody here was scored on "
-        "how they feel. The factors are their manager and "
-        "good rapport with their manager and team, feeling "
+        "This is published research about people "
+        "generally, with its source and year on each "
+        "line.\n\n"
+        "It is not this company's numbers, and nobody "
+        "here was scored on how they feel.\n\n"
+        "The factors are their manager and good rapport "
+        "with their manager and team, feeling "
         "appreciated, culture, benefits, learning and "
-        "development, and work-life balance. Salary is not "
-        "on this list: salary is a reason people leave, "
-        "shown in the reasons above, and simply having "
-        "been in the job a long time is not a reason people "
-        "stay either. Work-life balance appears on both "
-        "sides — good balance holds people here, and "
-        "regular overtime, its opposite in the file, "
-        "pushes them out.")
+        "development, and work-life balance.")
+    st.markdown(
+        "Salary is not on this list: salary is a reason "
+        "people leave, shown in the reasons above.\n\n"
+        "Simply having been in the job a long time is "
+        "not a reason people stay either.")
+    st.markdown(
+        "Work-life balance appears on both sides. Good "
+        "balance holds people here, and regular "
+        "overtime, its opposite in the file, pushes them "
+        "out.")
     for label, line in STAY_RESEARCH:
         st.markdown(f"- **{label}** — {line}")
     st.markdown(STAY_RESEARCH_CLOSING)
@@ -1196,36 +1376,50 @@ def _render_why_employees_stay() -> None:
 _render_why_they_stay = _render_why_employees_stay
 
 
-def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
+def _render_shap_panel(shap_series: pd.Series,
+                       emp_row: pd.Series,
+                       df: pd.DataFrame | None = None) -> None:
     """The person's reasons: the pushes toward leaving as one
     vertical bar chart, explained above the chart — what a
     bar is, what the writing on top of it is, and what a
     longer bar means. The why-employees-stay research panel
     is rendered separately, after the actions."""
     st.subheader("Why this person might leave")
+    source = df if df is not None else emp_row
+    years_text = years_in_file_text(df) if df is not None else ""
+    columns_used = join_plain(present_column_phrases(source))
+    missing = missing_columns_sentence(source)
     st.markdown(
         "The statistics point to why this person might "
         "leave.\n\n"
-        "Each bar is one column in this person's row in "
-        "the file — their salary, their overtime, how "
-        "long they have been in the job, their benefits "
-        "cost, their manager. The writing on top of the "
-        "bar is their value in that column.\n\n"
-        "The longer the bar, the stronger that column "
-        "pushes them toward leaving voluntarily. The "
-        "bars are in order, strongest push first.\n\n"
-        "The manager bar counts people: how many of "
-        "their manager's other people have already left "
-        "voluntarily, out of how many. A long manager "
-        "bar means that manager has multiple people "
-        "leaving.\n\n"
-        "These bars apply a pattern counted across the "
-        "file to this one person. That is an assumption "
-        "about this person, not a known reason.\n\n"
+        f"Each bar is one column this file carries in "
+        f"this person's row — {columns_used}. The "
+        f"manager bar is the one exception to \u201ctheir "
+        f"row\u201d: it is counted from the other "
+        f"people's rows in the file, how many of their "
+        f"manager's other people, not counting this "
+        f"person, have already left voluntarily.\n\n"
+        + (f"{missing}\n\n" if missing else "")
+        + "The writing on top of each bar is their value "
+        "in that column.\n\n"
+        "Longer bar = stronger push toward leaving "
+        "voluntarily. The bars are in order, strongest "
+        "push first, and up to the six strongest pushes "
+        "are shown.\n\n"
+        "Each bar's length is sized from how strongly "
+        "that column pushes their percentage up in the "
+        "counted pattern. The numbers on the side axis "
+        "are not shown, because they are not percentages "
+        "or people — compare the lengths.\n\n"
+        f"These bars apply a pattern counted across the "
+        f"file, over {years_clause(df) if df is not None else 'the years in this file'}, "
+        f"to this one person. That is an assumption about "
+        f"this person, not a known reason.\n\n"
         "Age, gender and race are never reasons; they "
         "are checked on the Fairness Audit page.")
     direction_line(
-        "Click a bar to find out more about that reason.")
+        "Hover over a bar, or click it, to find out more "
+        "about that reason.")
 
     grouped = group_shap_reasons(shap_series, emp_row)
     push, _hold = panel_reasons(grouped)
@@ -1234,11 +1428,12 @@ def _render_shap_panel(shap_series: pd.Series, emp_row: pd.Series) -> None:
     if len(push):
         components.html(
             _vertical_reasons_document(
-                _panel_bars(push), "#F44336",
-                "Strength of each push toward leaving",
+                _panel_bars(push, years_text=years_text),
+                "#F44336",
+                "Longer bar = stronger push",
                 300, "re-push-detail"),
             height=336)
-        st.markdown(_panel_in_words(push))
+        st.markdown(_panel_in_words(push, years_text))
     else:
         st.markdown(
             "Nothing in the columns in their row in the file is "
@@ -1259,8 +1454,8 @@ def _render_recommendations(
     if emp_risk["RiskTier"] == "Low Risk":
         st.success(
             "This person is in the Low Risk group — their "
-            "chance of leaving voluntarily within one year "
-            "is 15% or below. No special action is "
+            "chance of leaving voluntarily in the next "
+            "12 months is 15% or below. No special action is "
             "recommended; just keep up normal good "
             "management."
         )
@@ -1269,9 +1464,10 @@ def _render_recommendations(
     recs = build_recommendations(emp_row, shap_series, df)
     if not recs:
         st.info(
-            "None of the standard warning signs in their "
-            "row in the file apply to this person, even though their "
-            "percentage is high. Look at the reasons in the "
+            f"None of the standard warning signs in their "
+            f"row in the file apply to this person, even "
+            f"though they are in the {emp_risk['RiskTier']} "
+            f"group. Look at the reasons in the "
             "chart above and consider a one-to-one "
             "conversation to surface issues that are not "
             "in the columns in the file."
@@ -1337,14 +1533,18 @@ def department_figures(frames: dict, dept_name: str) -> dict:
             "ManagerTeamSize" in sub_df.columns:
         big = sub_df["ManagerTeamSize"] - 1 >= 5
         bands = [
-            ("Manager had lost few people (under 10%)",
+            ("Manager's other people who left voluntarily: "
+             "under 10%",
              big & (sub_df["ManagerLeaveRate"] < 0.10)),
-            ("Manager had lost some people (10% to under 25%)",
+            ("Manager's other people who left voluntarily: "
+             "10% to under 25%",
              big & (sub_df["ManagerLeaveRate"] >= 0.10)
              & (sub_df["ManagerLeaveRate"] < 0.25)),
-            ("Manager had lost many people (25% or more)",
+            ("Manager's other people who left voluntarily: "
+             "25% or more",
              big & (sub_df["ManagerLeaveRate"] >= 0.25)),
-            ("Team too small to count", ~big),
+            ("Team too small to count — manager had fewer "
+             "than five other people", ~big),
         ]
         vol = (sub_df["VoluntaryExit"] if "VoluntaryExit" in sub_df
                else sub_df["Attrition"])
@@ -1435,32 +1635,44 @@ def _render_department_view(frames: dict, models: dict) -> None:
         index=dept_options.index(default_dept))
 
     figures = department_figures(frames, dept)
+    years_text = years_in_file_text(df)
+    missing = missing_columns_sentence(df)
     st.markdown(
         f"These four figures cover the people still here "
-        f"in {dept}. \u201cPeople expected to leave\u201d "
-        f"adds up each person's percentage chance of "
-        f"leaving voluntarily within one year — so ten "
+        f"in {dept}.\n\n"
+        f"\u201cPeople expected to leave\u201d adds up each "
+        f"person's percentage chance of leaving "
+        f"voluntarily in the next 12 months — so ten "
         f"people at 10% each count as about one expected "
-        f"leaver. \u201cReplacement money at risk\u201d is "
-        f"worked out person by person the same way: each "
-        f"person's chance of leaving, times a year of "
-        f"their salary, added up across the department. "
+        f"leaver.\n\n"
+        f"That is a forecast. It assumes the pattern "
+        f"counted across the file, over "
+        f"{years_clause(df)}, carries on over the next "
+        f"12 months, and applying it to these people is "
+        f"an assumption, not a known future.\n\n"
+        f"\u201cReplacement money at risk\u201d is worked "
+        f"out person by person the same way: each "
+        f"person's chance of leaving voluntarily in the "
+        f"next 12 months, times a year of their salary, "
+        f"added up across the department.\n\n"
         f"The manager table further down counts everyone "
-        f"who has been in the department, including people "
-        f"who already left, so its percentages who left "
-        f"voluntarily can be worked out."
-    )
+        f"who has been in the department, including "
+        f"people who already left, so its percentages who "
+        f"left voluntarily can be worked out.")
     cards = st.columns([1, 1, 1, 1])
     with cards[0]:
         _header_card(
             "People still here", f"{figures['headcount']:,}",
-            sub=f"counted from the file for {dept}")
+            sub=f"counted from the Department and Left "
+                f"columns in the file for {dept} — people "
+                f"whose Left column shows they have not "
+                f"left")
     with cards[1]:
         _header_card(
             "In the High Risk group",
             f"{figures['high_risk']:,}",
-            sub="chance of leaving voluntarily within one "
-                "year above 35%")
+            sub="chance of leaving voluntarily in the next "
+                "12 months above 35%")
     with cards[2]:
         _header_card(
             "People expected to leave, next 12 months",
@@ -1468,40 +1680,56 @@ def _render_department_view(frames: dict, models: dict) -> None:
             sub="every person's percentage chance added up")
     with cards[3]:
         _header_card(
-            "Replacement money at risk",
+            "Replacement money at risk, next 12 months",
             f"${figures['dollars_at_risk']:,.0f}",
             sub="each person's chance times a year of "
                 "their salary, added up")
 
     st.subheader(f"Top reasons people in {dept} might leave")
+    columns_used = join_plain(present_column_phrases(df))
     st.markdown(
-        "Each bar is one column in the rows in the file "
-        "of the people still here in this department — "
-        "their manager, their salary, their overtime, "
-        "their benefits cost.\n\n"
-        "The longer the bar, the stronger that column "
-        "pushes this department's people toward leaving "
-        "voluntarily on average. The bars are in order, "
-        "strongest first.\n\n"
-        "Age, gender and race are never reasons.")
+        f"Each bar is one column this file carries in "
+        f"the rows of the people still here in this "
+        f"department — {columns_used}.\n\n"
+        + (f"{missing}\n\n" if missing else "")
+        + f"Longer bar = stronger push toward leaving "
+        f"voluntarily, on average across this "
+        f"department's people still here. The bars are "
+        f"in order, strongest first, and up to the six "
+        f"strongest pushes are shown.\n\n"
+        f"How each bar is worked out: for each person "
+        f"still here, that column's push toward leaving "
+        f"is counted where it pushes them, and counts as "
+        f"nothing where it holds them; those pushes are "
+        f"then averaged across everyone still here in "
+        f"{dept}. The numbers on the side axis are not "
+        f"shown, because they are not percentages or "
+        f"people — compare the lengths.\n\n"
+        f"These are department-level figures. They apply "
+        f"a pattern counted across the file, over "
+        f"{years_clause(df)}, to this department's "
+        f"people still here — an assumption about the "
+        f"department, not a known reason for any one "
+        f"person in it.\n\n"
+        f"Age, gender and race are never reasons.")
     direction_line(
-        "Click a bar to find out more about that reason.")
+        "Hover over a bar, or click it, to find out more "
+        "about that reason.")
     weights = department_reason_weights(frames, models, dept)
     if len(weights):
         bars = [
             {"name": _AXIS_NAMES.get(str(r.key), str(r.name)),
              "value": float(r.weight),
              "personValue": "",
-             "detail": (f"{r.name} — one of the facts the "
-                        f"people still here in {dept} who "
-                        "might leave have in common. "
-                        + _REASON_DEFINITIONS.get(
-                            str(r.key), ""))}
+             "detail": _reason_detail(
+                 str(r.name), "", str(r.key),
+                 years_text=years_text,
+                 department_level=True)}
             for r in weights.itertuples()]
         components.html(
             _vertical_reasons_document(
                 bars, "#F44336",
-                "Strength of each push toward leaving",
+                "Longer bar = stronger push",
                 300, "re-dept-detail"),
             height=336)
     else:
@@ -1511,31 +1739,40 @@ def _render_department_view(frames: dict, models: dict) -> None:
             "leaving.")
 
     st.subheader("Managers in this department")
-    st.markdown(
-        "Everyone who has been in this department, grouped "
-        "by how many of their manager's other people left "
-        "voluntarily — counted from the file, not a "
-        "rating. \u201cUnder 10%\u201d means fewer than "
-        "one in ten of that manager's other people left "
-        "voluntarily; \u201c25% or more\u201d means at "
-        "least one in four did. \u201cTeam too small to "
-        "count\u201d means the manager had fewer than five "
-        "other people, so no fair count can be made. The "
-        "last column is the percentage of each group who "
-        "actually left voluntarily. People leave managers: "
-        "this table is the first place to look.")
     split = figures["manager_split"]
     if not split:
         st.markdown(
-            "This file doesn't include a manager column, so "
+            "This file has no manager column — no Manager "
+            "column naming each person's manager — so "
             "there is no manager table to show.")
         return
+    st.markdown(
+        f"Everyone who has been in this department, "
+        f"grouped by how many of their manager's other "
+        f"people left voluntarily — counted from the "
+        f"{'Manager, Left and How they left columns' if 'VoluntaryExit' in df.columns else 'Manager and Left columns'} "
+        f"in the file, over {years_clause(df)}, not a "
+        f"rating.\n\n"
+        f"\u201cUnder 10%\u201d means fewer than one in ten "
+        f"of that manager's other people, not counting "
+        f"the person themselves, left voluntarily. "
+        f"\u201c25% or more\u201d means at least one in "
+        f"four did.\n\n"
+        f"\u201cTeam too small to count\u201d means the "
+        f"manager had fewer than five other people, so "
+        f"no fair count can be made.\n\n"
+        f"The percentage-of-the-department column is each "
+        f"group's share of everyone who has been in the "
+        f"department. The last column is the percentage "
+        f"of each group who actually left voluntarily.\n\n"
+        f"People leave managers: this table is the first "
+        f"place to look.")
     table = pd.DataFrame({
         "Their manager": [x["band"] for x in split],
-        "People": [f"{x['people']:,}" for x in split],
-        "Percentage of the department": [
-            f"{x['share_pct']:.1f}%" for x in split],
-        "Percentage who left voluntarily": [
-            f"{x['left_pct']:.1f}%" for x in split],
+        "People": [int(x["people"]) for x in split],
+        "Percentage of everyone who has been in the "
+        "department": [float(x["share_pct"]) for x in split],
+        "Percentage of that group who left voluntarily": [
+            float(x["left_pct"]) for x in split],
     })
-    st.table(table.style.hide(axis="index"))
+    sortable_table(table)

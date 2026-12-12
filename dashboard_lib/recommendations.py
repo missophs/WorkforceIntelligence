@@ -16,7 +16,12 @@ from __future__ import annotations
 import pandas as pd
 
 from .features import BENEFITS_TIERS, MIN_MANAGER_OTHERS
-from .reasons import manager_rate_text, typical_pay
+from .reasons import (
+    manager_rate_text,
+    typical_pay,
+    years_clause,
+    years_in_file_text,
+)
 
 
 def _manager_fires(r) -> bool:
@@ -30,9 +35,13 @@ RECOMMENDATION_RULES: list[tuple] = [
         _manager_fires,
         "ManagerLeaveRate",
         "Look hard at the manager relationship",
-        "People leave managers. A skip-level conversation, "
-        "coaching for the manager, or a move to a manager "
-        "whose people stay are the options to weigh first.",
+        "The statistics point to why: people leave "
+        "managers. Applying that counted pattern to this "
+        "person is an assumption about them, not a known "
+        "reason.\n\n"
+        "A skip-level conversation, coaching for the "
+        "manager, or a move to a manager whose people stay "
+        "are the options to weigh first.",
     ),
     (
         lambda r: r.get("OverTime", 0) == 1,
@@ -40,43 +49,46 @@ RECOMMENDATION_RULES: list[tuple] = [
         "Reduce the overtime load",
         "Regular overtime is one of the clearest columns "
         "in the file that the people who left voluntarily "
-        "had in common, and it is one a company can change. "
-        "Share the workload across the team. Good work-life "
-        "balance is a reason employees stay; regular "
-        "overtime is its opposite in the file.",
+        "had in common, and it is one a company can "
+        "change.\n\n"
+        "Share the workload across the team.\n\n"
+        "Good work-life balance is a reason employees "
+        "stay; regular overtime is its opposite in the "
+        "file.",
     ),
     (
         lambda r: r.get("YearsAtCompany", 99) < 2,
         "YearsAtCompany",
         "Reinforce the first two years",
         "The first two years are when people are most "
-        "likely to leave voluntarily. Years in the job "
-        "comes from the years-at-the-company column in "
-        "their row in the file: 0 means they had not "
-        "finished their first year, 1 means they are in "
-        "their second year. That pattern is counted "
-        "across everyone in this file who left "
-        "voluntarily and everyone who stayed. Pair them "
-        "with a mentor and check in at 90 and 180 days.",
+        "likely to leave voluntarily.\n\n"
+        "Years in the job comes from the "
+        "years-at-the-company column in their row in the "
+        "file: 0 means they had not finished their first "
+        "year, 1 means they are in their second year.\n\n"
+        "As a suggestion — a suggested timing, not a "
+        "figure counted from the file — pair them with a "
+        "mentor and check in at 90 and 180 days.",
     ),
     (
         lambda r: float(r.get("CompaRatio", 1.0)) < 0.90,
         "CompaRatio",
         "Check their salary against typical pay for their job level",
-        "Flag it for a salary check. The Pay & Equity page "
-        "shows where their salary sits; the full pay audit "
-        "prices the fix.",
+        "Flag it for a salary check.\n\n"
+        "The Pay & Equity page shows where their salary "
+        "sits; the full pay audit prices the fix.",
     ),
     (
         lambda r: float(r.get("BenefitsCost", 99999)) <= BENEFITS_TIERS[0],
         "BenefitsCost",
         "Review the benefits package",
-        "Health cover, retirement and leave are the parts "
-        "people compare first when another employer calls. "
+        "This file carries the dollar value of the "
+        "benefits package only — it does not say what the "
+        "package contains.\n\n"
         "What matters to the employee is richer cover, or "
-        "the same cover costing them less; this file "
-        "only carries the dollar value of the package, so "
-        "that is the figure to check and improve.",
+        "the same cover costing them less. The dollar "
+        "value in the file is the figure to check and "
+        "improve.",
     ),
 ]
 
@@ -85,67 +97,147 @@ def _typical_pay_sentence(emp_row: pd.Series,
                           df: pd.DataFrame) -> str:
     """How the typical-pay figure was worked out, with the
     dollars: this person's salary, the typical figure, and
-    how many people at their job level that middle salary is
-    based on."""
+    how many people that middle salary is based on — people
+    at their job level, or, where the file has no job level
+    column, people in their department. Says why the action
+    fired: salary below 90% of typical pay."""
     typical = typical_pay(emp_row)
     income = emp_row.get("MonthlyIncome")
     if not typical or income is None:
         return ""
     level = emp_row.get("JobLevel")
     based_on = ""
+    basis = "their job level"
     if level is not None and "JobLevel" in df:
         n = int((df["JobLevel"] == level).sum())
         if n:
             based_on = (f", worked out from the salaries of "
                         f"the {n:,} people at job level "
-                        f"{int(level)} in this file")
+                        f"{int(level)} in this file, people "
+                        f"still here and people who left alike")
+    elif level is None:
+        from .ui import decode_onehot
+        dept = decode_onehot(emp_row, "Department")
+        basis = "their department"
+        col = f"Department_{dept}"
+        if col in df:
+            n = int((df[col] == 1).sum())
+            if n:
+                based_on = (f", worked out from the salaries "
+                            f"of the {n:,} people in {dept} "
+                            f"in this file, people still here "
+                            f"and people who left alike — this "
+                            f"file has no job level column")
+    pct = float(income) / typical * 100
     return (
         f"Their salary is ${float(income):,.0f} a month. "
-        f"Typical pay for their job level is "
+        f"Typical pay for {basis} is "
         f"${typical:,.0f} a month — the middle (median) "
-        f"salary among people at that job level{based_on}. "
-        f"So they are paid {float(income) / typical * 100:.0f}% "
-        f"of typical pay for their job level. ")
+        f"salary among people at that "
+        f"{'job level' if basis == 'their job level' else 'department'}"
+        f"{based_on}.\n\n"
+        f"So they are paid {pct:.0f}% of typical pay for "
+        f"{basis}. This action shows because that is below "
+        f"90% of typical pay. ")
+
+
+def _early_years_counted(df: pd.DataFrame) -> str:
+    """The counted early-years figures from this file: how
+    many people in their first two years left voluntarily,
+    against people here two years or more. Empty where the
+    file cannot support the count."""
+    if "YearsAtCompany" not in df or not len(df):
+        return ""
+    if "VoluntaryExit" in df:
+        left = df["VoluntaryExit"] == 1
+        left_words = "left voluntarily"
+    elif "Attrition" in df:
+        left = df["Attrition"] == 1
+        left_words = "left"
+    else:
+        return ""
+    early = df["YearsAtCompany"] < 2
+    later = ~early
+    if not early.sum() or not later.sum():
+        return ""
+    early_left = int((early & left).sum())
+    later_left = int((later & left).sum())
+    return (
+        f"Counted across {years_clause(df)}: of the "
+        f"{int(early.sum()):,} people in their first two "
+        f"years in this file, {early_left:,} {left_words} "
+        f"({early_left / int(early.sum()) * 100:.0f}%); of "
+        f"the {int(later.sum()):,} people here two years or "
+        f"more, {later_left:,} {left_words} "
+        f"({later_left / int(later.sum()) * 100:.0f}%). "
+        f"Applying that counted pattern to this person is "
+        f"an assumption about them, not a known reason. ")
 
 
 def _numbers_sentence(feature: str, emp_row: pd.Series,
                       df: pd.DataFrame) -> str:
     """The figures behind one action, explained where the
-    action sits."""
+    action sits — including why the action fired."""
     if feature == "ManagerLeaveRate":
-        text = manager_rate_text(emp_row)
+        text = manager_rate_text(
+            emp_row, years_text=years_in_file_text(df))
         if not text:
             return ""
-        return (f"For this person: {text}. That is counted "
-                f"from the file — of all the other people "
-                f"who report to the same manager, that many "
-                f"left voluntarily. It is a count, not a "
-                f"rating of the manager. ")
+        return (f"For this person: {text}.\n\n"
+                f"That is counted from the "
+                f"{'Manager, Left and How they left columns' if 'VoluntaryExit' in df.columns else 'Manager and Left columns'} "
+                f"in the file — of all the other people who "
+                f"report to the same manager, not counting "
+                f"this person, that many left voluntarily. "
+                f"It is a count, not a rating of the "
+                f"manager.\n\n"
+                f"This action shows because 20% or more of "
+                f"their manager's other people left "
+                f"voluntarily, counted across "
+                f"{years_clause(df)}, and the manager had at "
+                f"least five other people to count. ")
     if feature == "OverTime":
-        return ("For this person: their row in the file shows "
-                "regular overtime. ")
+        return ("For this person: their row in the file "
+                "shows regular overtime, from the Works "
+                "overtime column. This action shows because "
+                "that column says they regularly work "
+                "overtime. ")
     if feature == "YearsAtCompany":
         years = int(emp_row.get("YearsAtCompany", 0) or 0)
         when = ("less than a year" if years == 0
                 else "1 year" if years == 1 else f"{years} years")
-        return f"For this person: they have been here {when}. "
+        return (f"For this person: they have been here "
+                f"{when}. This action shows because they "
+                f"are in their first two years.\n\n"
+                + _early_years_counted(df))
     if feature == "CompaRatio":
         return _typical_pay_sentence(emp_row, df)
     if feature == "BenefitsCost":
         value = emp_row.get("BenefitsCost")
         if value is None:
             return ""
+        value = float(value)
         sentence = (
             f"For this person: their benefits package is "
-            f"worth ${float(value):,.0f} a year in these "
-            f"file — the dollar value of their cover. ")
+            f"worth ${value:,.0f} a year in this file — "
+            f"the dollar value of their cover, from the "
+            f"Benefits cost column.\n\n"
+            f"This action shows because that figure is "
+            f"${BENEFITS_TIERS[0]:,.0f} a year or below. ")
         if "BenefitsCost" in df and len(df):
             typical = float(df["BenefitsCost"].median())
+            if value < typical:
+                where = "below that middle figure"
+            elif value > typical:
+                where = "above that middle figure"
+            else:
+                where = "at that middle figure"
             sentence += (
-                f"The typical figure across everyone in "
-                f"this file is ${typical:,.0f} a year "
-                f"(the middle value), so theirs sits below "
-                f"what most people here get. ")
+                f"\n\nThe middle (median) figure in the "
+                f"Benefits cost column across the "
+                f"{len(df):,} people in this file is "
+                f"${typical:,.0f} a year, so theirs sits "
+                f"{where}. ")
         return sentence
     return ""
 
@@ -162,9 +254,14 @@ def build_recommendations(emp_row: pd.Series,
         except Exception:
             continue
         fired.add(feature)
+        if feature == "CompaRatio" and "JobLevel" not in emp_row.index:
+            headline = ("Check their salary against typical "
+                        "pay for their department")
+        numbers = _numbers_sentence(feature, emp_row, df).strip()
         recs.append({
             "headline": headline,
-            "detail": _numbers_sentence(feature, emp_row, df) + detail,
+            "detail": (numbers + "\n\n" + detail
+                       if numbers else detail),
             "feature": feature,
             "priority": float(shap_contrib.get(feature, 0.0)),
         })
@@ -188,11 +285,16 @@ def build_recommendations(emp_row: pd.Series,
                         f"Their salary is ${float(income):,.0f} "
                         f"a month, {gap_pct:.0f}% below typical "
                         f"pay for job level {int(job_level)} "
-                        f"(${peer_median:,.0f} a month). Typical "
-                        f"pay is the middle (median) salary "
-                        f"among the {len(peers):,} people at "
-                        f"that job level in this file. "
-                        f"Flag it for a salary check."),
+                        f"(${peer_median:,.0f} a month).\n\n"
+                        f"Typical pay is the middle (median) "
+                        f"salary among the {len(peers):,} "
+                        f"people at that job level in this "
+                        f"file, people still here and people "
+                        f"who left alike.\n\n"
+                        f"This action shows because their "
+                        f"salary is below 85% of that typical "
+                        f"pay figure. Flag it for a salary "
+                        f"check."),
                     "feature": "MonthlyIncome",
                     "priority": float(
                         shap_contrib.get("MonthlyIncome", 0.0)),
