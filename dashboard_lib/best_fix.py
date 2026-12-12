@@ -10,7 +10,7 @@ in their team — modelled as a manager whose other people
 mostly stay, using the counted leaving rate of stronger
 managers in this file. The person's row in the file is rebuilt
 with one fact changed and their percentage chance of leaving
-voluntarily within one year is worked out again the same
+voluntarily in the next 12 months is worked out again the same
 way. No ratings, no promotion wait, no stock.
 
 Benefits, honestly: the file only carries the dollar value
@@ -27,7 +27,8 @@ import pandas as pd
 import streamlit as st
 
 from .features import BENEFITS_TIERS, MIN_MANAGER_OTHERS, raw_row_to_X, reconstruct_raw_row
-from .reasons import typical_pay
+from .reasons import typical_pay, typical_pay_basis
+from .ui import direction_line
 
 GATE_TOLERANCE = 0.02
 # A manager whose people stay: 4% of their other people
@@ -42,15 +43,16 @@ MANAGER_LEVER_LABEL = (
 
 BENEFITS_LIMIT_NOTE = (
     "One thing this file cannot show: lowering what "
-    "benefits cost the employee. The file only carries the "
-    "dollar value of the package, and a higher dollar value "
-    "means richer cover — so lowering that figure would mean "
-    "a poorer package, not a saving for the employee. That "
-    "is why the change shown is better benefits: richer "
-    "cover, worth more dollars a year. The same cover "
-    "costing the employee less would help in the same "
-    "direction, but there is no figure for it in these "
-    "file, so no percentage is invented for it."
+    "benefits cost the employee.\n\n"
+    "The file only carries the dollar value of the "
+    "package, and a higher dollar value means richer "
+    "cover — so lowering that figure would mean a poorer "
+    "package, not a saving for the employee.\n\n"
+    "That is why the change shown is better benefits: "
+    "richer cover, worth more dollars a year.\n\n"
+    "The same cover costing the employee less would help "
+    "in the same direction, but there is no figure for it "
+    "in this file, so no percentage is invented for it."
 )
 
 
@@ -74,12 +76,13 @@ def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
             levers.append((
                 "pay",
                 f"Salary increase to ${typical:,.0f} a month "
-                f"— typical pay for their job level"))
+                f"— typical pay for "
+                f"{typical_pay_basis(emp_row)}"))
         else:
             levers.append((
                 "pay",
-                "Salary increase to typical pay for their "
-                "job level"))
+                "Salary increase to typical pay for "
+                f"{typical_pay_basis(emp_row)}"))
     if "BenefitsCost" in emp_row.index and next_benefits_tier(
             float(emp_row["BenefitsCost"])) is not None:
         current = float(emp_row["BenefitsCost"])
@@ -107,17 +110,25 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
         typical = typical_pay(emp_row)
         income = emp_row.get("MonthlyIncome")
         if typical and income is not None:
+            basis = typical_pay_basis(emp_row)
+            group = ("people at that job level"
+                     if basis == "their job level"
+                     else "people in that department")
             return (
                 f"Salary increase: their salary goes from "
                 f"${float(income):,.0f} to ${typical:,.0f} a "
                 f"month. ${typical:,.0f} is typical pay for "
-                f"their job level — the middle (median) "
-                f"salary among people at that job level in "
-                f"this file.")
-        return ("Salary increase: their salary rises to "
-                "typical pay for their job level, the middle "
-                "(median) salary among people at that job "
-                "level in this file.")
+                f"{basis} — the middle (median) salary among "
+                f"{group} in this file, people still here "
+                f"and people who left alike.")
+        basis = typical_pay_basis(emp_row)
+        group = ("people at that job level"
+                 if basis == "their job level"
+                 else "people in that department")
+        return (f"Salary increase: their salary rises to "
+                f"typical pay for {basis}, the middle "
+                f"(median) salary among {group} in this "
+                f"file.")
     if lever == "benefits":
         current = float(emp_row.get("BenefitsCost", 0) or 0)
         richer = next_benefits_tier(current)
@@ -139,16 +150,30 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
     if lever == "manager":
         target = float(emp_row.get("_manager_target",
                                    DEFAULT_MANAGER_TARGET))
+        if emp_row.get("_manager_target_basis") == "file":
+            basis = (
+                "That target figure is counted from this "
+                "file: it is the lower-quarter figure among "
+                "people whose manager had at least five "
+                "other people — in plain words, a leaving "
+                "rate that stronger managers in this file "
+                "already achieve.")
+        else:
+            basis = (
+                "That target figure is set at "
+                f"{target * 100:.0f}% for this what-if check.")
         return (
-            f"A better manager: modelled as a manager whose "
-            f"other people mostly stay — {target * 100:.0f}% "
-            f"of their other people left voluntarily, "
-            f"counted from the file for stronger managers "
-            f"here. The file cannot see micromanaging or "
-            f"appreciation directly; what they can count is "
-            f"how many of a manager's people actually left "
-            f"voluntarily, so that counted figure is what "
-            f"changes.")
+            f"A better manager: in plain words, this "
+            f"change swaps in a manager whose other people "
+            f"mostly stay — {target * 100:.0f}% of their "
+            f"other people left voluntarily, instead of "
+            f"this manager's counted figure. {basis} "
+            f"The file cannot see micromanaging or "
+            f"appreciation directly; what can be counted "
+            f"is how many of a manager's people actually "
+            f"left voluntarily, so that counted figure is "
+            f"what changes. Applying it to this person is "
+            f"an assumption, not a promise.")
     return ""
 
 
@@ -212,8 +237,8 @@ def stronger_manager_rate(df: pd.DataFrame) -> float:
 
 def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
     """One person's single changes, re-scored as the same
-    percentage chance of leaving voluntarily within one year
-    the rest of the app shows — never a different score.
+    percentage chance of leaving voluntarily in the
+    next 12 months, the same chance of the app shows — never a different score.
     Works for the built-in file and an uploaded file
     alike."""
     df = frames["df"].reset_index(drop=True)
@@ -224,6 +249,7 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
     target = stronger_manager_rate(df)
     emp2 = emp_row.copy()
     emp2["_manager_target"] = target
+    emp2["_manager_target_basis"] = "file"
     from .roi import _prob_1yr, _scaled_change
     rows = []
     for lever, label in applicable_levers(emp2):
@@ -263,14 +289,17 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
                     emp_row: pd.Series) -> None:
     st.subheader("What if one thing changed?")
     st.markdown(
-        "For this person only, each row changes one fact in "
-        "their row in the file and nothing else, then works out "
-        "their percentage chance of leaving voluntarily "
-        "within one year again, the same way it was worked "
-        "out above. The \"after the change\" percentage is "
-        "that reworked figure for the same person with that "
-        "one fact changed — so the rows can be compared "
-        "directly, biggest improvement first.")
+        "For this person only, each row changes one fact "
+        "in their row in the file and nothing else.\n\n"
+        "Their percentage chance of leaving voluntarily "
+        "in the next 12 months is then worked out again, "
+        "the same way it was worked out above.\n\n"
+        "The \"after the change\" percentage is that "
+        "reworked figure for the same person with that one "
+        "fact changed — so the rows can be compared "
+        "directly, biggest drop first. The change column "
+        "is in percentage points: a change from 40% to "
+        "35% is a drop of 5 percentage points.")
     result = cox_person_fix(frames, models, emp_id)
     if result["gate_delta"] > GATE_TOLERANCE:
         st.info(
@@ -281,31 +310,68 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
             "actions above are unaffected.")
         return
     if not result["rows"]:
+        reasons = []
+        if "CompaRatio" in emp_row.index:
+            reasons.append(
+                "their salary is already at or above "
+                f"typical pay for {typical_pay_basis(emp_row)}")
+        if "BenefitsCost" in emp_row.index:
+            reasons.append(
+                "there is no richer benefits package to "
+                "move to in these figures")
+        if "OverTime" in emp_row.index:
+            reasons.append(
+                "they do not regularly work overtime")
+        if "ManagerLeaveRate" in emp_row.index:
+            reasons.append(
+                "their manager's people already mostly stay")
+        from .reasons import join_plain
         st.info(
             "None of these single changes applies to this "
-            "person: their salary is already at or above "
-            "typical pay for their job level, there is no "
-            "richer benefits package to move to in these "
-            "figures, they do not regularly work overtime, "
-            "and their manager's people already mostly stay.")
-        st.markdown(BENEFITS_LIMIT_NOTE)
+            "person: " + join_plain(reasons) + ".")
+        if "BenefitsCost" in emp_row.index:
+            st.markdown(BENEFITS_LIMIT_NOTE)
         return
     table = pd.DataFrame({
         "One change, on its own": [r["fix"] for r in result["rows"]],
-        "Chance of leaving voluntarily within one year, now": [
-            f"{r['before'] * 100:.1f}%" for r in result["rows"]],
+        "Chance of leaving voluntarily in the next "
+        "12 months, now": [
+            r["before"] * 100 for r in result["rows"]],
         "After the change": [
-            f"{r['after'] * 100:.1f}%" for r in result["rows"]],
-        "Change": [f"{r['change'] * 100:+.1f} points"
-                   for r in result["rows"]],
+            r["after"] * 100 for r in result["rows"]],
+        "Change (percentage points)": [
+            r["change"] * 100 for r in result["rows"]],
     })
-    st.table(table.style.hide(axis="index"))
+    # Sortable, with the numbers kept as numbers so sorting
+    # is by size. Formatted here rather than through
+    # ui.sortable_table so the change column can say
+    # percentage points, not percent.
+    direction_line(
+        "Click a column name to sort the table by that "
+        "column. Click it again to reverse the order.")
+    st.dataframe(
+        table, hide_index=True, use_container_width=True,
+        column_config={
+            "Chance of leaving voluntarily in the next "
+            "12 months, now":
+                st.column_config.NumberColumn(format="%.1f%%"),
+            "After the change":
+                st.column_config.NumberColumn(format="%.1f%%"),
+            "Change (percentage points)":
+                st.column_config.NumberColumn(
+                    format="%+.1f percentage points"),
+        })
     st.markdown("**How each change was worked out**")
     for r in result["rows"]:
         if r.get("note"):
             st.markdown(f"- {r['note']}")
-    st.markdown(BENEFITS_LIMIT_NOTE)
+    if "BenefitsCost" in emp_row.index:
+        st.markdown(BENEFITS_LIMIT_NOTE)
     st.markdown(
-        "These are estimates from patterns across everyone "
-        "in the file, not promises. A real decision also "
-        "needs the conversation with the person.")
+        "The statistics point to why these changes might "
+        "help: each one applies a pattern counted across "
+        "everyone in the file to this one person with one "
+        "fact changed.\n\n"
+        "That is an assumption about this person, not a "
+        "promise. A real decision also needs the "
+        "conversation with the person.")

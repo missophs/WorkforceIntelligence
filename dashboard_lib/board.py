@@ -295,33 +295,36 @@ def what_changed(df: pd.DataFrame) -> dict:
                              "Turnover"].iloc[0])
     if t_last - t_prev > 0.05:
         direction_line = (
-            f"Turnover **rose** in the latest year — {t_last:.1f}% "
+            f"The percentage who left **rose** in the latest year — {t_last:.1f}% "
             f"of the people employed in {last_year} left that "
             f"year, up from {t_prev:.1f}% of the people employed "
             f"in {prev_year}. Each percentage is the people who "
             f"left that year divided by the people employed that "
-            f"year, counted from the year each leaver left and "
-            f"how long each person had been here.")
+            f"year, counting everyone who left, voluntary and "
+            f"involuntary together, from the year each leaver "
+            f"left and how long each person had been here.")
     elif t_prev - t_last > 0.05:
         direction_line = (
-            f"Turnover **fell** in the latest year — {t_last:.1f}% "
+            f"The percentage who left **fell** in the latest year — {t_last:.1f}% "
             f"of the people employed in {last_year} left that "
             f"year, down from {t_prev:.1f}% of the people "
             f"employed in {prev_year}. Each percentage is the "
             f"people who left that year divided by the people "
-            f"employed that year, counted from the year each "
-            f"leaver left and how long each person had been "
-            f"here.")
+            f"employed that year, counting everyone who left, "
+            f"voluntary and involuntary together, from the "
+            f"year each leaver left and how long each person "
+            f"had been here.")
     else:
         direction_line = (
-            f"Turnover **held steady** in the latest year — about "
+            f"The percentage who left **held steady** in the latest year — about "
             f"{t_last:.1f}% of the people employed in {last_year} "
             f"left that year, much the same as {t_prev:.1f}% of "
             f"the people employed in {prev_year}. Each percentage "
             f"is the people who left that year divided by the "
-            f"people employed that year, counted from the year "
-            f"each leaver left and how long each person had been "
-            f"here.")
+            f"people employed that year, counting everyone who "
+            f"left, voluntary and involuntary together, from "
+            f"the year each leaver left and how long each "
+            f"person had been here.")
 
     dept_trend = yearly_turnover(df, _department_labels(df))
     counts: dict[str, dict[int, int]] = {}
@@ -1107,11 +1110,12 @@ FILE_COLUMNS = [
 ONE_LIST_LINE = (
     "**One list, everyone in it.** Your file is one list "
     "of everyone who worked at the company during the "
-    "period. People who left stay in the list, marked as "
-    "left. The 'Year left' column says which year they "
-    "left, and a 'Quarter left' column, when the file has "
-    "one, says which quarter — written Q1, Q2, Q3 or Q4, "
-    "or just the number."
+    "years the file covers. People who left stay in the "
+    "list, marked as left. When the file has a 'Year "
+    "left' column it says which year they left, and a "
+    "'Quarter left' column, when the file has one, says "
+    "which quarter — written Q1, Q2, Q3 or Q4, or just "
+    "the number."
 )
 
 # What the "How they left" column means, in plain words

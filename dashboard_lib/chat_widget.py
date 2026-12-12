@@ -58,7 +58,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from dashboard_lib.artifacts import load_frames, load_models
-from dashboard_lib.ask import build_fact_pack
+from dashboard_lib.ask import (
+    _columns_text, _has_how, _howto_answers,
+    _split_text, _years_text, build_fact_pack,
+)
 
 # Injected into the app document by render_chat_widget: anchor
 # the widget's keyed container to the viewport's bottom right.
@@ -378,11 +381,74 @@ function reasonsColumnLine(){
     "' column, so the reason each person gave is in the " +
     "file alongside the counted patterns.";
 }
-const STATISTICS_LINE = "The statistics point to why: " +
-  "counted patterns across the file — everyone who left " +
-  "voluntarily compared with everyone who stayed, and " +
-  "what the leavers had in common in the columns the " +
-  "file carries.";
+const STATISTICS_LINE = PACK.statistics_line ||
+  ("The statistics point to why: counted patterns " +
+  "across the file — everyone who left compared " +
+  "with everyone who stayed, and what the leavers " +
+  "had in common in the columns the file carries.");
+const VOL = PACK.has_how ? " voluntarily" : "";
+const ASSUMPTION = PACK.forecast_assumption ||
+  ("if people keep leaving at the same rate as in " +
+   "the file and nothing changes; if fewer people " +
+   "leave, the money is less. It is an assumption " +
+   "about next year, not a promise.");
+const HOWTO_FALLBACK = {
+  pages: "There are eight pages, in order.\\n\\n" +
+    "**Overview** — what people leaving costs and " +
+    "what is coming in the next 12 months.\\n\\n" +
+    "**People who left and why people might " +
+    "leave** — who already left, and what they " +
+    "had in common.\\n\\n**Risk Explorer** — who " +
+    "might leave next, one person at a time.\\n\\n" +
+    "**Survival Curves** — when each group tends " +
+    "to leave.\\n\\n**Fairness Audit** — checks the " +
+    "prediction does not treat any group " +
+    "unfairly.\\n\\n**Pay & Equity** — salary " +
+    "compared with typical pay.\\n\\n**What we can " +
+    "do to save it** — changes ranked by dollars " +
+    "protected over the next 12 months.\\n\\n" +
+    "**Export** — lists and summaries as " +
+    "spreadsheets.",
+  uploading: "Drop a people file into the upload " +
+    "box at the top of the Overview page, and " +
+    "every page works its numbers out from that " +
+    "file instead.\\n\\nThe people file has one row " +
+    "per person. The columns the app reads are " +
+    "Name, Department, Monthly pay, Years at " +
+    "company, and Left, plus — when the file has " +
+    "them — Job role, Job level, Manager, Gender, " +
+    "Age, Race, Works overtime, Benefits cost, " +
+    "Year left, Quarter left, and How they left.",
+  export: "The Export page is where the lists " +
+    "and summaries come out as spreadsheets: the " +
+    "people at high risk, the department summary, " +
+    "who left by group, and a one-page summary.",
+  high_risk: "High Risk means a chance of " +
+    "leaving above 35% within a year.\\n\\nAbove " +
+    "15% up to 35% is Moderate Risk, and 15% or " +
+    "below is Low Risk.",
+  typical_pay: "Typical pay is the middle " +
+    "salary among the people in that group in " +
+    "this file, counted from the Monthly pay " +
+    "column.",
+  prediction: "The statistics point to why.\\n\\n" +
+    "The people file has one row per person, and " +
+    "the app counts patterns across those rows: " +
+    "everyone who left, everyone who stayed, and " +
+    "what the leavers had in common in the " +
+    "columns the file carries.\\n\\nApplying that " +
+    "pattern to one person is an assumption, not " +
+    "a known reason they will leave.",
+  saving: "One people file, saved once a year, " +
+    "in the cloud, privately. Only people " +
+    "invited by name can sign in, and everyone " +
+    "invited sees everything. Quarters come from " +
+    "the Quarter left column in the saved file."
+};
+function howtoAnswer(topic){
+  const pack = PACK.howto || {};
+  return pack[topic] || HOWTO_FALLBACK[topic] || "";
+}
 
 // --- answer families (same routing order as the Python answerer;
 // every answer leads with its conclusion)
@@ -393,17 +459,26 @@ function deptAnswer(d){
        ? "losing people more slowly than the company as a whole"
        : "losing people at about the company rate");
   let out = "**" + d.name + " is " + rel + ".**\\n\\n" +
-    "It has lost " + d.left + " of its " + d.people + " people — " +
-    pct1(d.pct) + " against " + pct1(PACK.company_pct) +
-    " across the whole company. Those percentages are counted " +
-    "from the file: the people marked as left in the Left " +
-    "column, divided by everyone in the department. About " +
-    Math.round(d.expected) +
-    " more are expected to leave voluntarily in the next 12 " +
-    "months — that adds up the chance of leaving of everyone " +
+    "It has lost " + d.left + " of its " + d.people +
+    " people — " + pct1(d.pct) + " against " +
+    pct1(PACK.company_pct) + " across the whole " +
+    "company. Those percentages count everyone " +
+    "who left: the people marked as left in the " +
+    "Left column, divided by everyone in the " +
+    "department" +
+    (PACK.period_phrase
+      ? ", and the leavers counted are the people " +
+        "who left " + PACK.period_phrase : "") +
+    ".\\n\\nAbout " + Math.round(d.expected) +
+    " more are expected to leave" + VOL +
+    " in the next 12 months — that adds up the " +
+    "chance of leaving" + VOL + " of everyone " +
     "still there — putting about " + money(d.money) +
-    " of replacement cost at risk, which weights each person's " +
-    "chance by their yearly salary.";
+    " of replacement cost at risk, which weights " +
+    "each person's chance by their yearly salary " +
+    "at one year's salary per person who leaves, " +
+    "a guess labelled as one.\\n\\n" +
+    "That is what the money looks like " + ASSUMPTION;
   out += "\\n\\n" + d.driver_text;
   return out;
 }
@@ -413,23 +488,21 @@ function personAnswer(p){
   const head = "**" + p.name + "** (#" + pad4(p.id) + ") — " +
     p.department + (detail && detail.job_role
       ? ", " + detail.job_role : "") + ". " +
-    p.tier + ": a " + pct1(p.pct) + " chance of leaving " +
-    "voluntarily within a year, and this person " + status + ".";
+    p.tier + ": a " + pct1(p.pct) + " chance of leaving" +
+    VOL + " within a year, and this person " + status + "." +
+    (p.tier === "High Risk"
+      ? " High Risk means a chance above 35% within a year."
+      : "");
   if(!detail)
     return head + "\\n\\nFor their full reasons, open them in the " +
       "Risk Explorer.";
   let out = head;
-  out += "\\n\\nThat chance is worked out from their row in " +
-    "the file, using the columns the file carries: Monthly " +
-    "pay (their salary, compared with typical pay for their " +
-    "job level), Works overtime, Years at company, Benefits " +
-    "cost in dollars a year, and how many of their " +
-    "manager's other people are marked as left voluntarily. " +
-    "Their row is matched against the counted patterns of " +
-    "everyone who left voluntarily and everyone who stayed; " +
-    "applying that pattern to one person is an assumption, " +
-    "not a known reason they will leave. Gender, age and " +
-    "race are never part of it.";
+  out += "\\n\\n" + (PACK.chance_how_line ||
+    ("That chance is worked out from their row in " +
+     "the file, using the columns the file carries. " +
+     "Applying the counted pattern to one person " +
+     "is an assumption, not a known reason they " +
+     "will leave."));
   out += "\\n\\n" + (detail.push_labels.length
     ? "What's pushing them out, from their row in the " +
       "file: " + detail.push_labels.join("; ") + "."
@@ -439,7 +512,9 @@ function personAnswer(p){
      detail.push_labels.some(l => /manager/i.test(l)))
     out += "\\n\\nThe manager number counted out: " +
       detail.manager_count_text + ". That is counted from " +
-      "the Manager and How they left columns in the file — " +
+      (PACK.has_how
+        ? "the Manager and How they left columns in the file — "
+        : "the Manager and Left columns in the file — ") +
       "it means this manager has already lost " +
       "several people, which is why it pushes this person's " +
       "chance up.";
@@ -454,104 +529,143 @@ function attentionAnswer(){
   if(PACK.attention){
     const lines = PACK.attention.map(p => "- **" + p.name + "** (#" +
       pad4(p.id) + ", " + p.department + ") — " + pct1(p.pct) +
-      " chance of leaving voluntarily within a year, " + p.tier + ".");
+      " chance of leaving" + VOL + " within a year, " +
+      p.tier + ".");
     return "**Start with the people at the top of the risk " +
-      "list** — the highest chance of leaving voluntarily " +
-      "within a year, among people still here. Each chance " +
-      "is worked out from their row in the file, matched " +
-      "against the counted patterns of everyone who left " +
-      "voluntarily and everyone who stayed; applying a " +
-      "pattern to one person is an assumption, not a known " +
-      "reason they will leave:\\n\\n" +
-      lines.join("\\n");
+      "list** — the highest chance of leaving" + VOL +
+      " within a year, among people still here.\\n\\n" +
+      "Each chance is worked out from their row " +
+      "in the file, matched against the counted " +
+      "patterns of everyone who left" + VOL +
+      " and everyone who stayed. Applying a " +
+      "pattern to one person is an assumption, not " +
+      "a known reason they will leave. High Risk " +
+      "means a chance above 35% within a year.\\n\\n" +
+      "That is what the money looks like " + ASSUMPTION +
+      "\\n\\n" + lines.join("\\n");
   }
   const lines = (PACK.attention_departments || []).map(d => "- **" +
     d.name + "** — " + money(d.money) + " of replacement money at " +
-    "risk, " + d.high + " people in the High Risk group.");
+    "risk over the next 12 months, " + d.high +
+    " people in the High Risk group.");
   return PACK.restriction_line + "\\n\\n**At department level, " +
     "attention belongs here first** — ranked by replacement " +
     "money at risk over the next 12 months, which weights " +
-    "each person still here's chance of leaving voluntarily " +
-    "within a year by their yearly salary. The High Risk " +
-    "count is the people still here in the highest risk " +
-    "group on the Risk Explorer page:\\n\\n" + lines.join("\\n");
+    "each person still here's chance of leaving" + VOL +
+    " within a year by their yearly salary at one " +
+    "year's salary per person who leaves, a guess " +
+    "labelled as one.\\n\\nThe High Risk count is the " +
+    "people still here whose chance of leaving" + VOL +
+    " within a year is above 35%.\\n\\n" +
+    "That is what the money looks like " + ASSUMPTION +
+    "\\n\\n" + lines.join("\\n");
 }
 function changedAnswer(){
   const c = PACK.changed;
   if(c.no_year_data)
     return "This file doesn't include the year people left, " +
       "so I can't say whether the numbers rose or fell over " +
-      "time — the pages show the file's totals.";
-  let out = "**Across the years in the data, the percentage who left has " + c.direction +
-    "** — from " + pct1(c.first_pct) + " in " + c.first_year + " to " +
-    pct1(c.last_pct) + " in " + c.last_year + ". Each year's " +
-    "percentage is counted from the file: the people whose " +
-    "Year left column says that year, divided by everyone " +
-    "employed during that year. " + c.direction_line;
-  if(c.rise_line) out += "\\n\\n" + c.rise_line;
-  if(c.fall_line) out += "\\n\\n" + c.fall_line;
+      "time — the pages show the file's totals.\\n\\n" +
+      (PACK.years_text || "");
+  const plain = (t) => (t || "")
+    .replace("Turnover **rose**",
+             "The percentage who left **rose**")
+    .replace("Turnover **fell**",
+             "The percentage who left **fell**")
+    .replace("Turnover **held steady**",
+             "The percentage who left **held steady**")
+    .replace(/turnover/g, "the percentage who left");
+  let out = "**Across " + c.first_year + "–" + c.last_year +
+    ", the percentage who left has " + c.direction +
+    "** — from " + pct1(c.first_pct) + " in " + c.first_year +
+    " to " + pct1(c.last_pct) + " in " + c.last_year +
+    ".\\n\\nEach year's percentage counts everyone " +
+    "who left that year: the people whose Year " +
+    "left column says that year, divided by " +
+    "everyone employed during that year.\\n\\n" +
+    plain(c.direction_line);
+  if(c.rise_line) out += "\\n\\n" + plain(c.rise_line);
+  if(c.fall_line) out += "\\n\\n" + plain(c.fall_line);
   return out;
 }
 function costAnswer(){
   const b = PACK.board;
-  let totals = b.n_leavers + (b.in_file_no_period
-    ? " people in this file have left" : " people have left");
-  if(b.period_clause) totals += ", " + b.period_clause;
-  if(b.n_voluntary || b.n_involuntary)
-    totals += " — " + b.n_voluntary + " voluntary and " +
-      b.n_involuntary + " involuntary";
-  if(b.n_latest_year > 0)
-    totals += ", including " + b.n_latest_year + " in " +
-      b.latest_year + " alone (" + money(b.latest_year_cost) + ")";
-  totals += ".";
+  let totals = b.totals_text;
+  if(!totals){
+    totals = b.n_leavers + " people have left";
+    if(b.period_clause) totals += ", " + b.period_clause;
+    if(b.n_voluntary || b.n_involuntary)
+      totals += " — " + b.n_voluntary + " voluntary and " +
+        b.n_involuntary + " involuntary";
+    totals += ".";
+  }
   return "**People who left have cost about " +
-    money(b.total_cost) + " in replacement costs.** " + totals +
-    " That cost is priced at one year's salary for each " +
-    "person who left, from the Monthly pay column in the " +
-    "file. " +
+    money(b.total_cost) + " in replacement costs.**\\n\\n" +
+    totals + "\\n\\n" +
+    "That cost counts everyone who left and is " +
+    "priced at one year's salary for each person " +
+    "who left, from the Monthly pay column in the " +
+    "file. That one year's salary is a guess, " +
+    "labelled as one.\\n\\n" +
     "Looking ahead, about " +
     Math.round(b.forecast_leavers) + " people still here are " +
-    "expected to leave voluntarily in the next 12 months — " +
-    "that adds up the chance of leaving of everyone still " +
-    "here — putting about **" + money(b.dollars_at_risk) +
+    "expected to leave" + VOL + " in the next 12 months — " +
+    "that adds up the chance of leaving" + VOL +
+    " of everyone still here — putting about **" +
+    money(b.dollars_at_risk) +
     "** of replacement cost at risk, which weights each " +
-    "person's chance by their yearly salary.";
+    "person's chance by their yearly salary at " +
+    "that same one-year's-salary guess.\\n\\n" +
+    "That is what the money looks like " + ASSUMPTION;
 }
 function fairnessAnswer(){
   const f = PACK.fairness;
-  let out = "**Of the " + f.total + " fairness checks — three " +
-    "each for " + f.chars_text + " — " + f.passed +
-    " pass and " + (f.total - f.passed) + " are flagged.**";
-  const tail = " Gender, age and race are never used as " +
+  if(!f.total)
+    return "This file doesn't include gender, age " +
+      "or race columns, so the fairness checks " +
+      "aren't run — there are no groups to check " +
+      "the prediction against.\\n\\nGender, age and " +
+      "race are never used as reasons for a " +
+      "person's chance of leaving.";
+  const head = "**Of the " + f.total + " fairness checks that " +
+    "could run — three each for " + f.chars_text + " — " +
+    f.passed + " pass and " + f.flagged.length +
+    " are flagged.**" + (f.not_checked ?
+    " " + f.not_checked + " checks could not run: too few " +
+    "people, or only one group in the file." : "");
+  const tail = "Gender, age and race are never used as " +
     "reasons for a person's chance of leaving — they are only " +
     "checked, here and on the Fairness Audit page, where " +
     "every check is shown group by group.";
+  let middle;
   if(f.flagged.length){
     const listing = f.flagged.map(x => x.check + " (for " +
       x.characteristic + ")").join("; ");
-    out += " The flags are on: " + listing + ". A flag marks " +
+    middle = "The flags are on: " + listing + ". A flag marks " +
       "where the numbers should not be trusted group by " +
-      "group until someone has looked closely. " +
-      (f.how_line || "") + tail;
+      "group until someone has looked closely.";
   } else {
-    out += " No check is flagged: on the audit's evidence " +
-      "the predictions treat every group fairly. " +
-      (f.how_line || "") + tail;
+    middle = "No check is flagged: every check that could " +
+      "run sits inside this page's flag lines. That is not " +
+      "proof the predictions are fair — it means nothing " +
+      "crossed the line where someone should look closer.";
   }
-  return out;
+  return [head, middle, f.how_line || "", tail]
+    .filter(x => x).join("\\n\\n");
 }
 function payAnswer(){
   const p = PACK.pay;
   return "**" + p.people.toLocaleString("en-US") +
     " people still here are paid a salary below typical " +
-    "pay for their job level.** Typical pay is the middle " +
-    "salary of the people at that Job level in the file, " +
-    "and the count compares each person still here's " +
-    "salary in the Monthly pay column with that middle " +
-    "figure. A salary below typical pay is one of the " +
-    "things the people who left voluntarily had in common " +
-    "— salary is on the leaving side. " + STATISTICS_LINE +
-    reasonsColumnLine() +
+    "pay " + (PACK.typical_where || "for their job level") +
+    ".**\\n\\nTypical pay is the middle salary of the " +
+    (PACK.typical_group || "people at that job level") +
+    " in the file, and the count compares each person " +
+    "still here's salary in the Monthly pay column with " +
+    "that middle figure.\\n\\nA salary below typical pay is " +
+    "one of the things the people who left" + VOL +
+    " had in common — salary is on the leaving side.\\n\\n" +
+    STATISTICS_LINE + reasonsColumnLine() +
     "\\n\\n" + p.pointer;
 }
 
@@ -561,50 +675,50 @@ function stayAnswer(){
     ? Math.round(s.first_year / s.total_leavers * 100) : 0;
   const p2 = s.total_leavers
     ? Math.round(s.first_two / s.total_leavers * 100) : 0;
-  return "**The typical person here has been at the company " +
-    s.median_years.toFixed(1) + " years** — the middle value " +
-    "of the Years at company column in the file. The " +
-    "people who left mostly went early: of the " +
+  return "**The middle Years at company figure in " +
+    "this file is " + s.median_years.toFixed(1) +
+    " years.**\\n\\nThat is the middle (median) value " +
+    "of the Years at company column for everyone " +
+    "in the file — people still here and people " +
+    "who left both counted" +
+    (s.period_phrase ? ", " + s.period_phrase : "") +
+    ".\\n\\nOf the " +
     s.total_leavers.toLocaleString("en-US") +
-    " people who left, " + s.first_two.toLocaleString("en-US") +
+    " people who left — everyone who left, counted " +
+    "from the Left column — " +
+    s.first_two.toLocaleString("en-US") +
     " (" + p2 + "%) went within their first two years, and " +
     s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
-    "their first year alone, counted from that column. The " +
-    "first two years are where keeping people is won or " +
+    "their first year alone, counted from the Years " +
+    "at company column.\\n\\n" +
+    (s.split_text ? s.split_text + "\\n\\n" : "") +
+    "The first two years are where keeping people is won or " +
     "lost.\\n\\nWhy employees stay — published research says " +
     "people stay for: " + (PACK.stay_factors || []).join("; ") +
     ". That is research about people generally, not numbers " +
     "from this file.";
 }
 function reasonsAnswer(){
-  // PACK.reasons is the GROUPED drivers list — built by
-  // ask.build_fact_pack from grouped_global_importance, the
-  // same computation the People who left and why people
-  // might leave drivers chart
-  // draws — so this answer lists the chart's reasons, never
-  // raw model features, and never a removed reason.
   const listing = PACK.reasons.map((r, i) => (i + 1) + ". " + r)
     .join(", ");
-  const head = "**The biggest things the people who left " +
-    "voluntarily had in common are: " + listing + ".** " +
-    STATISTICS_LINE + reasonsColumnLine() +
-    " The list is worked out by comparing everyone who " +
-    "left voluntarily with everyone who stayed and ranking " +
-    "the columns the file carries — Monthly pay (salary " +
-    "compared with typical pay for their job level), Works " +
-    "overtime, Benefits cost in dollars a year, Years at " +
-    "company, and how many of each manager's other people " +
-    "are marked as left voluntarily — by how strongly each " +
-    "separated the leavers from the stayers. There are no " +
+  let out = "**The biggest things the people who left" +
+    VOL + " had in common are: " + listing + ".**";
+  if(PACK.manager_top)
+    out += "\\n\\nThe manager is the single biggest " +
+      "reason — people leave managers.";
+  out += "\\n\\n" + STATISTICS_LINE + reasonsColumnLine() +
+    "\\n\\nThe list is worked out by comparing everyone who " +
+    "left" + VOL + " with everyone who stayed and ranking " +
+    "the columns this file carries — " +
+    (PACK.chance_columns_text ||
+     "the columns the file carries") +
+    " — by how strongly each separated the " +
+    "leavers from the stayers.\\n\\nThere are no " +
     "ratings and no survey scores behind these — every " +
     "reason comes from a column in the file. Applying the " +
     "pattern to one person is an assumption, not a known " +
     "reason that person will leave.";
-  // The manager line is only added when the manager really is
-  // the top reason in this data.
-  if(!PACK.manager_top) return head;
-  return head + "\\n\\nThe manager " +
-    "is the single biggest reason — people leave managers.";
+  return out;
 }
 function benefitsAnswer(){
   if(PACK.benefits && PACK.benefits.in_file === false)
@@ -622,40 +736,55 @@ function benefitsAnswer(){
     money(PACK.benefits.blended) +
     " per person per year, counted from that column. " +
     "Better benefits — a richer package worth more dollars " +
-    "a year — is one of the what-if levers, because a " +
+    "a year — is one of the what-if changes, because a " +
     "low-value package is one of the things the people who " +
-    "left voluntarily had in common.\\n\\nThe package values in that column:\\n" +
+    "left" + VOL + " had in common.\\n\\nThe package values in that column:\\n" +
     lines.join("\\n");
 }
 function whatifAnswer(lever){
-  const w = PACK.whatif[lever];
+  const w = (PACK.whatif || {})[lever];
   if(!w) return null;
   const head = "If " + w.group_text + " (" +
     w.people.toLocaleString("en-US") + " people) were " +
     w.change_text + ", expect ";
-  const tail = " How that is worked out: each of those real " +
-    "people still here is re-scored with just that one " +
-    "thing in their row in the file changed and their " +
-    "chance of leaving voluntarily within a year worked " +
-    "out again; the drops in chance add up to the fewer " +
-    "leavers, and weighting each drop by that person's " +
-    "yearly salary gives the dollars. That is an estimate " +
-    "from counted patterns in the file, not a promise, " +
-    "and it does not subtract what the change itself " +
-    "would cost.";
+  const how = lever === "early"
+    ? "How that is worked out: the people still " +
+      "here in their first two years are counted " +
+      "from the Years at company column, and their " +
+      "chances of leaving" + VOL + " within a year " +
+      "are added up and cut by the guessed 20%. " +
+      "Weighting each person's cut in chance by " +
+      "their yearly salary gives the dollars."
+    : "How that is worked out: each of those real " +
+      "people still here has just that one thing " +
+      "in their row in the file changed and their " +
+      "chance of leaving" + VOL + " within a year " +
+      "worked out again. The drops in chance add " +
+      "up to the fewer leavers, and weighting each " +
+      "drop by that person's yearly salary gives " +
+      "the dollars.";
+  const tail = "\\n\\n" + how +
+    (w.threshold_text ? "\\n\\n" + w.threshold_text : "") +
+    "\\n\\nThe dollars price replacing each person " +
+    "at one year's salary, which is a guess, " +
+    "labelled as one, and they do not subtract " +
+    "what the change itself would cost. That is " +
+    "what the money looks like " + ASSUMPTION;
   if(w.avoided >= 0){
     const avoided = Math.round(w.avoided).toString();
     return "**That change would keep about " + avoided +
       " people and save about " + money(w.dollars) + ".**\\n\\n" +
-      head + "about **" + avoided + " fewer people leaving** over the " +
-      "next 12 months, worth about **" + money(w.dollars) +
+      head + "about **" + avoided + " fewer people leaving" +
+      VOL + "** over the next 12 months, worth about **" +
+      money(w.dollars) +
       "** in replacement costs avoided." + tail;
   }
   const more = Math.round(Math.abs(w.avoided)).toString();
   return "**That change would not help — expect " +
     "about " + more + " more people leaving.**\\n\\n" +
-    head + "about **" + more + " more people leaving** over the next " +
-    "12 months, adding about **" + money(Math.abs(w.dollars)) +
+    head + "about **" + more + " more people leaving" +
+    VOL + "** over the next 12 months, adding about **" +
+    money(Math.abs(w.dollars)) +
     "** in replacement costs." + tail;
 }
 function fallbackAnswer(){
@@ -666,38 +795,61 @@ function fallbackAnswer(){
     "\\"Why is " + top.name + " losing people?\\"";
 }
 const LEVERS = [
+  ["early", /first two years|early support|onboarding|new starter|new joiner/],
   ["manager", /manager|boss/], ["benefits", /benefit/],
   ["pay", /pay|salary|raise|below the middle/],
   ["overtime", /overtime/],
 ];
 function countsAnswer(){
-  // A counts-only pack (a file too small to train from): the
-  // widget answers from the file's counts, and says plainly
-  // that no model was built from it.
   const c = PACK.counts;
-  return "**This file holds " + c.people.toLocaleString("en-US") +
+  let out = "**This file holds " + c.people.toLocaleString("en-US") +
     " people, and " + c.leavers.toLocaleString("en-US") +
-    " have left (" + c.pct.toFixed(1) + "% of the workforce), " +
-    "costing about " + money(c.cost) + " in replacement " +
-    "costs.** Those counts come straight from the file, one " +
-    "row per person, and the cost is priced at one year's " +
-    "salary for each person who left, from the monthly pay " +
-    "column in the file.\\n\\nThe department with the most leavers is " +
+    " have left (" + c.pct.toFixed(1) + "% of everyone " +
+    "in the file — the people who left divided by " +
+    "everyone in the file), costing about " +
+    money(c.cost) + " in replacement costs.**";
+  if(PACK.years_text) out += "\\n\\n" + PACK.years_text;
+  if(PACK.split_text) out += "\\n\\n" + PACK.split_text;
+  out += "\\n\\nThose counts come straight from the " +
+    "file, one row per person" +
+    (PACK.columns_text
+      ? ", from " + PACK.columns_text : "") +
+    ". The cost is priced at one year's salary " +
+    "for each person who left, from the Monthly " +
+    "pay column — that one year's salary is a " +
+    "guess, labelled as one.\\n\\n" +
+    "The department with the most leavers is " +
     c.top_dept + ", with " +
     c.top_dept_left.toLocaleString("en-US") +
-    " people gone.\\n\\n" + PACK.counts_line;
+    " people gone, counted from the Department " +
+    "and Left columns.\\n\\n" + PACK.counts_line;
+  return out;
 }
 function answer(qRaw){
   const q = qRaw.toLowerCase();
   if(/\b(save|saved|saving|quarter|quarters|cloud|stored|storage)\b/.test(q) ||
      (q.includes("where is") && q.includes("file")) ||
      q.includes("where does"))
-    return PACK.saving_answer || countsAnswer();
+    return PACK.saving_answer || howtoAnswer("saving");
+  if(/what pages|which pages|pages are there|how do i use|how does this app work|what can i ask/.test(q))
+    return howtoAnswer("pages");
+  if(/upload|drop in|add my file|add a file|what file|which columns|what columns/.test(q))
+    return howtoAnswer("uploading");
+  if(/\\bexport\\b|download|spreadsheet/.test(q))
+    return howtoAnswer("export");
+  if((q.includes("high risk") &&
+      /mean|what is|what does/.test(q)) || q.trim() === "high risk")
+    return howtoAnswer("high_risk");
+  if(q.includes("typical pay") &&
+     /mean|what is|worked out|how is/.test(q))
+    return howtoAnswer("typical_pay");
+  if(/how does the prediction|how can it predict|how does it predict|how is the percentage worked out|how is the chance worked out|how does the model/.test(q))
+    return howtoAnswer("prediction");
   if(PACK.counts_only) return countsAnswer();
   // what-if first (mirrors the Python routing: a lever plus an
   // explicit "what if" or an action verb)
   const hasIf = q.includes("what if") ||
-    /\\b(fix|improve|raise|stop|promote|move|change|give)\\b/.test(q);
+    /\\b(fix|improve|raise|stop|promote|move|change|give|support)\\b/.test(q);
   if(hasIf){
     for(const [lever, rx] of LEVERS)
       if(rx.test(q)){ const a = whatifAnswer(lever); if(a) return a; }
@@ -777,9 +929,6 @@ for(const s of PACK.suggestions){
   b.addEventListener("click", () => ask(s));
   chipsBox.appendChild(b);
 }
-addMsg("Ask anything about this app — the pages, the " +
-  "numbers, the file, saving and quarters.",
-  "bot");
 """
 
 
@@ -856,6 +1005,49 @@ def _fact_pack_cached(tenant_id: str, role: str) -> dict:
     return build_fact_pack(frames, models, role)
 
 
+def _enrich_counts_pack(pack: dict, frames: dict) -> dict:
+    """Add the wording fields the widget needs to a
+    counts-only pack (built in upload_model, which
+    carries only the counts): period, split, columns,
+    how-to answers, saving, and plain starter
+    questions — so counts-only mode still answers
+    how-to and saving questions."""
+    df = frames["df"]
+    pack = dict(pack)
+    pack["has_how"] = _has_how(df)
+    pack["years_text"] = _years_text(df)
+    pack["split_text"] = _split_text(df)
+    pack["columns_text"] = _columns_text(df)
+    pack["howto"] = _howto_answers(frames)
+    pack["saving_answer"] = pack["howto"]["saving"]
+    gate = ("under 10 voluntary leavers, because "
+            "this file says how people left and the "
+            "prediction is learned from the voluntary "
+            "leavers"
+            if _has_how(df) else "under 10 leavers")
+    pack["counts_line"] = (
+        "This file is too small to work chances of "
+        "leaving out from — under 50 people, or "
+        + gate + " — so the pages show the counts "
+        "from the file only.\
+\
+"
+        "No chances of leaving are shown, because "
+        "there are not enough people in the file to "
+        "work them out honestly.")
+    pack["suggestions"] = [
+        "What pages are there?",
+        "How do I upload a people file?",
+        "How does saving work?",
+        "What does High Risk mean?",
+    ]
+    pack["fallback_opening"] = (
+        "I can answer anything about this app — the "
+        "pages, uploading, saving and quarters, and "
+        "the counts in this file. Try one of these:")
+    return pack
+
+
 def render_chat_widget(frames: dict, models: dict, role: str) -> None:
     """Render the floating chat for the current tenant + role.
 
@@ -879,7 +1071,9 @@ def render_chat_widget(frames: dict, models: dict, role: str) -> None:
             # the file's counts, and the widget answers from
             # them (the JS countsAnswer).
             from . import upload_model
-            pack = upload_model.counts_fact_pack(frames, role)
+            pack = _enrich_counts_pack(
+                upload_model.counts_fact_pack(frames, role),
+                frames)
         elif frames.get("upload_mode"):
             # The active dataset is the uploaded file: build
             # the pack from these frames directly — the cached
