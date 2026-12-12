@@ -632,6 +632,7 @@ def render_survival_curves(frames: dict) -> None:
             "The statistics point to why people leave: "
             "these lines are counted patterns across the "
             "file, group by group.",
+            "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
             "Applying a group pattern to one person is an "
             "assumption about that person, not a known "
             "reason they would leave.",
@@ -662,6 +663,7 @@ def render_survival_curves(frames: dict) -> None:
             "The statistics point to why people leave: "
             "these lines are counted patterns across the "
             "file, group by group.",
+            "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
             "Applying a group pattern to one person is an "
             "assumption about that person, not a known "
             "reason they would leave.",

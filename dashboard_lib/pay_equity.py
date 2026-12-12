@@ -288,7 +288,8 @@ def _render_pay_and_leaving(df: pd.DataFrame,
     left_words = "left voluntarily" if voluntary else "left"
     st.subheader("Salary and why people left")
     pieces = [
-        "The statistics point to why people leave.",
+        "The statistics point to why people leave. "
+        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
         "Applying a counted pattern across the file to "
         "one person is an assumption about that person, "
         "not a known reason they left or would leave.",

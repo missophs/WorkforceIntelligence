@@ -201,7 +201,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         "the next 12 months.")
     st.markdown(
         "**Where the pattern comes from.** The statistics "
-        "point to why people leave.\n\n"
+        "point to why people leave. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
         f"The pattern is counted across the file, over "
         f"{years_clause(df)}: everyone who left "
         f"voluntarily, everyone who stayed, and what the "

@@ -363,6 +363,7 @@ def render_roi_calculator(frames, models=None):
         "The statistics point to why people leave: every "
         "change is worked out from counted patterns "
         "across the file.\n\n"
+        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
         "Each change works the real people still here "
         "whom it touches out again. It changes one "
         "column in their row in the file and works out "

@@ -382,7 +382,8 @@ function reasonsColumnLine(){
     "file alongside the counted patterns.";
 }
 const STATISTICS_LINE = PACK.statistics_line ||
-  ("The statistics point to why: counted patterns " +
+  ("The statistics point to why. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. " +
+  "Counted patterns " +
   "across the file — everyone who left compared " +
   "with everyone who stayed, and what the leavers " +
   "had in common in the columns the file carries.");
@@ -431,7 +432,7 @@ const HOWTO_FALLBACK = {
     "salary among the people in that group in " +
     "this file, counted from the Monthly pay " +
     "column.",
-  prediction: "The statistics point to why.\\n\\n" +
+  prediction: "The statistics point to why. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\\n\\n" +
     "The people file has one row per person, and " +
     "the app counts patterns across those rows: " +
     "everyone who left, everyone who stayed, and " +
@@ -439,7 +440,10 @@ const HOWTO_FALLBACK = {
     "columns the file carries.\\n\\nApplying that " +
     "pattern to one person is an assumption, not " +
     "a known reason they will leave.",
-  saving: "One people file, saved once a year, " +
+  saving: "One saved people file for each year. " +
+    "Save the same year again whenever the file " +
+    "changes — the newer file replaces the older " +
+    "one. It is saved " +
     "in the cloud, privately. Only people " +
     "invited by name can sign in, and everyone " +
     "invited sees everything. Quarters come from " +
