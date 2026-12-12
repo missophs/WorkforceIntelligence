@@ -242,6 +242,53 @@ def _split_text(df: pd.DataFrame) -> str:
     return text
 
 
+def _split_counts(df: pd.DataFrame) -> dict | None:
+    """Voluntary / involuntary / blank counts among the
+    leavers in ``df``, or None where the file does not
+    say how people left (Dec 12, 2026: wherever a
+    voluntary figure appears, the involuntary side
+    appears beside it)."""
+    if not _has_how(df) or "LeftKind" not in df.columns:
+        return None
+    leavers = df[df["Attrition"] == 1]
+    vol = int((leavers["LeftKind"] == "Voluntary").sum())
+    invol = int((leavers["LeftKind"] == "Involuntary").sum())
+    if not vol and not invol:
+        return None
+    return {"voluntary": vol, "involuntary": invol,
+            "blank": int(len(leavers)) - vol - invol}
+
+
+def _split_sentence(df: pd.DataFrame, people: int,
+                    where: str = "") -> str:
+    """One plain sentence splitting a group's leavers
+    voluntary / involuntary, with each count as a
+    percentage of the group — or the plain no-split
+    sentence where the file does not say how."""
+    split = _split_counts(df)
+    if split is None:
+        return ("This file has no How they left column, "
+                "so leavers cannot be split into "
+                "voluntary and involuntary here.")
+    vol_pct = (split["voluntary"] / people * 100
+               if people else 0.0)
+    invol_pct = (split["involuntary"] / people * 100
+                 if people else 0.0)
+    text = (
+        f"Of those leavers{where}, "
+        f"{split['voluntary']:,} left voluntarily "
+        f"({vol_pct:.1f}% of the group) and "
+        f"{split['involuntary']:,} left involuntarily "
+        f"({invol_pct:.1f}%), from the How they left "
+        f"column.")
+    if split["blank"]:
+        text += (
+            f" For {split['blank']:,} leavers the How "
+            f"they left column is blank, so they are in "
+            f"the total but in neither count.")
+    return text
+
+
 def _year_entries(df: pd.DataFrame) -> list[dict]:
     if "ExitYear" not in df.columns:
         return []
@@ -632,6 +679,7 @@ def _counts_answer(frames: dict) -> str:
         .sort_values(ascending=False))
     top_dept = str(by_dept.index[0]) if len(by_dept) else ""
     top_left = int(by_dept.iloc[0]) if len(by_dept) else 0
+    top_sub = df[(labels == top_dept).to_numpy()]
     return (
         f"**This file holds {total:,} people, and "
         f"{left:,} have left ({share:.1f}% of "
@@ -651,7 +699,10 @@ def _counts_answer(frames: dict) -> str:
         f"The department with the most leavers is "
         f"{top_dept}, with {top_left:,} people "
         f"gone, counted from the Department and "
-        f"Left columns.\n\n"
+        f"Left columns. "
+        + _split_sentence(top_sub, len(top_sub),
+                          where=f" in {top_dept}")
+        + "\n\n"
         + _counts_only_line(df))
 
 
@@ -921,6 +972,7 @@ def _dept_answer(frames: dict, dept_name: str) -> str:
         f"divided by everyone in the department, "
         f"and the leavers counted are the people "
         f"who left {_period_phrase(df)}.\n\n"
+        + _split_sentence(sub, n) + "\n\n"
         f"About {expected:.0f} more people there "
         f"are expected to leave{vol} in the next "
         f"12 months — that adds up the chance of "
@@ -1676,6 +1728,15 @@ def _stay_answer(frames: dict) -> str:
     total = len(leavers)
     first_year = int((leavers["YearsAtCompany"] == 0).sum())
     first_two = int((leavers["YearsAtCompany"] <= 1).sum())
+    early = leavers[leavers["YearsAtCompany"] <= 1]
+    early_split = _split_counts(early.assign(
+        Attrition=1)) if len(early) else None
+    early_line = (
+        f"Of those {first_two:,} early leavers, "
+        f"{early_split['voluntary']:,} left voluntarily "
+        f"and {early_split['involuntary']:,} left "
+        f"involuntarily, from the How they left "
+        f"column.\n\n" if early_split else "")
     return (
         f"**The middle Years at company figure in "
         f"this file is {median_years:.1f} years.**\n\n"
@@ -1694,7 +1755,8 @@ def _stay_answer(frames: dict) -> str:
         f"their first year alone, counted from "
         f"the Years at company column.\n\n"
         f"{_split_text(df)}\n\n"
-        f"The first two years are where keeping "
+        + early_line
+        + f"The first two years are where keeping "
         f"people is won or lost.\n\n"
         + _stay_research_line()
     )
@@ -2052,10 +2114,17 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
         sub, sub_risk = df[mask], risk[mask]
         left = int(sub["Attrition"].sum())
         driver_text = _dept_reason_text(df, sub)
+        _split = _split_counts(sub)
         departments.append({
             "name": str(dept_name),
             "people": int(len(sub)),
             "left": left,
+            "voluntary": (_split["voluntary"]
+                          if _split else None),
+            "involuntary": (_split["involuntary"]
+                            if _split else None),
+            "blank_how": (_split["blank"]
+                          if _split else None),
             "pct": (left / len(sub) * 100) if len(sub) else 0.0,
             "expected": float(sub_risk.loc[sub["Attrition"] == 0, "AttritionProb1Yr"].sum()),
             "money": float(money_by_dept[dept_name]),
@@ -2145,6 +2214,9 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
     # Staying / leaving early (the _stay_answer definitions:
     # first year = leavers with YearsAtCompany 0).
     leavers = df[df["Attrition"] == 1]
+    _early = leavers[leavers["YearsAtCompany"] <= 1]
+    _early_split = (_split_counts(_early.assign(Attrition=1))
+                    if len(_early) else None)
     pack["stay"] = {
         "median_years": float(np.median(df["YearsAtCompany"])),
         "period_phrase": _period_phrase(df),
@@ -2152,6 +2224,10 @@ def build_fact_pack(frames: dict, models: dict, role: str) -> dict:
         "total_leavers": int(len(leavers)),
         "first_year": int((leavers["YearsAtCompany"] == 0).sum()),
         "first_two": int((leavers["YearsAtCompany"] <= 1).sum()),
+        "early_voluntary": (_early_split["voluntary"]
+                            if _early_split else None),
+        "early_involuntary": (_early_split["involuntary"]
+                              if _early_split else None),
     }
 
     # Top reasons (the _reasons_answer computation): the

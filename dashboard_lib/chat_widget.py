@@ -452,6 +452,24 @@ function howtoAnswer(topic){
 
 // --- answer families (same routing order as the Python answerer;
 // every answer leads with its conclusion)
+function splitSentence(vol, invol, blank, people, where){
+  if(vol === null || vol === undefined)
+    return "This file has no How they left column, " +
+      "so leavers cannot be split into voluntary " +
+      "and involuntary here.";
+  let out = "Of those leavers" + (where || "") + ", " +
+    vol.toLocaleString("en-US") + " left voluntarily (" +
+    (people ? (vol / people * 100).toFixed(1) : "0.0") +
+    "% of the group) and " +
+    invol.toLocaleString("en-US") +
+    " left involuntarily (" +
+    (people ? (invol / people * 100).toFixed(1) : "0.0") +
+    "%), from the How they left column.";
+  if(blank) out += " For " + blank.toLocaleString("en-US") +
+    " leavers the How they left column is blank, so " +
+    "they are in the total but in neither count.";
+  return out;
+}
 function deptAnswer(d){
   const rel = d.pct > PACK.company_pct + 0.5
     ? "losing people faster than the company as a whole"
@@ -469,7 +487,10 @@ function deptAnswer(d){
     (PACK.period_phrase
       ? ", and the leavers counted are the people " +
         "who left " + PACK.period_phrase : "") +
-    ".\\n\\nAbout " + Math.round(d.expected) +
+    ".\\n\\n" +
+    splitSentence(d.voluntary, d.involuntary,
+                  d.blank_how, d.people) +
+    "\\n\\nAbout " + Math.round(d.expected) +
     " more are expected to leave" + VOL +
     " in the next 12 months — that adds up the " +
     "chance of leaving" + VOL + " of everyone " +
@@ -692,6 +713,16 @@ function stayAnswer(){
     "their first year alone, counted from the Years " +
     "at company column.\\n\\n" +
     (s.split_text ? s.split_text + "\\n\\n" : "") +
+    (s.early_voluntary !== null &&
+     s.early_voluntary !== undefined
+      ? "Of those " +
+        s.first_two.toLocaleString("en-US") +
+        " early leavers, " +
+        s.early_voluntary.toLocaleString("en-US") +
+        " left voluntarily and " +
+        s.early_involuntary.toLocaleString("en-US") +
+        " left involuntarily, from the How they left " +
+        "column.\\n\\n" : "") +
     "The first two years are where keeping people is won or " +
     "lost.\\n\\nWhy employees stay — published research says " +
     "people stay for: " + (PACK.stay_factors || []).join("; ") +
@@ -822,7 +853,13 @@ function countsAnswer(){
     c.top_dept + ", with " +
     c.top_dept_left.toLocaleString("en-US") +
     " people gone, counted from the Department " +
-    "and Left columns.\\n\\n" + PACK.counts_line;
+    "and Left columns. " +
+    splitSentence(c.top_dept_voluntary,
+                  c.top_dept_involuntary,
+                  c.top_dept_blank_how,
+                  c.top_dept_people,
+                  " in " + c.top_dept) +
+    "\\n\\n" + PACK.counts_line;
   return out;
 }
 function answer(qRaw){

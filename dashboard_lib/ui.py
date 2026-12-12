@@ -143,6 +143,9 @@ def sortable_table(table: pd.DataFrame) -> None:
         if "percentage" in str(col).lower():
             config[col] = st.column_config.NumberColumn(
                 format="%.1f%%")
+        elif "money" in str(col).lower() or "$" in str(col):
+            config[col] = st.column_config.NumberColumn(
+                format="$%,.0f")
         else:
             config[col] = st.column_config.NumberColumn(
                 format="%,d")

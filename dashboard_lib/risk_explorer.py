@@ -1548,6 +1548,13 @@ def department_figures(frames: dict, dept_name: str) -> dict:
         ]
         vol = (sub_df["VoluntaryExit"] if "VoluntaryExit" in sub_df
                else sub_df["Attrition"])
+        has_kind = ("LeftKind" in sub_df.columns and bool(
+            ((sub_df["Attrition"] == 1)
+             & (sub_df["LeftKind"].astype(str) != "")).any()))
+        invol = ((sub_df["Attrition"] == 1)
+                 & (sub_df["LeftKind"] == "Involuntary")
+                 ).astype(float) \
+            if "LeftKind" in sub_df.columns else vol * 0
         for label, m in bands:
             n = int(m.sum())
             if not n:
@@ -1555,7 +1562,12 @@ def department_figures(frames: dict, dept_name: str) -> dict:
             split.append({
                 "band": label, "people": n,
                 "share_pct": n / len(sub_df) * 100,
-                "left_pct": float(vol[m].mean()) * 100})
+                "left_pct": float(vol[m].mean()) * 100,
+                "vol_left": int(vol[m].sum()),
+                "invol_left": (int(invol[m].sum())
+                               if has_kind else None),
+                "invol_pct": (float(invol[m].mean()) * 100
+                              if has_kind else None)})
     return {
         "headcount": int(len(cur_df)),
         "high_risk": int((cur_risk["RiskTier"] == "High Risk").sum()),
@@ -1763,16 +1775,33 @@ def _render_department_view(frames: dict, models: dict) -> None:
         f"no fair count can be made.\n\n"
         f"The percentage-of-the-department column is each "
         f"group's share of everyone who has been in the "
-        f"department. The last column is the percentage "
-        f"of each group who actually left voluntarily.\n\n"
+        f"department. The last columns are how many of "
+        f"each group actually left voluntarily and how "
+        f"many left involuntarily, each as a count and "
+        f"a percentage of the group.\n\n"
         f"People leave managers: this table is the first "
         f"place to look.")
+    _has_kind = split[0].get("invol_left") is not None
     table = pd.DataFrame({
         "Their manager": [x["band"] for x in split],
         "People": [int(x["people"]) for x in split],
         "Percentage of everyone who has been in the "
         "department": [float(x["share_pct"]) for x in split],
+        "Left voluntarily": [int(x["vol_left"])
+                             for x in split],
         "Percentage of that group who left voluntarily": [
             float(x["left_pct"]) for x in split],
+        **({
+            "Left involuntarily": [
+                int(x["invol_left"]) for x in split],
+            "Percentage of that group who left "
+            "involuntarily": [
+                float(x["invol_pct"]) for x in split],
+        } if _has_kind else {}),
     })
+    if not _has_kind:
+        st.markdown(
+            "This file has no How they left column with "
+            "values in it, so leavers cannot be split "
+            "into voluntary and involuntary here.")
     sortable_table(table)
