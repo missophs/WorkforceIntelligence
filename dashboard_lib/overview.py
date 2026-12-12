@@ -842,21 +842,45 @@ def _render_risk_tier_legend(
         "Everyone in the file is put in a group by their "
         "percentage. Each row shows how many people are "
         "in the group, that count as a percentage of "
-        "everyone in the file, the percentage of the "
-        "group who actually left voluntarily, and the "
-        "group's average predicted chance.\n\n"
+        "everyone in the file, how many of the group "
+        "actually left voluntarily and how many left "
+        "involuntarily, each as a count and a percentage "
+        "of the group, and the group's average predicted "
+        "chance.\n\n"
         "All of it is counted from the file, over "
         + (years_label
            or "every year in the file together")
         + ".")
     # Aggregate per tier. Using a fixed reindex keeps the table in High → Low
     # order regardless of the alphabetical sort the groupby would default to.
+    _vol_col = ("VoluntaryExit" if "VoluntaryExit" in risk
+                else "EventObserved"
+                if "EventObserved" in risk else "Attrition")
+    _has_kind = (
+        ("LeftKind" in risk.columns and bool(
+            ((risk["Attrition"] == 1)
+             & (risk["LeftKind"].astype(str) != "")).any()))
+        or (_vol_col == "EventObserved"
+            and int(risk["Attrition"].sum())
+            > int(risk["EventObserved"].sum())))
+    _work = risk.copy()
+    _work["_vol"] = _work[_vol_col].astype(float)
+    if "LeftKind" in risk.columns and _has_kind:
+        _work["_invol"] = (
+            (_work["Attrition"] == 1)
+            & (_work["LeftKind"] == "Involuntary")
+        ).astype(float)
+    else:
+        _work["_invol"] = (
+            _work["Attrition"].astype(float) - _work["_vol"])
     summary = (
-        risk.groupby("RiskTier")
+        _work.groupby("RiskTier")
         .agg(
             count=("RiskTier", "size"),
-            actual=(("VoluntaryExit" if "VoluntaryExit" in risk
-                     else "Attrition"), "mean"),
+            actual=("_vol", "mean"),
+            vol_left=("_vol", "sum"),
+            invol_actual=("_invol", "mean"),
+            invol_left=("_invol", "sum"),
             avg_pred=("AttritionProb1Yr", "mean"),
         )
         .reindex(["High Risk", "Moderate Risk", "Low Risk"])
@@ -881,15 +905,32 @@ def _render_risk_tier_legend(
                 summary["count"] / total * 100).map(
                 "{:.1f}%".format
             ),
-            "Percentage who left voluntarily": (
+            ("Left voluntarily" if _has_kind
+             else "People who left"): summary[
+                "vol_left"].astype(int).map("{:,}".format),
+            ("Percentage who left voluntarily" if _has_kind
+             else "Percentage who left"): (
                 summary["actual"] * 100).map(
                 "{:.1f}%".format
             ),
+            **({
+                "Left involuntarily": summary[
+                    "invol_left"].astype(int).map(
+                    "{:,}".format),
+                "Percentage who left involuntarily": (
+                    summary["invol_actual"] * 100).map(
+                    "{:.1f}%".format),
+            } if _has_kind else {}),
             "Average predicted chance": (summary["avg_pred"] * 100).map(
                 "{:.1f}%".format
             ),
         }
     )
+    if not _has_kind:
+        st.markdown(
+            "This file has no How they left column with "
+            "values in it, so this table cannot split "
+            "leavers into voluntary and involuntary.")
     # ``hide_index=True`` keeps the table reading as a definition lookup
     # rather than a queryable dataframe.
     st.dataframe(table, hide_index=True, use_container_width=True)
@@ -917,31 +958,61 @@ def segment_breakdown(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
     """
     onehot_cols = [c for c in df.columns if c.startswith(f"{prefix}_")]
     if not onehot_cols:
-        return pd.DataFrame(columns=["group", "mean", "size"])
+        return pd.DataFrame(columns=[
+            "group", "mean", "size", "left", "invol_left",
+            "invol_mean", "has_kind"])
     label = df[onehot_cols].idxmax(axis=1).str.replace(
         f"{prefix}_", "", regex=False)
     basis = (df["VoluntaryExit"] if "VoluntaryExit" in df
              else df["Attrition"])
+    # The involuntary side (Dec 12, 2026), where the file
+    # says how people left: counted only among the
+    # leavers in the frame on screen, so a picked period
+    # counts that period's involuntary leavers. No How
+    # they left values: has_kind False, no split claimed.
+    has_kind = ("LeftKind" in df.columns and bool(
+        ((df["Attrition"] == 1)
+         & (df["LeftKind"].astype(str) != "")).any()))
+    invol = ((df["Attrition"] == 1)
+             & (df["LeftKind"] == "Involuntary")).astype(float) \
+        if "LeftKind" in df.columns else basis * 0
     agg = (
-        pd.DataFrame({"group": label, "Attrition": basis})
-        .groupby("group")["Attrition"]
-        .agg(["mean", "size"])
+        pd.DataFrame({"group": label, "Attrition": basis,
+                      "invol": invol})
+        .groupby("group")
+        .agg(mean=("Attrition", "mean"),
+             size=("Attrition", "size"),
+             left=("Attrition", "sum"),
+             invol_left=("invol", "sum"),
+             invol_mean=("invol", "mean"))
         .reset_index()
     )
+    agg["left"] = agg["left"].astype(int)
+    agg["invol_left"] = agg["invol_left"].astype(int)
+    agg["has_kind"] = has_kind
     agg = agg.sort_values(
         ["mean", "group"], ascending=[False, True])
     return agg.reset_index(drop=True)
 
 
 def _segment_detail_text(name: str, share_pct: float, people: int,
-                         left: int, kind: str = "group") -> str:
+                         left: int, kind: str = "group",
+                         invol_left: int | None = None,
+                         invol_pct: float | None = None) -> str:
     """The line a bar click pins under a segment chart, in
     full: how many of the group's people left voluntarily,
-    out of how many people in the group altogether."""
-    return (
+    out of how many people in the group altogether — and,
+    where the file says how people left, how many left
+    involuntarily beside it (Dec 12, 2026)."""
+    text = (
         f"{name} — {left:,} of the {people:,} people in this "
         f"{kind} left voluntarily — {share_pct:.1f}%."
     )
+    if invol_left is not None:
+        text += (
+            f" {invol_left:,} left involuntarily — "
+            f"{invol_pct or 0.0:.1f}%.")
+    return text
 
 
 def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
@@ -968,6 +1039,13 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
     counts = [int(n) for n in agg["size"]]
     lefts = [int(round(float(m) * int(n)))
              for m, n in zip(agg["mean"], agg["size"])]
+    has_kind = bool("has_kind" in agg.columns
+                    and len(agg) and agg["has_kind"].iloc[0])
+    invol_lefts = ([int(n) for n in agg["invol_left"]]
+                   if has_kind else [None] * len(names))
+    invol_shares = (
+        [round(float(m) * 100, 1) for m in agg["invol_mean"]]
+        if has_kind else [None] * len(names))
     max_share = max(shares) if shares else 0.0
     kind = "department" if title.lower() == "department" else "job role"
     data = [
@@ -976,12 +1054,17 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
             "groupName": name,
             "people": count,
             "left": left,
+            "involLeft": invol_left,
+            "involPct": invol_share,
             "kind": kind,
             "detail": _segment_detail_text(
-                name, share, count, left, kind),
+                name, share, count, left, kind,
+                invol_left, invol_share),
             "itemStyle": {"color": CHART_ACCENT},
         }
-        for name, share, count, left in zip(names, shares, counts, lefts)
+        for name, share, count, left, invol_left, invol_share
+        in zip(names, shares, counts, lefts,
+               invol_lefts, invol_shares)
     ]
     return {
         "animation": True,
@@ -1012,11 +1095,19 @@ def _segment_echarts_options(agg: pd.DataFrame, title: str) -> dict:
         "tooltip": {
             "trigger": "item",
             "formatter": js_fn(
-                "function (p) { var d = p.data; return d.groupName "
-                "+ '<br/>' + d.left.toLocaleString('en-US') + ' of the ' "
-                "+ d.people.toLocaleString('en-US') + ' people in this ' "
-                "+ d.kind + ' left voluntarily — ' "
-                "+ d.value.toFixed(1) + '%'; }"
+                "function (p) { var d = p.data; var out = "
+                "d.groupName + '<br/>' + "
+                "d.left.toLocaleString('en-US') + ' of the ' + "
+                "d.people.toLocaleString('en-US') + "
+                "' people in this ' + d.kind + "
+                "' left voluntarily — ' + "
+                "d.value.toFixed(1) + '%'; "
+                "if (d.involLeft !== null && "
+                "d.involLeft !== undefined) { out += '<br/>' + "
+                "d.involLeft.toLocaleString('en-US') + "
+                "' left involuntarily — ' + "
+                "d.involPct.toFixed(1) + '%'; } "
+                "return out; }"
             ),
         },
         "xAxis": {
@@ -1403,7 +1494,8 @@ def _render_segment_breakdowns(df: pd.DataFrame,
         direction_line(
             "Hover over a bar — or click it — to see exactly "
             "how many of that department's people left "
-            "voluntarily, out of how many people.")
+            "voluntarily and how many left involuntarily, "
+            "out of how many people.")
         height_px = int(max(280, 36 * len(dept_agg) + 90))
         components.html(
             _segment_echarts_document(
@@ -1437,8 +1529,9 @@ def _render_segment_breakdowns(df: pd.DataFrame,
     group_heading("By job role")
     direction_line(
         "Hover over a bar — or click it — to see exactly how "
-        "many of that job role's people left voluntarily, "
-        "out of how many people.")
+        "many of that job role's people left voluntarily "
+        "and how many left involuntarily, out of how "
+        "many people.")
     height_px = int(max(280, 36 * len(agg) + 90))
     components.html(
         _segment_echarts_document(
@@ -1665,38 +1758,68 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
     The department piece above (percentage bars / year-by-year
     views, item 10) shows the same departments visually; this
     table gives the exact numbers behind the percentage view —
-    how many people each department has, how many left
-    voluntarily, and the percentage — sorted worst first, with
-    the whole-company line at the bottom for comparison.
+    how many people each department has, how many left,
+    split voluntary / involuntary where the file says how
+    people left (Dec 12, 2026), and the percentages —
+    sorted worst first, with the whole-company line at the
+    bottom for comparison. ``df`` is the picked period's
+    frame where a period is picked, so every count here
+    is that period's count.
     """
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     if not dept_cols:
         return
-    # Reconstruct the department label from the one-hot columns, as in the
-    # segment charts above.
     label = df[dept_cols].idxmax(axis=1).str.replace("Department_", "", regex=False)
     basis = (df["VoluntaryExit"] if "VoluntaryExit" in df
              else df["Attrition"])
+    has_kind = ("LeftKind" in df.columns and bool(
+        (df["LeftKind"].astype(str) != "").any()))
+    invol = ((df["Attrition"] == 1)
+             & (df["LeftKind"] == "Involuntary")).astype(float) \
+        if "LeftKind" in df.columns else basis * 0
     agg = (
-        pd.DataFrame({"Department": label, "Attrition": basis})
-        .groupby("Department")["Attrition"]
-        .agg(people="size", left="sum")
+        pd.DataFrame({"Department": label, "vol": basis,
+                      "invol": invol,
+                      "total": df["Attrition"]})
+        .groupby("Department")
+        .agg(people=("vol", "size"), left=("vol", "sum"),
+             invol_left=("invol", "sum"),
+             total_left=("total", "sum"))
         .reset_index()
     )
     agg["turnover"] = agg["left"] / agg["people"] * 100
+    agg["invol_turnover"] = (
+        agg["invol_left"] / agg["people"] * 100)
     agg = agg.sort_values("turnover", ascending=False)
 
-    # Quarter column (Melissa, Dec 11, 2026): when the
-    # file carries the quarter each person left and a
-    # year is picked, each department splits into its
-    # quarters within that year, so the quarters are
-    # visible in the table itself and add up to the
-    # year's leavers. A picked quarter shows that
-    # quarter alone.
     quarters = (_quarter_rows(picked)
                 if _has_quarter_column(df) else None)
     total_people = int(len(df))
     total_left = int(basis.sum())
+    total_invol = int(invol.sum())
+    total_all = int(df["Attrition"].sum())
+    unrecorded_all = total_all - total_left - total_invol
+
+    def _row(department, people, vol_n, invol_n, all_n,
+             quarter=None):
+        row = {"Department": department}
+        if quarter is not None:
+            row["Quarter"] = quarter
+        row["People"] = int(people)
+        if has_kind:
+            row["People who left"] = int(all_n)
+            row["Left voluntarily"] = int(vol_n)
+            row["Left involuntarily"] = int(invol_n)
+            row["Percentage who left voluntarily"] = (
+                vol_n / max(int(people), 1) * 100)
+            row["Percentage who left involuntarily"] = (
+                invol_n / max(int(people), 1) * 100)
+        else:
+            row["People who left"] = int(all_n)
+            row["Percentage who left"] = (
+                all_n / max(int(people), 1) * 100)
+        return row
+
     if quarters:
         exit_q = pd.to_numeric(df["ExitQuarter"],
                                errors="coerce")
@@ -1704,67 +1827,41 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
         for _, r in agg.iterrows():
             in_dept = label == r["Department"]
             for q in quarters:
-                left_q = int(basis[in_dept
-                                   & (exit_q == q)].sum())
-                rows.append({
-                    "Department": r["Department"],
-                    "Quarter": f"Q{q}",
-                    "People": int(r['people']),
-                    "People who left voluntarily": left_q,
-                    "Percentage who left voluntarily":
-                        left_q / max(int(r['people']), 1) * 100,
-                })
-            unrecorded = int(basis[in_dept
-                                   & exit_q.isna()].sum())
-            if unrecorded:
-                rows.append({
-                    "Department": r["Department"],
-                    "Quarter": "Quarter not recorded",
-                    "People": int(r['people']),
-                    "People who left voluntarily": unrecorded,
-                    "Percentage who left voluntarily":
-                        unrecorded / max(int(r['people']), 1) * 100,
-                })
+                mask = in_dept & (exit_q == q)
+                rows.append(_row(
+                    r["Department"], r["people"],
+                    int(basis[mask].sum()),
+                    int(invol[mask].sum()),
+                    int(df.loc[mask, "Attrition"].sum()),
+                    quarter=f"Q{q}"))
+            mask = in_dept & exit_q.isna()
+            if int(df.loc[mask, "Attrition"].sum()):
+                rows.append(_row(
+                    r["Department"], r["people"],
+                    int(basis[mask].sum()),
+                    int(invol[mask].sum()),
+                    int(df.loc[mask, "Attrition"].sum()),
+                    quarter="Quarter not recorded"))
         for q in quarters:
-            left_q = int(basis[exit_q == q].sum())
-            rows.append({
-                "Department":
-                    "All departments (whole company)",
-                "Quarter": f"Q{q}",
-                "People": total_people,
-                "People who left voluntarily": left_q,
-                "Percentage who left voluntarily":
-                    left_q / max(total_people, 1) * 100,
-            })
+            mask = exit_q == q
+            rows.append(_row(
+                "All departments (whole company)",
+                total_people, int(basis[mask].sum()),
+                int(invol[mask].sum()),
+                int(df.loc[mask, "Attrition"].sum()),
+                quarter=f"Q{q}"))
         table = pd.DataFrame(rows)
     else:
-        table = pd.DataFrame(
-            {
-                "Department": agg["Department"],
-                "People": agg["people"].astype(int),
-                "People who left voluntarily": agg["left"].astype(int),
-                "Percentage who left voluntarily": agg["turnover"],
-            }
-        )
-        # Whole-company line, kept at the bottom rather
-        # than sorted in with the departments, so it
-        # reads as the comparison figure.
-        total_row = pd.DataFrame(
-            {
-                "Department": ["All departments (whole company)"],
-                "People": [total_people],
-                "People who left voluntarily": [total_left],
-                "Percentage who left voluntarily": [
-                    total_left / total_people * 100
-                ],
-            }
-        )
-        table = pd.concat([table, total_row],
-                          ignore_index=True)
+        rows = [
+            _row(r["Department"], r["people"], r["left"],
+                 r["invol_left"], r["total_left"])
+            for _, r in agg.iterrows()
+        ]
+        rows.append(_row(
+            "All departments (whole company)", total_people,
+            total_left, total_invol, total_all))
+        table = pd.DataFrame(rows)
 
-    # The snapshot table starts hidden (Dec 9 fix round, D4):
-    # the chart comes first; the table is there on demand,
-    # behind a plain control that says what it opens.
     with st.expander(
             "Click here to see a snapshot of department sizes "
             "and who left"):
@@ -1781,16 +1878,40 @@ def _render_department_turnover(df: pd.DataFrame, tenant: dict,
             + "\n\n**People** is everyone employed in "
             "that department then, people still here "
             "included."
-            + "\n\n**People who left voluntarily** is "
-            "how many of them left voluntarily"
-            + (f" in {period_label}" if period_label else "")
-            + ". The percentage is that count divided by "
-            "the department's people."
+            + ("\n\n**People who left** is everyone in "
+               "the department who left"
+               + (f" in {period_label}" if period_label
+                  else "")
+               + ". **Left voluntarily** and **left "
+               "involuntarily** split them by how they "
+               "left, from the How they left column. "
+               "Each percentage is that count divided by "
+               "the department's people."
+               + (f" For {unrecorded_all:,} "
+                  f"{'person' if unrecorded_all == 1 else 'people'} "
+                  "who left, the How they left column is "
+                  "blank, so voluntary plus involuntary "
+                  "is that many short of people who left."
+                  if unrecorded_all > 0 else
+                  " Left voluntarily plus left "
+                  "involuntarily adds up to people who "
+                  "left in every row.")
+               if has_kind else
+               "\n\n**People who left** is how many of "
+               "them left"
+               + (f" in {period_label}" if period_label
+                  else "")
+               + ". The percentage is that count divided "
+               "by the department's people. This file "
+               "has no How they left column with values "
+               "in it, so leavers cannot be split into "
+               "voluntary and involuntary here.")
             + "\n\nDepartments are sorted with the "
             "highest percentage at the top. The "
             "whole-company line at the bottom is the same "
             "figures for everyone employed then.")
         sortable_table(table)
+
 
 def _early_leaver_selection(df: pd.DataFrame):
     """Which leavers the Leaving early snapshot counts.
@@ -1873,10 +1994,11 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         "before finishing their first year. 1 means they "
         "left in their second year, so 0 or 1 together "
         "means within the first two years.\n\n"
-        "Voluntary and involuntary departures are "
-        "together here. Each percentage under the cards "
-        "is that count divided by everyone who left in "
-        "the period shown.\n\n"
+        "Each percentage under the cards is that count "
+        "divided by everyone who left in the period "
+        "shown. Where the file says how people left, "
+        "the split into voluntary and involuntary is "
+        "shown under the cards and in the table.\n\n"
         "Early leavers are the most expensive kind: the "
         "company has paid to hire and train them but "
         "barely had their work in return.")
@@ -1887,6 +2009,21 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         return
     first_year = int((leavers["YearsAtCompany"] == 0).sum())
     first_two = int((leavers["YearsAtCompany"] <= 1).sum())
+    has_kind = ("LeftKind" in leavers.columns and bool(
+        (leavers["LeftKind"].astype(str) != "").any()))
+    vol_n = int((leavers["LeftKind"] == "Voluntary").sum()) \
+        if has_kind else 0
+    invol_n = int(
+        (leavers["LeftKind"] == "Involuntary").sum()) \
+        if has_kind else 0
+    early_vol = int((
+        (leavers["YearsAtCompany"] <= 1)
+        & (leavers["LeftKind"] == "Voluntary")).sum()) \
+        if has_kind else 0
+    early_invol = int((
+        (leavers["YearsAtCompany"] <= 1)
+        & (leavers["LeftKind"] == "Involuntary")).sum()) \
+        if has_kind else 0
 
     c1, c2, c3 = st.columns(3)
     c1.metric("People who left", f"{total_leavers:,}")
@@ -1902,6 +2039,23 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         f"{first_two / total_leavers * 100:.1f}% of the "
         f"people who left in the period shown",
     )
+    if has_kind:
+        _blank = total_leavers - vol_n - invol_n
+        st.markdown(
+            f"Of the {total_leavers:,} people who left in "
+            f"the period shown, {vol_n:,} left voluntarily "
+            f"and {invol_n:,} left involuntarily, from "
+            f"the How they left column"
+            + (f"; for {_blank:,} the column is blank."
+               if _blank else ".")
+            + f" Of the {first_two:,} who left within "
+            f"two years, {early_vol:,} left voluntarily "
+            f"and {early_invol:,} left involuntarily.")
+    else:
+        st.markdown(
+            "This file has no How they left column with "
+            "values in it, so these counts cannot be "
+            "split into voluntary and involuntary.")
 
     dept_cols = [c for c in df.columns if c.startswith("Department_")]
     if not dept_cols:
@@ -1913,12 +2067,18 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
             "Department": label,
             "Attrition": leavers["Attrition"],
             "YearsAtCompany": leavers["YearsAtCompany"],
+            "vol": ((leavers["LeftKind"] == "Voluntary")
+                    .astype(int) if has_kind else 0),
+            "invol": ((leavers["LeftKind"] == "Involuntary")
+                      .astype(int) if has_kind else 0),
         }
     )
     agg = (
         work.groupby("Department")
         .agg(
             left=("Attrition", "size"),
+            vol_left=("vol", "sum"),
+            invol_left=("invol", "sum"),
             first_year=("YearsAtCompany", lambda s: int((s == 0).sum())),
             first_two=("YearsAtCompany", lambda s: int((s <= 1).sum())),
         )
@@ -1949,6 +2109,12 @@ def _render_leaving_early(df: pd.DataFrame) -> None:
         {
             "Department": agg["Department"],
             "People who left": agg["left"].astype(int),
+            **({
+                "Left voluntarily":
+                    agg["vol_left"].astype(int),
+                "Left involuntarily":
+                    agg["invol_left"].astype(int),
+            } if has_kind else {}),
             "Left in first year": agg["first_year"].astype(int),
             "Left within two years": agg["first_two"].astype(int),
             "Percentage of leavers who left within two years":
@@ -2053,6 +2219,12 @@ def group_leaving_table(df: pd.DataFrame,
                         (kinds == "Voluntary").sum())
                     row["Involuntary"] = int(
                         (kinds == "Involuntary").sum())
+                    row["Percentage who left voluntarily"] = (
+                        row["Voluntary"]
+                        / max(int(r["size"]), 1) * 100)
+                    row["Percentage who left involuntarily"] = (
+                        row["Involuntary"]
+                        / max(int(r["size"]), 1) * 100)
                 rows.append(row)
     if "GenderLabel" in df.columns and "RaceLabel" in df.columns:
         combo = df["RaceLabel"].astype(str) + " " + df[
@@ -2091,6 +2263,12 @@ def group_leaving_table(df: pd.DataFrame,
                         (kinds == "Voluntary").sum())
                     row["Involuntary"] = int(
                         (kinds == "Involuntary").sum())
+                    row["Percentage who left voluntarily"] = (
+                        row["Voluntary"]
+                        / max(int(r["size"]), 1) * 100)
+                    row["Percentage who left involuntarily"] = (
+                        row["Involuntary"]
+                        / max(int(r["size"]), 1) * 100)
                 rows.append(row)
     return pd.DataFrame(rows)
 
@@ -2149,8 +2327,14 @@ def _render_who_left_by_group(df: pd.DataFrame,
         "does not carry."
         + ("\n\nThe Voluntary and Involuntary columns "
            "split each group's leavers by how they left, "
-           "from the file's How they left column."
-           if _has_split else "")
+           "from the file's How they left column, and "
+           "the two percentage columns beside them are "
+           "those counts divided by everyone employed "
+           "in the group then."
+           if _has_split else
+           "\n\nThis file has no How they left column "
+           "with values in it, so leavers cannot be "
+           "split into voluntary and involuntary here.")
         + "\n\nThese are real outcomes counted from the "
         "file. The Fairness Audit page separately checks "
         "whether the *predictions* treat every group "

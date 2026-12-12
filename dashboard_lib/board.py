@@ -39,7 +39,7 @@ from .skyline import prepare_buildings, skyline_html
 from . import storage as _storage
 from .ui import (
     count_up_metric, direction_line, echarts_timeline, info_card,
-    js_fn, noticed_box,
+    js_fn, noticed_box, sortable_table,
 )
 
 REPLACEMENT_MULTIPLIER = 1.0
@@ -380,23 +380,43 @@ def skyline_data(df: pd.DataFrame, risk: pd.DataFrame) -> list[dict]:
     annual = df["MonthlyIncome"].to_numpy(dtype=float) * 12
     prob = risk["AttritionProb1Yr"].to_numpy(dtype=float)
     current = (df["Attrition"] != 1).to_numpy()
+    has_kind = ("LeftKind" in df and bool(
+        ((df["Attrition"] == 1)
+         & (df["LeftKind"].astype(str) != "")).any()))
     voluntary = ((df["Attrition"] == 1)
                  & (df.get("LeftKind", "") == "Voluntary")) \
         if "LeftKind" in df else (df["Attrition"] == 1)
+    involuntary = ((df["Attrition"] == 1)
+                   & (df.get("LeftKind", "") == "Involuntary")) \
+        if "LeftKind" in df else (df["Attrition"] == 1) & False
     frame = pd.DataFrame({
         "Department": dept,
         "at_risk": np.where(current, prob, 0.0) * annual
         * REPLACEMENT_MULTIPLIER,
         "left": voluntary.astype(float),
+        "invol_left": involuntary.astype(float),
+        "total_left": (df["Attrition"] == 1).astype(float),
     })
     agg = (frame.groupby("Department")
            .agg(dollars=("at_risk", "sum"), rate=("left", "mean"),
-                people=("left", "size"), left=("left", "sum"))
+                people=("left", "size"), left=("left", "sum"),
+                invol_left=("invol_left", "sum"),
+                total_left=("total_left", "sum"))
            .sort_values("dollars", ascending=False))
     return [
         {"name": str(name), "dollars": float(row["dollars"]),
          "rate": float(row["rate"]), "people": int(row["people"]),
-         "left": int(row["left"])}
+         "left": int(row["left"]),
+         "vol_left": int(row["left"]) if has_kind else None,
+         "invol_left": (int(row["invol_left"])
+                        if has_kind else None),
+         "invol_rate": (float(row["invol_left"] / row["people"])
+                        if has_kind and row["people"] else None),
+         "total_left": int(row["total_left"]),
+         "unrecorded_left": (
+             int(row["total_left"] - row["left"]
+                 - row["invol_left"]) if has_kind else None),
+         "has_kind": has_kind}
         for name, row in agg.iterrows()
     ]
 
@@ -1472,14 +1492,19 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         rate * annual[stayers].sum() * RANGE_HIGH_MULTIPLIER)
 
     if "How they left" in frame:
-        vol_left = left & (frame["How they left"].map(left_kind)
-                           == "Voluntary")
+        kinds = frame["How they left"].map(left_kind)
+        vol_left = left & (kinds == "Voluntary")
+        invol_left = left & (kinds == "Involuntary")
+        has_kind = bool((vol_left | invol_left).any())
     else:
         vol_left = left
+        invol_left = left & False
+        has_kind = False
     dept_frame = pd.DataFrame({
         "Department": frame["Department"].astype(str),
         "annual": annual, "left": left.astype(float),
         "vol_left": vol_left.astype(float),
+        "invol_left": invol_left.astype(float),
     })
     departments = []
     for name, sub in dept_frame.groupby("Department"):
@@ -1492,7 +1517,15 @@ def file_numbers(frame: pd.DataFrame) -> dict:
             "name": str(name), "people": d_people,
             "left": d_left,
             "vol_left": int(sub["vol_left"].sum()),
+            "invol_left": int(sub["invol_left"].sum()),
+            "unrecorded_left": int(
+                d_left - sub["vol_left"].sum()
+                - sub["invol_left"].sum()) if has_kind else 0,
+            "has_kind": has_kind,
             "rate": float(d_rate),
+            "invol_rate": float(
+                sub["invol_left"].sum() / d_people
+                if d_people else 0.0),
             "dollars": float(d_rate * d_stayers["annual"].sum()
                              * REPLACEMENT_MULTIPLIER),
         })
@@ -1670,6 +1703,104 @@ def file_numbers(frame: pd.DataFrame) -> dict:
         "has_quarters": bool(quarters),
         "has_quarter_column": "Quarter left" in frame,
     }
+
+
+def department_figures(frame: pd.DataFrame,
+                       year: int | None = None,
+                       quarter: int | None = None) -> list[dict]:
+    """Per-department leaver figures for the picked period
+    (Melissa, Dec 12, 2026: add people who left
+    involuntarily — "they're going to want to see that").
+
+    No pick: every year in the file together, exactly the
+    departments :func:`file_numbers` already counts. A
+    picked year (or quarter of it): People is everyone
+    employed in the department then — people still here
+    plus everyone who left in that period or later, the
+    same denominator the People page uses — and the
+    leaver counts are only the people who left in the
+    picked period, split voluntary / involuntary from
+    the How they left column where the file carries
+    values in it. Leavers whose How they left cell is
+    blank are counted as unrecorded, so voluntary +
+    involuntary + unrecorded = people who left. With no
+    How they left values, ``has_kind`` is False and no
+    split is claimed. The money at risk applies the
+    period's voluntary leaving rate (or the leaving
+    rate, where the file does not say how) to one year
+    of salary for everyone still in the department."""
+    if year is None:
+        return file_numbers(frame)["departments"]
+    pay = pd.to_numeric(frame["Monthly pay"],
+                        errors="coerce").fillna(0.0)
+    annual = pay * 12
+    left = _left_mask(frame["Left"])
+    year_left = (pd.to_numeric(frame["Year left"],
+                               errors="coerce")
+                 if "Year left" in frame else None)
+    if year_left is None:
+        return file_numbers(frame)["departments"]
+    if quarter is None:
+        in_period = left & (year_left == year)
+        employed_then = (~left) | (left & (year_left >= year))
+    else:
+        quarter_of = (
+            frame["Quarter left"].map(
+                lambda v: parse_quarter(v) or np.nan)
+            if "Quarter left" in frame
+            else pd.Series([np.nan] * len(frame),
+                           index=frame.index))
+        in_period = (left & (year_left == year)
+                     & (quarter_of == quarter))
+        employed_then = (~left) | (left & (
+            (year_left > year)
+            | ((year_left == year)
+               & (quarter_of >= quarter))))
+    if "How they left" in frame:
+        kinds = frame["How they left"].map(left_kind)
+        vol_left = in_period & (kinds == "Voluntary")
+        invol_left = in_period & (kinds == "Involuntary")
+        has_kind = bool(
+            (left & (kinds != "")).any())
+    else:
+        vol_left = in_period
+        invol_left = in_period & False
+        has_kind = False
+    dept_frame = pd.DataFrame({
+        "Department": frame["Department"].astype(str),
+        "annual": annual,
+        "employed": employed_then.astype(float),
+        "stayer": (~left).astype(float),
+        "left": in_period.astype(float),
+        "vol_left": vol_left.astype(float),
+        "invol_left": invol_left.astype(float),
+    })
+    departments = []
+    for name, sub in dept_frame.groupby("Department"):
+        d_people = int(sub["employed"].sum())
+        d_left = int(sub["left"].sum())
+        d_rate = (float(sub["vol_left"].sum()) / d_people
+                  if d_people else 0.0)
+        stayer_pay = float(
+            sub.loc[sub["stayer"] == 1, "annual"].sum())
+        departments.append({
+            "name": str(name), "people": d_people,
+            "left": d_left,
+            "vol_left": int(sub["vol_left"].sum()),
+            "invol_left": int(sub["invol_left"].sum()),
+            "unrecorded_left": int(
+                d_left - sub["vol_left"].sum()
+                - sub["invol_left"].sum()) if has_kind else 0,
+            "has_kind": has_kind,
+            "rate": float(d_rate),
+            "invol_rate": float(
+                sub["invol_left"].sum() / d_people
+                if d_people else 0.0),
+            "dollars": float(d_rate * stayer_pay
+                             * REPLACEMENT_MULTIPLIER),
+        })
+    departments.sort(key=lambda d: -d["dollars"])
+    return departments
 
 
 def file_noticed_bullets(frame: pd.DataFrame,
@@ -2433,7 +2564,7 @@ def render_board_view(frames: dict, role: str = "hr",
             "for that person."
         )
 
-    _render_file_sections(parsed, sel_year)
+    _render_file_sections(parsed, sel_year, sel_quarter)
 
 
 def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
@@ -2785,13 +2916,28 @@ def _render_saving_controls(parsed: dict | None,
 
 
 def _render_file_sections(parsed: dict,
-                          sel_year: int | None = None) -> None:
+                          sel_year: int | None = None,
+                          sel_quarter: int | None = None) -> None:
     """The uploaded file's evidence sections: the department
     skyline + table, and the trend from Year left where the
-    file carries it."""
+    file carries it. The department buildings and table
+    follow the sidebar year/quarter pick (Dec 12, 2026):
+    a picked period counts only that period's leavers,
+    split voluntary / involuntary where the file says
+    how people left."""
     fn = parsed["numbers"]
+    departments = department_figures(
+        parsed["frame"], sel_year, sel_quarter)
     st.subheader("Where the money is at risk")
     _vol = bool(fn.get("left_split"))
+    if sel_year is None:
+        _period_words = "every year in the file together"
+    elif sel_quarter is not None:
+        _period_words = quarter_label(sel_year, sel_quarter)
+    else:
+        _period_words = str(sel_year)
+    _unrecorded = sum(d["unrecorded_left"]
+                      for d in departments)
     st.markdown(
         "This is a prediction about the next 12 months, not "
         "people who already left. Each building is a "
@@ -2799,38 +2945,82 @@ def _render_file_sections(parsed: dict,
         "replacement money at risk there. It is worked out "
         "from the past: the department's "
         + ("voluntary leaving rate (people who left "
-           "voluntarily divided by everyone in the department, "
-           "counted from the file) "
+           "voluntarily divided by everyone employed in "
+           "the department then, counted from the file) "
            if _vol else
            "leaving rate (people marked as left divided by "
-           "everyone in the department, counted from the file) ")
-        + "applied to one year of salary for everyone still "
-        "in that department. This is what the money looks "
-        "like if the department keeps losing people at the "
-        "same rate as in the file and nothing changes; if "
-        "fewer people leave, the money is less. It is an "
+           "everyone employed in the department then, "
+           "counted from the file) ")
+        + f"in {_period_words}, applied to one year of "
+        "salary for everyone still in that department. "
+        "This is what the money looks like if the "
+        "department keeps losing people at the same rate "
+        "as in the file and nothing changes; if fewer "
+        "people leave, the money is less. It is an "
         "assumption about next year, not a promise. Orange "
-        "marks the department "
-        "losing the biggest percentage of its people"
+        "marks the department losing the biggest "
+        "percentage of its people"
         + (" to voluntary departures." if _vol else ".")
-        + " The table under the buildings carries the same "
-        "figures as numbers: people in the department, people "
-        "marked as left, the percentage who left"
-        + (" voluntarily" if _vol else "")
-        + ", and the money at risk.")
+        + "\n\nThe table under the buildings carries the "
+        "same figures as numbers, for "
+        + _period_words + ": people employed in the "
+        "department then, people who left"
+        + (", how many of them left voluntarily and how "
+           "many left involuntarily (from the How they "
+           "left column), the percentage who left "
+           "voluntarily and the percentage who left "
+           "involuntarily \u2014 each count divided by the "
+           "people employed in the department then"
+           if _vol else
+           " and the percentage who left \u2014 that count "
+           "divided by the people employed in the "
+           "department then. This file has no How they "
+           "left column with values in it, so the table "
+           "cannot split leavers into voluntary and "
+           "involuntary and shows everyone who left "
+           "together")
+        + ", and the money at risk."
+        + (f"\n\nFor {_unrecorded:,} "
+           f"{'person' if _unrecorded == 1 else 'people'} "
+           "who left in this period, the How they left "
+           "column is blank, so voluntary plus "
+           "involuntary is that many short of people "
+           "who left."
+           if _vol and _unrecorded else
+           ("\n\nLeft voluntarily plus left "
+            "involuntarily adds up to people who left "
+            "in every row." if _vol else "")))
     direction_line("Click a building to see its figures.")
-    skyline_html(prepare_buildings(fn["departments"]))
-    table = pd.DataFrame({
-        "Department": [d["name"] for d in fn["departments"]],
-        "People": [f"{d['people']:,}" for d in fn["departments"]],
-        "People who left": [
-            f"{d['left']:,}" for d in fn["departments"]],
-        "Percentage who left voluntarily": [
-            f"{d['rate'] * 100:.1f}%" for d in fn["departments"]],
-        "Replacement money at risk": [
-            f"${d['dollars']:,.0f}" for d in fn["departments"]],
-    })
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    skyline_html(prepare_buildings(departments))
+    if _vol:
+        table = pd.DataFrame({
+            "Department": [d["name"] for d in departments],
+            "People": [d["people"] for d in departments],
+            "People who left": [d["left"]
+                                for d in departments],
+            "Left voluntarily": [d["vol_left"]
+                                 for d in departments],
+            "Left involuntarily": [d["invol_left"]
+                                   for d in departments],
+            "Percentage who left voluntarily": [
+                d["rate"] * 100 for d in departments],
+            "Percentage who left involuntarily": [
+                d["invol_rate"] * 100 for d in departments],
+            "Replacement money at risk": [
+                round(d["dollars"]) for d in departments],
+        })
+    else:
+        table = pd.DataFrame({
+            "Department": [d["name"] for d in departments],
+            "People": [d["people"] for d in departments],
+            "People who left": [d["left"]
+                                for d in departments],
+            "Percentage who left": [
+                d["rate"] * 100 for d in departments],
+            "Replacement money at risk": [
+                round(d["dollars"]) for d in departments],
+        })
+    sortable_table(table)
 
     if fn["trend"] is not None:
         st.divider()
@@ -2861,22 +3051,37 @@ def _render_file_sections(parsed: dict,
         _wrapped_explanation(
             "The same figures as a table, one row for each "
             "year: people employed during the year, people "
-            "who left, and the percentage who left. "
+            "who left"
+            + (", how many of them left voluntarily and "
+               "how many left involuntarily (from the How "
+               "they left column),"
+               if _vol else
+               " — this file has no How they left column "
+               "with values in it, so leavers cannot be "
+               "split into voluntary and involuntary here")
+            + " and the percentage who left. "
             "**Click this** to open the year-by-year table:")
         with st.expander("Year-by-year table — click to open"):
+            _entries = fn.get("year_entries") or {}
             ttable = pd.DataFrame({
-                "Year": trend["Year"].astype(int).map(str),
+                "Year": trend["Year"].astype(int),
                 "People employed during the year": trend[
-                    "Employed during the year"].astype(int)
-                    .map("{:,}".format),
+                    "Employed during the year"].astype(int),
                 "People who left": trend[
-                    "Left during the year"].astype(int)
-                    .map("{:,}".format),
-                "Percentage who left": trend["Turnover"].map(
-                    "{:.1f}%".format),
+                    "Left during the year"].astype(int),
+                **({
+                    "Left voluntarily": [
+                        int(_entries.get(int(y), {}).get(
+                            "voluntary") or 0)
+                        for y in trend["Year"]],
+                    "Left involuntarily": [
+                        int(_entries.get(int(y), {}).get(
+                            "involuntary") or 0)
+                        for y in trend["Year"]],
+                } if _vol else {}),
+                "Percentage who left": trend["Turnover"],
             })
-            st.dataframe(ttable, hide_index=True,
-                         use_container_width=True)
+            sortable_table(ttable)
     quarters = fn.get("quarters") or {}
     if quarters:
         # Item 2 (Dec 11): the quarterly table is likewise
@@ -2899,22 +3104,25 @@ def _render_file_sections(parsed: dict,
         rows = []
         for (year, quarter) in sorted(quarters):
             entry = quarters[(year, quarter)]
-            rows.append({
+            row = {
                 "Quarter": quarter_label(year, quarter),
-                "People who left": f"{entry['count']:,}",
-                "Voluntary": (
-                    f"{entry['voluntary']:,}"
-                    if entry["voluntary"] is not None
-                    else "Not in the file"),
-                "Involuntary": (
-                    f"{entry['involuntary']:,}"
-                    if entry["involuntary"] is not None
-                    else "Not in the file"),
-                "Replacement cost": f"${entry['cost']:,.0f}",
-            })
+                "People who left": int(entry["count"]),
+            }
+            if entry["voluntary"] is not None:
+                row["Left voluntarily"] = int(
+                    entry["voluntary"])
+                row["Left involuntarily"] = int(
+                    entry["involuntary"])
+            row["Replacement money"] = round(entry["cost"])
+            rows.append(row)
+        if not _vol:
+            st.markdown(
+                "This file has no How they left column "
+                "with values in it, so the quarterly "
+                "table shows everyone who left together, "
+                "with no voluntary/involuntary split.")
         with st.expander("Quarterly table — click to open"):
-            st.dataframe(pd.DataFrame(rows), hide_index=True,
-                         use_container_width=True)
+            sortable_table(pd.DataFrame(rows))
 
 def _card_body_html(sentences: list[str]) -> str:
     """Card body HTML for findings sentences.

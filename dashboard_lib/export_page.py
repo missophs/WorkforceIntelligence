@@ -396,11 +396,19 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
             "Department": [r["name"] for r in rows],
             "People in department": [r["people"]
                                      for r in rows],
-            "People who left voluntarily": [r["left"]
-                                            for r in rows],
+            "People who left": [r["total_left"]
+                                for r in rows],
+            "Left voluntarily": [r["vol_left"]
+                                 for r in rows],
+            "Left involuntarily": [r["invol_left"]
+                                   for r in rows],
             "Percentage of the department who left "
             "voluntarily (%)": [
                 round(r["rate"] * 100, 1) for r in rows],
+            "Percentage of the department who left "
+            "involuntarily (%)": [
+                round((r["invol_rate"] or 0.0) * 100, 1)
+                for r in rows],
             "Replacement money at risk over the next "
             "12 months ($)": [
                 round(r["dollars"]) for r in rows],
@@ -443,10 +451,16 @@ def group_tables_frame(frames: dict) -> pd.DataFrame:
         "Voluntary": "Left voluntarily",
         "Involuntary": "Left involuntarily",
         "Percentage who left": "Percentage who left (%)",
+        "Percentage who left voluntarily":
+            "Percentage who left voluntarily (%)",
+        "Percentage who left involuntarily":
+            "Percentage who left involuntarily (%)",
     })
-    if "Percentage who left (%)" in out:
-        out["Percentage who left (%)"] = out[
-            "Percentage who left (%)"].round(1)
+    for col in ("Percentage who left (%)",
+                "Percentage who left voluntarily (%)",
+                "Percentage who left involuntarily (%)"):
+        if col in out:
+            out[col] = out[col].round(1)
     return out
 
 
@@ -646,11 +660,25 @@ def _counts_department_frame(frames: dict) -> pd.DataFrame:
     out."""
     df = frames["df"]
     labels = _department_labels(df)
+    has_kind = ("LeftKind" in df.columns and bool(
+        ((df["Attrition"] == 1)
+         & (df["LeftKind"].astype(str) != "")).any()))
     agg = (
-        pd.DataFrame({"Department": labels,
-                      "Attrition": df["Attrition"]})
-        .groupby("Department")["Attrition"]
-        .agg(people="size", left="sum")
+        pd.DataFrame({
+            "Department": labels,
+            "Attrition": df["Attrition"],
+            "vol": ((df["Attrition"] == 1)
+                    & (df["LeftKind"] == "Voluntary")
+                    ).astype(int) if has_kind else 0,
+            "invol": ((df["Attrition"] == 1)
+                      & (df["LeftKind"] == "Involuntary")
+                      ).astype(int) if has_kind else 0,
+        })
+        .groupby("Department")
+        .agg(people=("Attrition", "size"),
+             left=("Attrition", "sum"),
+             vol_left=("vol", "sum"),
+             invol_left=("invol", "sum"))
         .reset_index())
     agg["pct"] = agg["left"] / agg["people"] * 100
     agg = agg.sort_values("pct", ascending=False)
@@ -658,6 +686,19 @@ def _counts_department_frame(frames: dict) -> pd.DataFrame:
         "Department": agg["Department"],
         "People in department": agg["people"].astype(int),
         "People who left": agg["left"].astype(int),
+        **({
+            "Left voluntarily": agg["vol_left"].astype(int),
+            "Left involuntarily":
+                agg["invol_left"].astype(int),
+            "Percentage of the department who left "
+            "voluntarily (%)": (
+                agg["vol_left"] / agg["people"] * 100
+            ).round(1),
+            "Percentage of the department who left "
+            "involuntarily (%)": (
+                agg["invol_left"] / agg["people"] * 100
+            ).round(1),
+        } if has_kind else {}),
         "Percentage of the department who left (%)":
             agg["pct"].round(1),
     })
@@ -702,13 +743,25 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         st.markdown(
             "One row per department: how many people "
             "are in the department in this file, how "
-            "many of them left, and the percentage of "
-            "the department who left — the people who "
-            "left in the department divided by "
-            "everyone in the department.\n\n"
+            "many of them left"
+            + (", how many left voluntarily and how "
+               "many left involuntarily, and each of "
+               "those counts as a percentage of the "
+               "department"
+               if has_how else
+               " and the percentage of the department "
+               "who left — the people who left in the "
+               "department divided by everyone in the "
+               "department. This file has no How they "
+               "left column, so leavers cannot be split "
+               "into voluntary and involuntary")
+            + ".\n\n"
             "Counted straight from the file's rows: "
             "department from the Department column, "
-            "leaving from the Left column. The "
+            "leaving from the Left column"
+            + (", and how they left from the How they "
+               "left column" if has_how else "")
+            + ". The "
             "leavers counted are the people who left "
             + _period_phrase(df) + "."
         )
@@ -786,17 +839,25 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
     st.markdown(
         "One row per department: how many people are "
         "in the department, how many of them left"
-        + vol + ", the percentage of the department "
-        "who left" + vol + " — those leavers divided "
-        "by everyone in the department — and the "
-        "replacement money at risk over the next 12 "
-        "months.\n\n"
+        + (", how many left voluntarily and how many "
+           "left involuntarily, each of those counts "
+           "as a percentage of the department — those "
+           "leavers divided by everyone in the "
+           "department —"
+           if has_how else
+           ", the percentage of the department who "
+           "left — those leavers divided by everyone "
+           "in the department —")
+        + " and the replacement money at risk over "
+        "the next 12 months.\n\n"
         "The counts come from the Department and Left "
         "columns"
-        + (", with voluntary counted from the How "
-           "they left column" if has_how else
+        + (", with voluntary and involuntary counted "
+           "from the How they left column" if has_how else
            "; this file has no How they left column, "
-           "so the counts count everyone who left")
+           "so the counts count everyone who left and "
+           "cannot be split into voluntary and "
+           "involuntary")
         + ". The leavers counted are the people who "
         "left " + _period_phrase(df) + ".\n\n"
         "The money adds up, for everyone still here "

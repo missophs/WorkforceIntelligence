@@ -1081,6 +1081,16 @@ def counts_fact_pack(frames: dict, role: str) -> dict:
     }).groupby("Department")["left"].sum().sort_values(
         ascending=False)
     top_dept = str(leavers.index[0]) if len(leavers) else ""
+    _has_kind = ("LeftKind" in df.columns and bool(
+        ((df["Attrition"] == 1)
+         & (df["LeftKind"].astype(str) != "")).any()))
+    _top_mask = (labels == top_dept) & (df["Attrition"] == 1)
+    top_vol = int((
+        _top_mask & (df["LeftKind"] == "Voluntary")).sum()) \
+        if _has_kind else None
+    top_invol = int((
+        _top_mask & (df["LeftKind"] == "Involuntary")).sum()) \
+        if _has_kind else None
     return {
         "role": role,
         "counts_only": True,
@@ -1102,6 +1112,12 @@ def counts_fact_pack(frames: dict, role: str) -> dict:
             "top_dept": top_dept,
             "top_dept_left": (int(leavers.iloc[0])
                               if len(leavers) else 0),
+            "top_dept_voluntary": top_vol,
+            "top_dept_involuntary": top_invol,
+            "top_dept_people": int((labels == top_dept).sum()),
+            "top_dept_blank_how": (
+                int(leavers.iloc[0]) - top_vol - top_invol
+                if _has_kind and len(leavers) else None),
         },
     }
 
@@ -1152,23 +1168,56 @@ def render_counts_page(frames: dict) -> None:
     st.subheader("Who left, by department")
     from .board import _department_labels
     labels = _department_labels(df)
+    has_kind = ("LeftKind" in df.columns and bool(
+        ((df["Attrition"] == 1)
+         & (df["LeftKind"].astype(str) != "")).any()))
     agg = (
-        pd.DataFrame({"Department": labels,
-                      "Attrition": df["Attrition"]})
-        .groupby("Department")["Attrition"]
-        .agg(people="size", left="sum")
+        pd.DataFrame({
+            "Department": labels,
+            "Attrition": df["Attrition"],
+            "vol": ((df["Attrition"] == 1)
+                    & (df["LeftKind"] == "Voluntary")
+                    ).astype(int) if has_kind else 0,
+            "invol": ((df["Attrition"] == 1)
+                      & (df["LeftKind"] == "Involuntary")
+                      ).astype(int) if has_kind else 0,
+        })
+        .groupby("Department")
+        .agg(people=("Attrition", "size"),
+             left=("Attrition", "sum"),
+             vol_left=("vol", "sum"),
+             invol_left=("invol", "sum"))
         .reset_index())
     agg["pct"] = agg["left"] / agg["people"] * 100
     agg = agg.sort_values("pct", ascending=False)
     st.markdown(
         "Each row counts the people in that department in "
-        "the file, how many of them left, and the "
-        "percentage of the department who left.")
+        "the file, how many of them left"
+        + (", how many left voluntarily and how many "
+           "left involuntarily (from the How they left "
+           "column), and each of those counts as a "
+           "percentage of the department."
+           if has_kind else
+           ", and the percentage of the department who "
+           "left. This file has no How they left column "
+           "with values in it, so leavers cannot be "
+           "split into voluntary and involuntary here."))
     from .ui import sortable_table
     sortable_table(pd.DataFrame({
         "Department": agg["Department"],
         "People in department": agg["people"].astype(int),
         "People who left": agg["left"].astype(int),
+        **({
+            "Left voluntarily": agg["vol_left"].astype(int),
+            "Left involuntarily":
+                agg["invol_left"].astype(int),
+            "Percentage of the department who left "
+            "voluntarily":
+                agg["vol_left"] / agg["people"] * 100,
+            "Percentage of the department who left "
+            "involuntarily":
+                agg["invol_left"] / agg["people"] * 100,
+        } if has_kind else {}),
         "Percentage of the department who left": agg["pct"],
     }))
 

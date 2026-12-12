@@ -912,7 +912,16 @@ def _render_parity_section(risk: pd.DataFrame,
         "in the group, one row per person, including "
         "people who have already left.",
         f"**{actual_heading}** is counted from the "
-        "file.",
+        "file."
+        + (" **Left voluntarily** and **left "
+           "involuntarily** are the counts behind it, "
+           "split by how people left, and the "
+           "involuntary percentage beside them is that "
+           "count divided by everyone in the group."
+           if voluntary else
+           " This file has no How they left column, "
+           "so leavers cannot be split into voluntary "
+           "and involuntary here."),
         f"**{predicted_heading}** is the average of "
         "each person's percentage chance of "
         f"{_leaving_words(voluntary)} within one year.",
@@ -926,12 +935,31 @@ def _render_parity_section(risk: pd.DataFrame,
         f"{DISPARITY_FLAG:.2f} times the lowest group's, "
         "that is flagged for a closer look.",
     ]))
+    _has_kind = voluntary and (
+        ("LeftKind" in risk.columns and bool(
+            ((risk["Attrition"] == 1)
+             & (risk["LeftKind"].astype(str) != "")).any()))
+        or int(risk["Attrition"].sum())
+        > int(risk[_actual_col(risk)].sum()))
+    _work = risk.copy()
+    _work["_vol"] = _work[_actual_col(risk)].astype(float)
+    if "LeftKind" in risk.columns and _has_kind:
+        _work["_invol"] = (
+            (_work["Attrition"] == 1)
+            & (_work["LeftKind"] == "Involuntary")
+        ).astype(float)
+    else:
+        _work["_invol"] = (
+            _work["Attrition"].astype(float) - _work["_vol"])
     for group_col, fixed_values, label in _present_groupings(risk):
         agg = (
-            risk.groupby(group_col)
+            _work.groupby(group_col)
             .agg(
                 n=("Attrition", "size"),
-                ActualAttrRate=(_actual_col(risk), "mean"),
+                ActualAttrRate=("_vol", "mean"),
+                vol_left=("_vol", "sum"),
+                invol_rate=("_invol", "mean"),
+                invol_left=("_invol", "sum"),
                 MeanPredProb=("AttritionProb1Yr", "mean"),
                 HighRiskRate=("RiskTier", lambda s: (s == "High Risk").mean()),
             )
@@ -974,7 +1002,18 @@ def _render_parity_section(risk: pd.DataFrame,
         display = pd.DataFrame({
             label: agg[group_col].map(_display_group),
             "People": agg["n"].astype(int),
+            **({
+                "Left voluntarily":
+                    agg["vol_left"].astype(int),
+                "Left involuntarily":
+                    agg["invol_left"].astype(int),
+            } if _has_kind else {}),
             actual_heading: agg["ActualAttrRate"] * 100,
+            **({
+                "Percentage who left involuntarily at "
+                "any point in the file":
+                    agg["invol_rate"] * 100,
+            } if _has_kind else {}),
             predicted_heading: agg["MeanPredProb"] * 100,
             "Percentage in High Risk group":
                 agg["HighRiskRate"] * 100,
