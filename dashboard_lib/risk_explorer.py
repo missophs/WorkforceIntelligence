@@ -255,6 +255,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         pushes.append(
             f"A salary below typical pay for {basis} "
             f"(typical pay is the middle, or median, salary "
+            f"a year "
             f"among people at that "
             f"{'job level' if basis == 'their job level' else 'department'} "
             f"in this file, people still here and people "
@@ -748,7 +749,11 @@ def _render_employee_header(frames: dict, emp_id: int,
         second.append(
             f"**Benefits cost:** "
             f"${float(emp_row['BenefitsCost']):,.0f} a year")
-    salary = f"**Salary:** ${float(emp_row['MonthlyIncome']):,.0f} a month"
+    salary = (f"**Salary:** "
+              f"${float(emp_row['MonthlyIncome']) * 12:,.0f} a year")
+    if "Bonus" in emp_row.index:
+        salary += (f"  •  **Bonus:** "
+                   f"${float(emp_row['Bonus'] or 0):,.0f} a year")
     vs_typical = salary_vs_typical_text(emp_row, df)
     if vs_typical:
         salary += f" — {vs_typical}"

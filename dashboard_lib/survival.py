@@ -317,10 +317,15 @@ def _split_explainer(choice: str, df, upload_mode=None) -> str:
                         else "Department")
         pieces = [
             "The Monthly pay column in the file holds each "
-            "person's salary.",
+            "person's salary a year (the column times 12)."
+            + (" Where the file has a Bonus column, "
+               "salary plus bonus is compared with "
+               "typical pay."
+               if "Bonus" in df.columns else ""),
             f"The {basis_column} column in the file says "
             f"each person's {basis}.",
-            f"Typical pay is the middle salary for a {basis}: "
+            f"Typical pay is the middle salary a year for "
+            f"a {basis}: "
             f"half the people at that {basis} earn more and "
             "half earn less.",
             f"Everyone in the file at that {basis} is worked out "

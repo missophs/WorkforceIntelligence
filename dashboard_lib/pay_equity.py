@@ -51,9 +51,17 @@ def pay_fix_numbers(df: pd.DataFrame) -> dict:
     """
     current = df[df["Attrition"] != 1] if "Attrition" in df else df
     below_mid = current[current["CompaRatio"] < 1.0]
-    monthly_gap = below_mid["BandMidpoint"] - below_mid["MonthlyIncome"]
+    # BandMidpoint is typical pay a year in monthly
+    # equivalent; where the file has a Bonus column,
+    # salary plus bonus is compared with typical pay.
+    _bonus_m = (below_mid["Bonus"] / 12.0
+                if "Bonus" in below_mid else 0.0)
+    monthly_gap = (below_mid["BandMidpoint"]
+                   - below_mid["MonthlyIncome"] - _bonus_m)
     cost = float((monthly_gap * 12).sum())
-    payroll = float((current["MonthlyIncome"] * 12).sum())
+    payroll = float((current["MonthlyIncome"] * 12).sum()
+                    + (current["Bonus"].sum()
+                       if "Bonus" in current else 0.0))
     pct = cost / payroll * 100 if payroll else 0.0
     return {
         "cost": cost,
@@ -119,8 +127,8 @@ def _typical_words(context: dict) -> list[str]:
     basis = context["basis"]
     if context["upload"]:
         return [
-            f"Typical pay means the middle Monthly pay of "
-            f"the people at that {basis} in this file.",
+            f"Typical pay means the middle salary a year "
+            f"of the people at that {basis} in this file.",
             f"Half the people at that {basis} earn more "
             "than it, and half earn less.",
             f"Everyone in the file at that {basis} is "
@@ -168,8 +176,13 @@ def render_pay_equity(frames: dict) -> None:
         f"typical pay for their {basis}.")
     pieces = [
         _years_line(df),
-        "Each person's salary comes from the Monthly pay "
-        "column in the file, one row per person.",
+        "Each person's salary a year comes from the "
+        "Monthly pay column in the file (times 12), "
+        "one row per person."
+        + (" Where the file has a Bonus column, "
+           "salary plus bonus is compared with "
+           "typical pay."
+           if "Bonus" in df.columns else ""),
         f"Each person's {basis} comes from the "
         f"{basis_column} column in the file.",
         "Whether someone is still here or has left "
@@ -242,11 +255,14 @@ def _render_band_position(df: pd.DataFrame,
         "still here.",
         "Still here means the Left column in the file "
         "does not mark them as left.",
-        "How it is worked out: each person still here has "
-        "their Monthly pay in the file compared with "
-        f"typical pay for their {basis}.",
+        "How it is worked out: each person still here "
+        "has their salary a year"
+        + (" plus bonus" if "Bonus" in df.columns else "")
+        + f" compared with typical pay for their {basis}.",
         "This counts the people still here whose "
-        "Monthly pay is under that typical figure.",
+        "salary a year"
+        + (" plus bonus" if "Bonus" in df.columns else "")
+        + " is under that typical figure.",
     ]
     pieces += _typical_words(context)
     if context["upload"]:
@@ -268,7 +284,7 @@ def _render_band_position(df: pd.DataFrame,
                 pieces.append(
                     "People with no department written "
                     "are worked out together for the middle "
-                    "Monthly pay in their group, because "
+                    "salary a year in their group, because "
                     "the file does not say which "
                     "department they are in.")
     st.markdown("\n\n".join(pieces))
@@ -323,9 +339,10 @@ def _render_pay_and_leaving(df: pd.DataFrame,
             "the file when the app looks at what the "
             f"people who {left_words} had in common.")
     pieces.append(
-        "See People who left and why people might leave "
-        "for the full list, and Risk Explorer for the "
-        "columns in one person's row in the file.")
+        "See <u>People who left and why people might "
+        "leave</u> for the full list, and "
+        "<u>Risk Explorer</u> for the columns in one "
+        "person's row in the file.")
     pieces.append(
         "People still here who are paid below typical "
         f"pay for their {basis} are the first group to "

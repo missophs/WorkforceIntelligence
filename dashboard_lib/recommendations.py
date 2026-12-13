@@ -128,11 +128,14 @@ def _typical_pay_sentence(emp_row: pd.Series,
                             f"in this file, people still here "
                             f"and people who left alike — this "
                             f"file has no job level column")
-    pct = float(income) / typical * 100
+    _bonus = float(emp_row.get("Bonus", 0) or 0)
+    _total_year = float(income) * 12 + _bonus
+    pct = _total_year / (typical * 12) * 100
     return (
-        f"Their salary is ${float(income):,.0f} a month. "
+        f"Their {'salary plus bonus is' if 'Bonus' in emp_row.index else 'salary is'} "
+        f"${_total_year:,.0f} a year. "
         f"Typical pay for {basis} is "
-        f"${typical:,.0f} a month — the middle (median) "
+        f"${typical * 12:,.0f} a year — the middle (median) "
         f"salary among people at that "
         f"{'job level' if basis == 'their job level' else 'department'}"
         f"{based_on}.\n\n"
@@ -282,12 +285,13 @@ def build_recommendations(emp_row: pd.Series,
                     "headline": "Check their salary against typical "
                                 "pay for their job level",
                     "detail": (
-                        f"Their salary is ${float(income):,.0f} "
-                        f"a month, {gap_pct:.0f}% below typical "
+                        f"Their salary is "
+                        f"${float(income) * 12:,.0f} "
+                        f"a year, {gap_pct:.0f}% below typical "
                         f"pay for job level {int(job_level)} "
-                        f"(${peer_median:,.0f} a month).\n\n"
+                        f"(${peer_median * 12:,.0f} a year).\n\n"
                         f"Typical pay is the middle (median) "
-                        f"salary among the {len(peers):,} "
+                        f"salary a year among the {len(peers):,} "
                         f"people at that job level in this "
                         f"file, people still here and people "
                         f"who left alike.\n\n"

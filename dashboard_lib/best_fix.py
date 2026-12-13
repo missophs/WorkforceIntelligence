@@ -75,9 +75,12 @@ def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
         if typical:
             levers.append((
                 "pay",
-                f"Salary increase to ${typical:,.0f} a month "
-                f"— typical pay for "
-                f"{typical_pay_basis(emp_row)}"))
+                f"Salary increase to ${typical * 12:,.0f} "
+                f"a year — typical pay for "
+                f"{typical_pay_basis(emp_row)}"
+                + (" (salary plus bonus brought up to "
+                   "typical pay)"
+                   if "Bonus" in emp_row.index else "")))
         else:
             levers.append((
                 "pay",
@@ -93,7 +96,9 @@ def applicable_levers(emp_row: pd.Series) -> list[tuple[str, str]]:
             f"${richer:,.0f} a year, up from "
             f"${current:,.0f} a year"))
     if int(emp_row.get("OverTime", 0)) == 1:
-        levers.append(("overtime", "Stop the regular overtime"))
+        levers.append(("overtime",
+                      "Better work-life balance — "
+                      "stop the regular overtime"))
     team = int(emp_row.get("ManagerTeamSize", 0) or 0)
     rate = float(emp_row.get("ManagerLeaveRate", 0.0) or 0.0)
     target = float(emp_row.get("_manager_target",
@@ -114,21 +119,26 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
             group = ("people at that job level"
                      if basis == "their job level"
                      else "people in that department")
+            bonus = float(emp_row.get("Bonus", 0) or 0)
+            total_year = float(income) * 12 + bonus
             return (
-                f"Salary increase: their salary goes from "
-                f"${float(income):,.0f} to ${typical:,.0f} a "
-                f"month. ${typical:,.0f} is typical pay for "
-                f"{basis} — the middle (median) salary among "
-                f"{group} in this file, people still here "
-                f"and people who left alike.")
+                f"Salary increase: their "
+                f"{'salary plus bonus goes' if 'Bonus' in emp_row.index else 'salary goes'} "
+                f"from ${total_year:,.0f} to "
+                f"${typical * 12:,.0f} a year. "
+                f"${typical * 12:,.0f} a year is typical "
+                f"pay for {basis} — the middle (median) "
+                f"salary a year among {group} in this "
+                f"file, people still here and people who "
+                f"left alike.")
         basis = typical_pay_basis(emp_row)
         group = ("people at that job level"
                  if basis == "their job level"
                  else "people in that department")
-        return (f"Salary increase: their salary rises to "
-                f"typical pay for {basis}, the middle "
-                f"(median) salary among {group} in this "
-                f"file.")
+        return (f"Salary increase: their salary a year "
+                f"rises to typical pay for {basis}, the "
+                f"middle (median) salary a year among "
+                f"{group} in this file.")
     if lever == "benefits":
         current = float(emp_row.get("BenefitsCost", 0) or 0)
         richer = next_benefits_tier(current)
@@ -142,7 +152,8 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
                 f"how benefits are written in the file here.")
         return ""
     if lever == "overtime":
-        return ("Stop the regular overtime: their row in the file "
+        return ("Better work-life balance — stop the regular "
+                "overtime: their row in the file "
                 "changes from regular overtime to none. Good "
                 "work-life balance is a reason employees "
                 "stay; regular overtime is its opposite in "
@@ -256,7 +267,10 @@ def cox_person_fix(frames: dict, models: dict, emp_id: int) -> dict:
         changed = cox.copy()
         if lever == "pay":
             vals = df["MonthlyIncome"].copy()
-            vals.iloc[emp_id] = float(typical_pay(emp_row))
+            _bonus_m = float(emp_row.get("Bonus", 0) or 0) / 12.0
+            vals.iloc[emp_id] = max(
+                float(emp_row["MonthlyIncome"]),
+                float(typical_pay(emp_row)) - _bonus_m)
             changed = _scaled_change(changed, df, "MonthlyIncome", vals)
             vals = df["CompaRatio"].copy()
             vals.iloc[emp_id] = 1.0
