@@ -449,7 +449,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "ones a company can change.**")
         sentences.append(
             "The statistics point to why people leave. "
-            "This is a counted pattern across the file: "
+            "This is a pattern across the file: "
             "people whose manager had "
             f"already lost the most people {verb} at "
             f"{float(hi.mean()) * 100:.0f}%, against "
@@ -458,7 +458,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "are the people in each group who left, divided "
             "by everyone in the group, and the manager "
             "comes from the Manager column in the file. The "
-            "manager number is not a rating — it is counted: "
+            "manager number is not a rating — it is worked out: "
             "how many of that manager's other people "
             "actually left voluntarily, out of how many "
             "other people they had.")
@@ -466,7 +466,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         headline = "**People leave managers.**"
         sentences.append(
             "The statistics point to why people leave: "
-            "a counted pattern across the file, comparing "
+            "a pattern across the file, comparing "
             "everyone who left with everyone who stayed. "
             "Applying that pattern to one person is an "
             "assumption about that person, not a known "
@@ -477,7 +477,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             f"was {top_name.lower()}.**")
         sentences.append(
             "The statistics point to why people leave. "
-            "Counted across the file, "
+            "Looking across the file, "
             f"{top_name.lower()} separated the people who "
             f"{verb} from the people who stayed most "
             "strongly.")
@@ -524,7 +524,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "It also varies a lot by department (each "
             "percentage is the people in that department "
             "who left, divided by everyone in the "
-            "department, counted from the file): highest "
+            "department, from the rows in the file): highest "
             f"in {hi1} ({turn.loc[hi1, 'mean'] * 100:.0f}% of "
             f"{int(turn.loc[hi1, 'size'])} people) and {hi2} "
             f"({turn.loc[hi2, 'mean'] * 100:.0f}%); lowest in "
@@ -541,7 +541,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             f"About {float(early.mean()) * 100:.0f}% of people "
             f"in their first two years {verb}, against "
             f"{float(later.mean()) * 100:.0f}% of everyone "
-            "else — counted from the years-at-the-company "
+            "else — worked out from the years-at-the-company "
             "and Left columns in the file — so money spent "
             "on onboarding and early support does the most "
             "good.")
@@ -1134,7 +1134,7 @@ def render_counts_page(frames: dict) -> None:
     df = frames["df"]
     st.info(COUNTS_ONLY_LINE)
     st.markdown(
-        "Everything below is counted straight from the "
+        "Everything below is worked out straight from the "
         "file you dropped in, one row per person: "
         "department from the Department column, salary "
         "from the Monthly pay column, years at the company "
@@ -1227,8 +1227,8 @@ def render_counts_page(frames: dict) -> None:
     if not table.empty:
         st.subheader("Who left by group — age, race and gender")
         st.markdown(
-            "Group here means age, race and gender — "
-            "nothing else. Each row counts the people in "
+            "Group here means age, race and gender. "
+            "Each row counts the people in "
             "that group in the file, how many left, and "
             "the percentage who left — the people who "
             "left in the group divided by everyone in the "
