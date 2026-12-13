@@ -210,7 +210,7 @@ def render_exit_story(frames, emp_id, emp_row, emp_risk,
     st.markdown(
         "The columns in their row in the file, told as a "
         "short story.\n\n"
-        "The statistics point to why: a pattern counted "
+        "The statistics point to why: a pattern "
         "across the file, applied to this one person. "
         "That is an assumption about this person, not a "
         "known reason.")

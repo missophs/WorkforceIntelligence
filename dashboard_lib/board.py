@@ -300,7 +300,7 @@ def what_changed(df: pd.DataFrame) -> dict:
             f"year, up from {t_prev:.1f}% of the people employed "
             f"in {prev_year}. Each percentage is the people who "
             f"left that year divided by the people employed that "
-            f"year, counting everyone who left, voluntary and "
+            f"year, including everyone who left, voluntary and "
             f"involuntary together, from the year each leaver "
             f"left and how long each person had been here.")
     elif t_prev - t_last > 0.05:
@@ -310,7 +310,7 @@ def what_changed(df: pd.DataFrame) -> dict:
             f"year, down from {t_prev:.1f}% of the people "
             f"employed in {prev_year}. Each percentage is the "
             f"people who left that year divided by the people "
-            f"employed that year, counting everyone who left, "
+            f"employed that year, including everyone who left, "
             f"voluntary and involuntary together, from the "
             f"year each leaver left and how long each person "
             f"had been here.")
@@ -321,7 +321,7 @@ def what_changed(df: pd.DataFrame) -> dict:
             f"left that year, much the same as {t_prev:.1f}% of "
             f"the people employed in {prev_year}. Each percentage "
             f"is the people who left that year divided by the "
-            f"people employed that year, counting everyone who "
+            f"people employed that year, including everyone who "
             f"left, voluntary and involuntary together, from "
             f"the year each leaver left and how long each "
             f"person had been here.")
@@ -347,14 +347,14 @@ def what_changed(df: pd.DataFrame) -> dict:
         f"**Biggest rise in leavers:** {rise['department']} — "
         f"{rise['to']} {'person' if rise['to'] == 1 else 'people'} "
         f"left in {last_year}, up from "
-        f"{rise['from']} in {prev_year} (counted from the year "
+        f"{rise['from']} in {prev_year} (worked out from the year "
         f"each leaver left, in the file's Year left column)."
         if rise is not None else None)
     fall_line = (
         f"**Biggest fall in leavers:** {fall['department']} — "
         f"{fall['to']} {'person' if fall['to'] == 1 else 'people'} "
         f"left in {last_year}, down from "
-        f"{fall['from']} in {prev_year} (counted from the year "
+        f"{fall['from']} in {prev_year} (worked out from the year "
         f"each leaver left, in the file's Year left column)."
         if fall is not None else None)
     return {
@@ -470,7 +470,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"**${n['latest_year_cost']:,.0f}** "
         f"for the {n['n_latest_year']} people who left in {LATEST_YEAR} "
         f"alone. Those dollars are worked out from the salaries "
-        f"in the file's Monthly pay column, counting one year of "
+        f"in the file's Monthly pay column, using one year of "
         f"salary for "
         f"each person who left. Of the people who left, "
         f"{n.get('n_voluntary', 0)} left voluntarily and "
@@ -478,7 +478,7 @@ def _summary_paragraph(n: dict, short_name: str = "Meridian") -> str:
         f"shown in the file's How they left column. On trend, "
         f"{trend_words} (each "
         f"year's percentage is the people who left that year "
-        f"divided by the people employed that year, counted "
+        f"divided by the people employed that year, worked out "
         f"from the year each leaver left and how long each "
         f"person had been here). {regretted_words} (the years "
         f"at the company come from the Years at company column "
@@ -642,7 +642,7 @@ def what_to_do_first(n: dict) -> str:
         f"by department.\n"
         f"2. **Hold on to experienced people.** "
         f"{n['strong_leavers_n']} people with five years or more "
-        f"here (counted from the "
+        f"here (worked out from the "
         f"Years at company column in their row of the file) "
         f"have already left, and "
         f"{n['strong_high_risk']} more experienced "
@@ -694,9 +694,10 @@ HOW_THIS_WORKS = (
     "A column is only used if the file carries it. No "
     "ratings, no survey scores.\n\n"
     "**Who might leave next.** Statistics here means "
-    "counting what happened in the file — comparing the "
-    "people who left with the people who stayed. It is not "
-    "opinions and not a survey. Each person still here gets "
+    "looking at everyone who left and everyone who "
+    "stayed, and what the people who left had in "
+    "common. Nobody was surveyed and nobody gave an "
+    "opinion. Each person still here gets "
     "a percentage: how closely their row (Monthly pay, "
     "Works overtime, Years at company, Benefits cost, and "
     "how many of their manager's other people left "
@@ -724,13 +725,9 @@ HOW_THIS_WORKS = (
     "audit. What we can do to save it: changes ranked by "
     "dollars protected. Export: the lists as "
     "spreadsheets.\n\n"
-    "**Saving and quarters.** One saved file per year, in "
-    "the cloud, privately. Quarters are part of that file "
-    "— the app reads the Quarter left column (Q1–Q4) "
-    "itself. Pick the year, then the whole year or a "
-    "quarter, on the left. No Quarter left column: whole "
-    "year only. Save again whenever the file changes; the "
-    "newer file replaces the older one."
+    "**Saving and quarters.** One file saved in the "
+    "cloud. Pick the year, then the whole year or a "
+    "quarter, on the left."
 )
 
 HERO_NAVY = "#10243E"
@@ -881,7 +878,7 @@ def year_hero_sentence(yf: dict) -> str:
     return (
         f"In {yf['year']}, {yf['count']} people left "
         f"({yf['pct']:.1f}% of the people employed that year, "
-        f"counted from the Year left column in the file), "
+        f"worked out from the Year left column in the file), "
         f"and replacing them cost about ${yf['cost']:,.0f} — "
         f"one year of salary for each of them."
     )
@@ -984,11 +981,11 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
                 f"**People leave managers:** among people whose "
                 f"manager has six or more people, those whose "
                 f"manager had already lost the most people (the "
-                f"top quarter by that counted rate) left "
+                f"top quarter by that rate) left "
                 f"voluntarily at {hi:.0f}% — that percentage of "
                 f"them left — against {lo:.0f}% for people whose "
                 f"manager had lost the fewest (the bottom "
-                f"quarter). The manager number is counted from "
+                f"quarter). The manager number is worked out from "
                 f"the file: how many of that manager's other "
                 f"people left voluntarily. It is not a rating.")
     early = float(df.loc[df["YearsAtCompany"] <= 2,
@@ -999,7 +996,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
         f"**People left early:** {early:.0f}% of the people "
         f"shown in the Years at company column as here two "
         f"years or less left, against {rest:.0f}% of everyone "
-        f"shown in that column as here longer — counted from "
+        f"shown in that column as here longer — worked out from "
         f"the Years at company column in each person's row "
         f"in the file.")
     bullets.append(
@@ -1007,7 +1004,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
         f"{n['strong_share_leavers']:.0f}% of the people who "
         f"left had been here five years or more, against "
         f"{n['strong_share_all']:.0f}% of everyone in the "
-        f"file — both counted from the Years at company "
+        f"file — both worked out from the Years at company "
         f"column in each person's row in the file.")
     if n["rising_dept"] is not None:
         bullets.append(
@@ -1016,7 +1013,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             f"rose by {n['rising_rise']:.1f} percentage points "
             f"between {TREND_YEARS[0]} and {TREND_YEARS[-1]}, "
             f"the biggest rise of any department with at least "
-            f"25 people employed in both years (counted from "
+            f"25 people employed in both years (worked out from "
             f"the year each leaver left).")
     if n["most_strong_losses_dept"] is not None:
         bullets.append(
@@ -1024,7 +1021,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
             f"{n['most_strong_losses_dept']} — "
             f"{n['most_strong_losses_n']} people with five years "
             f"or more here left from there, more than from any "
-            f"other department (counted from the Department and "
+            f"other department (worked out from the Department and "
             f"Years at company columns in the file).")
     bullets.append(
         f"**Salary furthest below typical pay:** "
@@ -1046,7 +1043,7 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
         f"**What changed:** turnover {verb} — {t_last:.1f}% of "
         f"the people employed in {changed['last_year']} left "
         f"that year, against {t_prev:.1f}% of the people "
-        f"employed in {changed['prev_year']} (counted from "
+        f"employed in {changed['prev_year']} (worked out from "
         f"the year each leaver left).")
     return bullets
 
@@ -1354,7 +1351,7 @@ def leaver_years_text(entries: list[dict],
     headline never leads with the combined across-the-years
     figure. ``entries`` is one dict per year (year, count,
     and voluntary/involuntary/unrecorded where the file
-    carries How they left values, else None), counted from
+    carries How they left values, else None), worked out from
     the Year left and How they left columns. Two paragraphs:
     the years one by one, then all the years together."""
     entries = sorted(entries, key=lambda e: e["year"])
@@ -1389,7 +1386,7 @@ def leaver_years_text(entries: list[dict],
                    if total_entry["voluntary"] is not None
                    else "")
     return (
-        "Each year on its own, counted from the Year left "
+        "Each year on its own, worked out from the Year left "
         "column in the file: " + "; ".join(parts) + "."
         f"\n\nAll the years together ({span}): {total_bit}"
         f"{_leaver_split_bit(total_entry)}{attribution}.")
@@ -1577,7 +1574,7 @@ def file_numbers(frame: pd.DataFrame) -> dict:
 
     # Quarters (Dec 11, 2026): when the file carries both the
     # year and the quarter each leaver left, leavers and cost
-    # are also counted quarter by quarter, alongside the
+    # are also worked out quarter by quarter, alongside the
     # years. No Quarter left column: no quarter figures, and
     # the app reads by year exactly as before.
     quarters: dict[tuple[int, int], dict] = {}
@@ -1670,7 +1667,7 @@ def department_figures(frame: pd.DataFrame,
     picked period, split voluntary / involuntary from
     the How they left column where the file carries
     values in it. Leavers whose How they left cell is
-    blank are counted as unrecorded, so voluntary +
+    blank are worked out as unrecorded, so voluntary +
     involuntary + unrecorded = people who left. With no
     How they left values, ``has_kind`` is False and no
     split is claimed. The money at risk applies the
@@ -2156,7 +2153,7 @@ def _comparison_sentence(here: dict, there: dict,
 def comparison_lines(numbers: dict, year: int | None,
                      quarter: int | None = None) -> list[str]:
     """Plain comparison sentences for the picked period,
-    counted from the file's own Year left and Quarter left
+    from the rows in the file's own Year left and Quarter left
     columns: a picked quarter against the quarter before
     it (across the year line), a picked year against the
     year before. A comparison period the file does not
@@ -2521,7 +2518,7 @@ def render_board_view(frames: dict, role: str = "hr",
 
     # 4b. The picked period lined up against the one before
     # it: a quarter against the previous quarter, a year
-    # against the year before — counted from this file's
+    # against the year before — from the rows in this file's
     # own Year left and Quarter left columns.
     for _line in comparison_lines(fn, sel_year, sel_quarter):
         st.markdown(_line)
@@ -2540,7 +2537,7 @@ def render_board_view(frames: dict, role: str = "hr",
     # 6. How the numbers were worked out — quiet, collapsed.
     with st.expander("How the numbers on this page were worked out"):
         st.markdown(
-            "Counted from the file — one row per person, "
+            "From the rows in the file — one row per person, "
             "leavers marked as left. Replacement cost: one "
             "year of salary each (Monthly pay column); half "
             "and twice that are the range. Forecast: this "
@@ -2563,7 +2560,7 @@ def _render_early_warning(df: pd.DataFrame, risk: pd.DataFrame,
     ew = early_warning(df, risk)
     lines = [
         f"**{ew['count']} people** still here are in their "
-        f"first year — counted from the Years at company column "
+        f"first year — worked out from the Years at company column "
         f"in their row of the file, which counts whole years, "
         f"so this is the closest count to the first 90 days — and "
         f"**{ew['high']} of them "
@@ -2788,7 +2785,7 @@ def _render_input_block(parsed: dict | None,
         st.success(
             f"{showing} — {fn['people']:,} people, "
             f"{fn['n_leavers']:,} marked as left. Every "
-            "number below is counted from this file.")
+            "number below is from the rows in this file.")
     _render_saving_controls(parsed, file_mode)
 
 
@@ -2928,9 +2925,7 @@ def _render_saving_controls(parsed: dict | None,
                 "_delete_confirm_year"] = _delete_year
             st.rerun()
     else:
-        st.markdown(
-            "Save a file above and it will be here for "
-            "everyone invited, every sign-in.")
+        pass
 
 
 def _render_file_sections(parsed: dict,
@@ -3138,7 +3133,7 @@ def _render_file_sections(parsed: dict,
             + (f" Quarter left is blank for "
                f"{_blank_quarter:,} "
                f"{'person' if _blank_quarter == 1 else 'people'}"
-               " who left — counted in the year, not in "
+               " who left — included in the year, not in "
                "any quarter."
                if _blank_quarter > 0 else "")
             + " **Click this** to open the year and "
@@ -3215,10 +3210,10 @@ def _render_summary_cards(findings_text: str) -> None:
     groups = _summary_card_groups(findings_text)
     st.markdown("**Headline findings**")
     st.markdown(
-        "Counted from the file — one row per person: each "
+        "From the rows in the file — one row per person: each "
         "percentage "
         "below is the share of the group it names who left "
-        "voluntarily, and the manager figure is counted — how "
+        "voluntarily, and the manager figure is worked out — how "
         "many of that manager's other people actually left "
         "voluntarily — not a rating.")
     if not groups:
@@ -3314,7 +3309,7 @@ def _render_forecast(n: dict) -> None:
         "rows "
         "add back up to the two headline figures above. "
         "People expected to leave can be a fraction because "
-        "it is chances added up, not whole people counted. "
+        "it is chances added up, not whole people included. "
         "Replacing someone costs more at higher levels, "
         "because salary is higher."
     )
@@ -3326,7 +3321,7 @@ def _render_regretted_loss(n: dict) -> None:
     st.subheader("Are we losing experienced people?")
     st.markdown(
         "Experienced here means five years or more at the "
-        "company, counted from "
+        "company, worked out from "
         "the Years at company column in each person's row "
         "of the file. The first card is experienced people "
         "as a percentage of everyone in the file; the second is "
@@ -3352,7 +3347,7 @@ def _render_regretted_loss(n: dict) -> None:
         st.markdown(
             "**Where the experienced people were lost** — the "
             "five departments that lost the most people with "
-            "five years or more here, counted from the "
+            "five years or more here, worked out from the "
             "Department and Years at company "
             "columns in the file:")
         st.dataframe(table, hide_index=True, use_container_width=True)
@@ -3499,14 +3494,14 @@ def _render_watchouts(n: dict) -> None:
     st.markdown(
         "Three flags the app works out from the file on "
         "its own — one row per person; each line says how "
-        "its figure was counted.")
+        "its figure was worked out.")
     if n["rising_dept"] is not None:
         st.markdown(
             f"- **Fastest-rising turnover:** {n['rising_dept']} — "
             f"the percentage of its people who left in a year "
             f"rose by {n['rising_rise']:.1f} percentage points "
             f"between {TREND_YEARS[0]} and {TREND_YEARS[-1]} "
-            f"(each year's percentage counted from the year "
+            f"(each year's percentage worked out from the year "
             f"each leaver left), the biggest rise of any "
             f"department with at least 25 people employed in "
             f"both years."
@@ -3517,7 +3512,7 @@ def _render_watchouts(n: dict) -> None:
             f"{n['most_strong_losses_dept']} — "
             f"{n['most_strong_losses_n']} people with five years "
             f"or more here left from this department, more than "
-            f"from any other (counted from the Department and "
+            f"from any other (worked out from the Department and "
             f"Years at company columns in the file)."
         )
     st.markdown(

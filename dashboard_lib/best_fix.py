@@ -7,7 +7,7 @@ in this file), better benefits (richer cover, worth more
 dollars a year), no regular overtime, or a manager who does
 not micromanage, shows appreciation, and takes an interest
 in their team — modelled as a manager whose other people
-mostly stay, using the counted leaving rate of stronger
+mostly stay, using the leaving rate of stronger
 managers in this file. The person's row in the file is rebuilt
 with one fact changed and their percentage chance of leaving
 voluntarily in the next 12 months is worked out again the same
@@ -152,7 +152,7 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
                                    DEFAULT_MANAGER_TARGET))
         if emp_row.get("_manager_target_basis") == "file":
             basis = (
-                "That target figure is counted from this "
+                "That target figure is worked out from this "
                 "file: it is the lower-quarter figure among "
                 "people whose manager had at least five "
                 "other people — in plain words, a leaving "
@@ -167,11 +167,11 @@ def lever_note(lever: str, emp_row: pd.Series) -> str:
             f"change swaps in a manager whose other people "
             f"mostly stay — {target * 100:.0f}% of their "
             f"other people left voluntarily, instead of "
-            f"this manager's counted figure. {basis} "
+            f"this manager's figure. {basis} "
             f"The file cannot see micromanaging or "
-            f"appreciation directly; what can be counted "
+            f"appreciation directly; what can be worked out "
             f"is how many of a manager's people actually "
-            f"left voluntarily, so that counted figure is "
+            f"left voluntarily, so that figure is "
             f"what changes. Applying it to this person is "
             f"an assumption, not a promise.")
     return ""
@@ -224,7 +224,7 @@ def evaluate_levers(models: dict, X_full: pd.DataFrame, emp_id: int,
 
 
 def stronger_manager_rate(df: pd.DataFrame) -> float:
-    """The counted leaving rate of stronger managers: the
+    """The leaving rate of stronger managers: the
     lower quartile among people in countable teams."""
     if "ManagerLeaveRate" not in df or "ManagerTeamSize" not in df:
         return DEFAULT_MANAGER_TARGET
@@ -369,7 +369,7 @@ def render_best_fix(frames: dict, models: dict, emp_id: int,
         st.markdown(BENEFITS_LIMIT_NOTE)
     st.markdown(
         "The statistics point to why these changes might "
-        "help: each one applies a pattern counted across "
+        "help: each one applies a pattern across "
         "everyone in the file to this one person with one "
         "fact changed.\n\n"
         "That is an assumption about this person, not a "

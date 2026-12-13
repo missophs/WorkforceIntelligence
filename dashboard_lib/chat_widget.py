@@ -371,7 +371,7 @@ function resolvePerson(nameText){
 }
 
 // The reasons framing (item 19): the statistics point to
-// why, from counted patterns across the file. A sentence
+// why, from what the people who left had in common. A sentence
 // about a reasons column appears only when the loaded file
 // actually carries one, naming it; otherwise no such
 // sentence at all.
@@ -379,11 +379,11 @@ function reasonsColumnLine(){
   if(!PACK.reasons_column) return "";
   return " This file also carries a '" + PACK.reasons_column +
     "' column, so the reason each person gave is in the " +
-    "file alongside the counted patterns.";
+    "file alongside the patterns.";
 }
 const STATISTICS_LINE = PACK.statistics_line ||
-  ("The statistics point to why. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. " +
-  "Counted patterns " +
+  ("The statistics point to why. Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion. " +
+  "Patterns " +
   "across the file — everyone who left compared " +
   "with everyone who stayed, and what the leavers " +
   "had in common in the columns the file carries.");
@@ -432,9 +432,9 @@ const HOWTO_FALLBACK = {
     "below is Low Risk.",
   typical_pay: "Typical pay is the middle " +
     "salary among the people in that group in " +
-    "this file, counted from the Monthly pay " +
+    "this file, worked out from the Monthly pay " +
     "column.",
-  prediction: "The statistics point to why. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\\n\\n" +
+  prediction: "The statistics point to why. Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\\n\\n" +
     "The people file has one row per person, and " +
     "the app counts patterns across those rows: " +
     "everyone who left, everyone who stayed, and " +
@@ -491,7 +491,7 @@ function deptAnswer(d){
     "Left column, divided by everyone in the " +
     "department" +
     (PACK.period_phrase
-      ? ", and the leavers counted are the people " +
+      ? ", and the leavers included are the people " +
         "who left " + PACK.period_phrase : "") +
     ".\\n\\n" +
     splitSentence(d.voluntary, d.involuntary,
@@ -527,7 +527,7 @@ function personAnswer(p){
   out += "\\n\\n" + (PACK.chance_how_line ||
     ("That chance is worked out from their row in " +
      "the file, using the columns the file carries. " +
-     "Applying the counted pattern to one person " +
+     "Applying the pattern to one person " +
      "is an assumption, not a known reason they " +
      "will leave."));
   out += "\\n\\n" + (detail.push_labels.length
@@ -537,8 +537,8 @@ function personAnswer(p){
       "row in the file.");
   if(detail.manager_count_text &&
      detail.push_labels.some(l => /manager/i.test(l)))
-    out += "\\n\\nThe manager number counted out: " +
-      detail.manager_count_text + ". That is counted from " +
+    out += "\\n\\nThe manager number worked out: " +
+      detail.manager_count_text + ". That is worked out from " +
       (PACK.has_how
         ? "the Manager and How they left columns in the file — "
         : "the Manager and Left columns in the file — ") +
@@ -562,7 +562,7 @@ function attentionAnswer(){
       "list** — the highest chance of leaving" + VOL +
       " within a year, among people still here.\\n\\n" +
       "Each chance is worked out from their row " +
-      "in the file, matched against the counted " +
+      "in the file, matched against the " +
       "patterns of everyone who left" + VOL +
       " and everyone who stayed. Applying a " +
       "pattern to one person is an assumption, not " +
@@ -707,16 +707,16 @@ function stayAnswer(){
     " years.**\\n\\nThat is the middle (median) value " +
     "of the Years at company column for everyone " +
     "in the file — people still here and people " +
-    "who left both counted" +
+    "who left both included" +
     (s.period_phrase ? ", " + s.period_phrase : "") +
     ".\\n\\nOf the " +
     s.total_leavers.toLocaleString("en-US") +
-    " people who left — everyone who left, counted " +
+    " people who left — everyone who left, worked out " +
     "from the Left column — " +
     s.first_two.toLocaleString("en-US") +
     " (" + p2 + "%) went within their first two years, and " +
     s.first_year.toLocaleString("en-US") + " (" + p1 + "%) in " +
-    "their first year alone, counted from the Years " +
+    "their first year alone, worked out from the Years " +
     "at company column.\\n\\n" +
     (s.split_text ? s.split_text + "\\n\\n" : "") +
     (s.early_voluntary !== null &&
@@ -771,7 +771,7 @@ function benefitsAnswer(){
     "that column does not say what the cover includes. " +
     "People still here average about " +
     money(PACK.benefits.blended) +
-    " per person per year, counted from that column. " +
+    " per person per year, worked out from that column. " +
     "Better benefits — a richer package worth more dollars " +
     "a year — is one of the what-if changes, because a " +
     "low-value package is one of the things the people who " +
@@ -786,7 +786,7 @@ function whatifAnswer(lever){
     w.change_text + ", expect ";
   const how = lever === "early"
     ? "How that is worked out: the people still " +
-      "here in their first two years are counted " +
+      "here in their first two years are worked out " +
       "from the Years at company column, and their " +
       "chances of leaving" + VOL + " within a year " +
       "are added up and cut by the guessed 20%. " +
@@ -858,7 +858,7 @@ function countsAnswer(){
     "The department with the most leavers is " +
     c.top_dept + ", with " +
     c.top_dept_left.toLocaleString("en-US") +
-    " people gone, counted from the Department " +
+    " people gone, worked out from the Department " +
     "and Left columns. " +
     splitSentence(c.top_dept_voluntary,
                   c.top_dept_involuntary,
