@@ -1,6 +1,6 @@
 """What we can do to save it.
 
-No hypothetical program. The money at risk is counted from
+No hypothetical program. The money at risk is worked out from
 people still here: each person's chance of leaving
 voluntarily within a year, times what replacing them costs.
 Each change then works the real people it touches out again with
@@ -138,22 +138,22 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "their other people" + vol + ". ")
             _mgr_who = (
                 "People still here whose manager has "
-                "already lost a lot of people, counted "
+                "already lost a lot of people, worked out "
                 "from the file: of that manager's other "
                 "people (everyone who reported to them "
-                "except this person, counted only when "
+                "except this person, shown only when "
                 "there are at least 5 other people), the "
                 "share who left" + vol + " is higher than "
                 "the stronger-manager figure below.")
             _mgr_how = (
                 "Stronger managers means this: take the "
-                "counted manager leaving rates for people "
+                "manager leaving rates for people "
                 "whose manager has at least 5 other "
                 "people, and take the lowest quarter of "
                 "those rates (the lower quartile); "
                 + _strong_top
                 + "Each person is then worked out again "
-                "as if their manager's counted rate were "
+                "as if their manager's rate were "
                 "that stronger figure, with nothing else "
                 "changed. "
                 "Calling that a manager who does not "
@@ -164,12 +164,12 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "micromanaging or appreciation. What the "
                 "file can count is how many of a "
                 "manager's other people actually left"
-                + vol + ", so that counted figure is "
+                + vol + ", so that figure is "
                 "what changes. Coaching, support, or a "
                 "move: the change is the manager. The "
-                "manager number is counted from the "
+                "manager number is worked out from the "
                 "file, not a rating.")
-            add("manager", "Fix the worst managers first", mask,
+            add("manager", "Fix the managers whose people left the most", mask,
                 _prob_1yr(cph, changed),
                 _mgr_who + " " + _mgr_how,
                 who=_mgr_who, how=_mgr_how)
@@ -278,7 +278,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
             cut = early_support_pct / 100.0
             _early_who = (
                 "People still here in their first two "
-                "years at the company, counted from the "
+                "years at the company, worked out from the "
                 "Years at company column in the file.")
             _early_how = (
                 "Onboarding and early support for those "
@@ -361,16 +361,16 @@ def render_roi_calculator(frames, models=None):
         "months.")
     st.markdown(
         "The statistics point to why people leave: every "
-        "change is worked out from counted patterns "
+        "change is worked out from patterns "
         "across the file.\n\n"
-        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
+        "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\n\n"
         "Each change works the real people still here "
         "whom it touches out again. It changes one "
         "column in their row in the file and works out "
         "their chance of leaving" + vol + " within a "
         "year again.\n\n"
         "These are estimates from patterns, not "
-        "promises. Applying a counted pattern to one "
+        "promises. Applying a pattern to one "
         "person is an assumption about that person, "
         "not a known reason they will leave.")
     if not has_how:
@@ -407,7 +407,7 @@ def render_roi_calculator(frames, models=None):
             figures["money_at_risk"], "money",
             f"at {replacement:.1f} times yearly pay per leaver")
     st.markdown(
-        "How those two numbers are counted, and where "
+        "How those two numbers are worked out, and where "
         "they come from: each person still here has a "
         "percentage chance of leaving" + vol + " within "
         "a year, worked out from the columns in their "
@@ -431,7 +431,7 @@ def render_roi_calculator(frames, models=None):
         + " Move either slider and the money, and "
         "every change below, moves with it; the "
         "guesses are labelled because they are "
-        "guesses, not counted from the file.")
+        "guesses, not from the rows in the file.")
     levers = figures["levers"]
     if not levers:
         _missing = []

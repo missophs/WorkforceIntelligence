@@ -1,7 +1,7 @@
 """Retention actions from the file's columns only.
 
 Rules fire on columns in a person's row in the file: a manager whose
-other people keep leaving voluntarily (counted from the
+other people keep leaving voluntarily (worked out from the
 file), regular overtime, the first two years, a salary
 well below typical pay for their job level (typical pay is
 the middle, or median, salary among people at that job level
@@ -36,7 +36,7 @@ RECOMMENDATION_RULES: list[tuple] = [
         "ManagerLeaveRate",
         "Look hard at the manager relationship",
         "The statistics point to why: people leave "
-        "managers. Applying that counted pattern to this "
+        "managers. Applying that pattern to this "
         "person is an assumption about them, not a known "
         "reason.\n\n"
         "A skip-level conversation, coaching for the "
@@ -67,7 +67,7 @@ RECOMMENDATION_RULES: list[tuple] = [
         "file: 0 means they had not finished their first "
         "year, 1 means they are in their second year.\n\n"
         "As a suggestion — a suggested timing, not a "
-        "figure counted from the file — pair them with a "
+        "figure from the rows in the file — pair them with a "
         "mentor and check in at 90 and 180 days.",
     ),
     (
@@ -163,14 +163,14 @@ def _early_years_counted(df: pd.DataFrame) -> str:
     early_left = int((early & left).sum())
     later_left = int((later & left).sum())
     return (
-        f"Counted across {years_clause(df)}: of the "
+        f"Looking across {years_clause(df)}: of the "
         f"{int(early.sum()):,} people in their first two "
         f"years in this file, {early_left:,} {left_words} "
         f"({early_left / int(early.sum()) * 100:.0f}%); of "
         f"the {int(later.sum()):,} people here two years or "
         f"more, {later_left:,} {left_words} "
         f"({later_left / int(later.sum()) * 100:.0f}%). "
-        f"Applying that counted pattern to this person is "
+        f"Applying that pattern to this person is "
         f"an assumption about them, not a known reason. ")
 
 
@@ -184,7 +184,7 @@ def _numbers_sentence(feature: str, emp_row: pd.Series,
         if not text:
             return ""
         return (f"For this person: {text}.\n\n"
-                f"That is counted from the "
+                f"That is worked out from the "
                 f"{'Manager, Left and How they left columns' if 'VoluntaryExit' in df.columns else 'Manager and Left columns'} "
                 f"in the file — of all the other people who "
                 f"report to the same manager, not counting "
@@ -193,7 +193,7 @@ def _numbers_sentence(feature: str, emp_row: pd.Series,
                 f"manager.\n\n"
                 f"This action shows because 20% or more of "
                 f"their manager's other people left "
-                f"voluntarily, counted across "
+                f"voluntarily, across "
                 f"{years_clause(df)}, and the manager had at "
                 f"least five other people to count. ")
     if feature == "OverTime":

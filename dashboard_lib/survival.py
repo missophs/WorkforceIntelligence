@@ -1,6 +1,6 @@
 """Survival Curves tab (Dec 10 evening review, items 22-24).
 
-Each line is counted from the file, one row per person: for one
+Each line is from the rows in the file, one row per person: for one
 group of people, the percentage still here as the years pass.
 What makes a line drop depends on the data on screen, and the
 page says which: in the data loaded in the app only leaving
@@ -96,10 +96,10 @@ def _mode(df, upload_mode=None) -> dict:
     if upload_mode is None:
         # No voluntary-exit column at all: an uploaded file
         # with no How they left column, whose lines count
-        # everyone who left. Lines counting everyone who
+        # everyone who left. Lines including everyone who
         # left in a file that also says how they left are
         # likewise an upload. Anything else is the loaded
-        # data, counting voluntary leaving.
+        # data, including voluntary leaving.
         upload = not has_how
         if has_how and "EventObserved" in df.columns \
                 and "Attrition" in df.columns:
@@ -117,7 +117,7 @@ def _mode(df, upload_mode=None) -> dict:
         "upload": upload,
         "has_how": has_how or not upload,
         "lines_voluntary": lines_voluntary,
-        # The counted manager figure and the percentage chance
+        # The manager figure and the percentage chance
         # of leaving: voluntary in the loaded data, and in an
         # upload only when the file says how people left.
         "percentage_voluntary": (not upload) or has_how,
@@ -159,16 +159,16 @@ def _salary_label(df) -> str:
 
 
 def _manager_cut(df) -> tuple[float, int, int] | None:
-    """The counted manager split's cut, from the file.
+    """The manager split's cut, from the file.
 
-    For each person the manager figure is counted: of their
+    For each person the manager figure is worked out: of their
     manager's OTHER people (not counting the person
     themselves), the percentage who left — voluntarily where
     the file says how people left, everyone who left where it
-    does not. It is only counted where the manager has at
+    does not. It is only shown where the manager has at
     least 5 other people in the file. The two lines split at
     the middle value of that percentage across those people.
-    Returns (middle percentage, people counted, people left
+    Returns (middle percentage, people included, people left
     out).
     """
     if "ManagerLeaveRate" not in df or "ManagerTeamSize" not in df:
@@ -213,7 +213,7 @@ def _with_split_columns(df):
     # job level, worked out from the salaries in this file
     # themselves — not a pay band. (The stored CompaRatio divides
     # by a band midpoint, which is not the middle salary in the
-    # built-in file, so the split is counted here from the
+    # built-in file, so the split is worked out here from the
     # salary column; an uploaded file's CompaRatio already is
     # salary over the middle salary, and is the fallback when no
     # salary/level columns are present.)
@@ -284,9 +284,9 @@ def _split_explainer(choice: str, df, upload_mode=None) -> str:
         text = (
             "The Manager column in the file says who "
             "reports to whom.\n\n"
-            "For each person, we counted what percentage of "
+            "For each person, we worked out what percentage of "
             f"their manager's other people {left_words}. The "
-            "person themselves is not counted in their own "
+            "person themselves is not included in their own "
             "manager figure.\n\n"
             "One line follows people whose manager's other "
             "people left more often — above the middle "
@@ -307,7 +307,7 @@ def _split_explainer(choice: str, df, upload_mode=None) -> str:
                 df["ManagerName"].astype(str).str.strip().eq("").any():
             text += (
                 "\n\nPeople with no manager written in the "
-                "Manager column are counted together as one "
+                "Manager column are worked out together as one "
                 "manager group in that figure, because the "
                 "file does not say who their manager is.")
         return text
@@ -323,7 +323,7 @@ def _split_explainer(choice: str, df, upload_mode=None) -> str:
             f"Typical pay is the middle salary for a {basis}: "
             f"half the people at that {basis} earn more and "
             "half earn less.",
-            f"Everyone in the file at that {basis} is counted "
+            f"Everyone in the file at that {basis} is worked out "
             "in that middle salary — people still here and "
             "people who left together.",
             "One line follows people whose salary is below "
@@ -344,7 +344,7 @@ def _split_explainer(choice: str, df, upload_mode=None) -> str:
         if upload:
             pieces.append(
                 "Where Monthly pay was blank for someone, it "
-                "is counted as 0 in these workings.")
+                "is worked out as 0 in these workings.")
         return "\n\n".join(pieces)
     if choice == "Department":
         text = (
@@ -453,7 +453,7 @@ def _five_year_lines(curves: list[dict]) -> list[tuple[str, float]]:
 
 def _reading_year(curves: list[dict]) -> float:
     """The year the figures under the chart are read at: five
-    years in, capped at the longest time counted for these
+    years in, capped at the longest time shown for these
     groups in this file, so the page never reads a line past
     the years the file actually covers."""
     longest = max(float(c["x"].max()) for c in curves)
@@ -478,11 +478,11 @@ def _year_words(year: float) -> str:
 
 
 def _counted_words(mode: dict) -> str:
-    """How the reading-year percentages were counted, in the
+    """How the reading-year percentages were worked out, in the
     basis the lines actually use."""
     if mode["lines_voluntary"]:
         return (
-            "Those percentages are counted year by year "
+            "Those percentages are worked out year by year "
             "from the file.\n\nEach person's years here come "
             "from the Years at company column. Whether they "
             "left voluntarily comes from the Left and How "
@@ -490,18 +490,18 @@ def _counted_words(mode: dict) -> str:
             "counted as leaving voluntarily at that many "
             "years drop out of the still-here percentage. "
             "People still here, and people who left "
-            "involuntarily, stop being counted after the "
+            "involuntarily, stop being included after the "
             "years written in the file for them.")
     return (
-        "Those percentages are counted year by year from "
+        "Those percentages are worked out year by year from "
         "the file.\n\nEach person's years here come from "
         "the Years at company column. Whether they left "
         "comes from the Left column, and the lines count "
         "everyone who left, voluntary and involuntary "
-        "together.\n\nAt each year, the people counted as "
+        "together.\n\nAt each year, the people included as "
         "leaving at that many years drop out of the "
         "still-here percentage. People still here stop "
-        "being counted after the years written in the "
+        "being included after the years written in the "
         "file for them.")
 
 
@@ -551,7 +551,7 @@ def survival_takeaway(df, upload_mode=None) -> str:
             for name, value in vals)
         p = _gap_p_value(df, col)
         capped = (
-            f" That is the longest time counted for these "
+            f" That is the longest time shown for these "
             "groups in this file, so the lines are read "
             "there instead of at five years."
             if year < 5 else "")
@@ -579,7 +579,7 @@ def survival_takeaway(df, upload_mode=None) -> str:
             "the same share of each overtime group is "
             "still here")
     capped = (
-        f" That is the longest time counted for these "
+        f" That is the longest time shown for these "
         "groups in this file, so the lines are read there "
         "instead of at five years."
         if year < 5 else "")
@@ -630,13 +630,13 @@ def render_survival_curves(frames: dict) -> None:
         intro_pieces = [
             _years_line(df),
             "The statistics point to why people leave: "
-            "these lines are counted patterns across the "
+            "these lines are patterns across the "
             "file, group by group.",
-            "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
+            "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.",
             "Applying a group pattern to one person is an "
             "assumption about that person, not a known "
             "reason they would leave.",
-            "The lines are counted from the file, one row "
+            "The lines are from the rows in the file, one row "
             "per person.",
             "Each person's years here come from the Years "
             "at company column in the file.",
@@ -650,7 +650,7 @@ def render_survival_curves(frames: dict) -> None:
             "People who are still here, and people who "
             "left involuntarily, count as still here up "
             "to the years written in the file for them. "
-            "Then they stop being counted.",
+            "Then they stop being included.",
         ]
     else:
         page_intro(
@@ -661,13 +661,13 @@ def render_survival_curves(frames: dict) -> None:
         intro_pieces = [
             _years_line(df),
             "The statistics point to why people leave: "
-            "these lines are counted patterns across the "
+            "these lines are patterns across the "
             "file, group by group.",
-            "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
+            "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.",
             "Applying a group pattern to one person is an "
             "assumption about that person, not a known "
             "reason they would leave.",
-            "The lines are counted from the file you "
+            "The lines are from the rows in the file you "
             "dropped in, one row per person.",
             "Each person's years here come from the Years "
             "at company column in the file.",
@@ -692,7 +692,7 @@ def render_survival_curves(frames: dict) -> None:
             "in the file for them.",
             "People who are still here count as still "
             "here up to the years written in the file for "
-            "them. Then they stop being counted.",
+            "them. Then they stop being included.",
         ]
     st.markdown("\n\n".join(intro_pieces))
     if not _available_splits(df):
@@ -950,7 +950,7 @@ def _render_km_panel(df, group_col, label_map, choice,
         "a line is its 95% range: the range the true "
         "percentage is likely to sit in. That range gets "
         "wider where fewer people are still being "
-        "counted. The dashed line across the middle is "
+        "included. The dashed line across the middle is "
         "where half the group is still here.")
     longest = max(float(c["x"].max()) for c in curves)
     if longest > SURVIVAL_XMAX_YEARS:
@@ -959,7 +959,7 @@ def _render_km_panel(df, group_col, label_map, choice,
             "years here, even though some people in the "
             "file have more years written than that, "
             "because very few people are still being "
-            "counted past that point.")
+            "included past that point.")
     counts = [
         (c["label"].split(" (")[0],
          int(c["label"].rsplit("(", 1)[1].split()[0]
@@ -987,7 +987,7 @@ def _render_km_panel(df, group_col, label_map, choice,
             f"{name}: {value:.0f}% still here"
             for name, value in vals)
         capped = (
-            f" That is the longest time counted for these "
+            f" That is the longest time shown for these "
             "groups in this file, so the lines are read "
             "there instead of at five years."
             if year < 5 else "")
@@ -1027,7 +1027,7 @@ _GAP_ROWS = {
 
 
 def _render_gap_summary(df, upload_mode=None) -> None:
-    """Every split's gap verdict, counted live from the same
+    """Every split's gap verdict, worked out live from the same
     file and the same groupings as the chart above, so the
     table can never disagree with the lines."""
     mode = _mode(df, upload_mode)

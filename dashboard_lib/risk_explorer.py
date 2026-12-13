@@ -201,8 +201,8 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         "the next 12 months.")
     st.markdown(
         "**Where the pattern comes from.** The statistics "
-        "point to why people leave. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
-        f"The pattern is counted across the file, over "
+        "point to why people leave. Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\n\n"
+        f"The pattern is across the file, over "
         f"{years_clause(df)}: everyone who left "
         f"voluntarily, everyone who stayed, and what the "
         f"voluntary leavers had in common.\n\n"
@@ -215,9 +215,9 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         f"{columns_used}.\n\n"
         + (f"{missing}\n\n" if missing else "")
         + "**How the percentage is worked out.** The "
-        "counted pattern is applied to those columns in "
+        "pattern is applied to those columns in "
         "that person's row.\n\n"
-        "Applying a pattern counted across the file to "
+        "Applying a pattern across the file to "
         "one person is an assumption about that person, "
         "not a known reason for them.\n\n"
         "**What is never in it.** There are no ratings "
@@ -245,7 +245,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
     if "ManagerLeaveRate" in df.columns:
         pushes.append(
             "A manager whose other people keep leaving — "
-            "counted from the other people's rows in the "
+            "worked out from the other people's rows in the "
             "file, not a rating")
     if "OverTime" in df.columns:
         pushes.append("Regular overtime")
@@ -272,7 +272,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
         f"{push_lines}"
         + (f"\n\n{missing}" if missing else ""))
     st.markdown(
-        "**Years in the job, in plain words.** It comes "
+        "**Years in the job.** It comes "
         "from the years-at-the-company column in each "
         "person's row in the file.\n\n"
         "0 means they had not finished their first year; "
@@ -293,7 +293,7 @@ def _render_risk_intro(frames: dict, models: dict) -> None:
             "Work-life balance is a reason employees stay. "
             "This file has no overtime column, so regular "
             "overtime — its opposite in a file that carries "
-            "that column — is not counted here.")
+            "that column — is not included here.")
     st.markdown(
         "What keeps people here — their manager, feeling "
         "appreciated, culture, benefits, learning and "
@@ -346,7 +346,7 @@ def _render_match_count(candidates: pd.DataFrame,
     """How many people match, and a clear way back to
     everyone when the list has been narrowed."""
     n = len(candidates)
-    counted = ("Still here is counted from the Left "
+    counted = ("Still here is worked out from the Left "
                "column in the file: only people whose Left "
                "column shows they have not left are listed.")
     if _filters_narrowed(filters):
@@ -685,7 +685,7 @@ def _render_employee_header(frames: dict, emp_id: int,
             f"{figures['prob_pct']:.1f}%",
             sub=f"worked out from the columns this file "
                 f"carries in their row — {columns_used} — "
-                f"applying a pattern counted across "
+                f"applying a pattern across "
                 f"{years_clause(df)} to this one person, "
                 f"which is an assumption about them")
     with header[2]:
@@ -693,7 +693,7 @@ def _render_employee_header(frames: dict, emp_id: int,
             "Time until they might leave", figures["median_text"],
             sub="a forecast: when their chance of still "
                 "being here drops to half, assuming the "
-                "pattern counted in this file carries on")
+                "pattern in this file carries on")
     with header[3]:
         _header_card(
             "Risk rank", _ordinal(figures["rank"]),
@@ -707,14 +707,14 @@ def _render_employee_header(frames: dict, emp_id: int,
     # file may have no job role, no job level, no manager,
     # no overtime or no benefits figure — those parts are
     # simply left out, never filled in. Two short lines,
-    # not one wall: who they are, then the counted facts.
+    # not one wall: who they are, then the facts.
     st.markdown(
         "The columns in their row in the file:")
     st.markdown(
         "Their role and their manager's name are shown to "
         "identify the person and their job. The name "
         "itself does not feed the percentage; where a "
-        "manager count is shown, it is the counted number "
+        "manager count is shown, it is the number "
         "of that manager's other people who left "
         "voluntarily, from the other people's rows in "
         "the file.")
@@ -966,7 +966,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
         method_bits.append(
             "a similar manager count — how many of their "
             "manager's other people left voluntarily, "
-            "counted from the other people's rows in the "
+            "worked out from the other people's rows in the "
             "file")
     if any(c.startswith("Department_") for c in cox_cols):
         method_bits.append("the same department")
@@ -994,7 +994,7 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
         f"file look similar — {join_plain(method_bits)} — "
         f"stayed before leaving voluntarily, set against "
         f"the people who stayed.\n\n"
-        "It assumes the pattern counted in this file "
+        "It assumes the pattern in this file "
         "carries on into the years ahead. Applying that "
         "pattern to this one person is an assumption "
         "about them, not a known future for them.\n\n"
@@ -1047,17 +1047,17 @@ def _render_survival_curve(cph_fair, cox_fair, emp_id, emp_row,
 # can follow. Keyed by the group keys of dashboard_lib.reasons.
 _REASON_DEFINITIONS = {
     "Their manager": (
-        "That is counted from the other people's rows in "
+        "That is worked out from the other people's rows in "
         "the file, not from this person's row: of all the "
         "other people who report to the same manager, not "
-        "counting this person, that many left "
+        "including this person, that many left "
         "voluntarily. It is a count of people leaving, "
         "not a rating of the manager. A count is shown "
         "only where the manager had at least five other "
         "people."),
     "MonthlyIncome": (
         "Their salary each month, from their row in the "
-        "file. Salary is a leave-side fact: in the counted "
+        "file. Salary is a leave-side fact: in the "
         "pattern, people with a salary like theirs left "
         "voluntarily more often."),
     "CompaRatio": (
@@ -1086,14 +1086,14 @@ _REASON_DEFINITIONS = {
         "most likely to leave voluntarily."),
     "JobLevel": (
         "Their job level — how senior their job is. In "
-        "the counted pattern, people at a job level like "
+        "the pattern, people at a job level like "
         "theirs left voluntarily more often."),
     "Department": (
-        "The department they work in. In the counted "
+        "The department they work in. In the "
         "pattern, people in that department left "
         "voluntarily more often."),
     "JobRole": (
-        "The job they do. In the counted pattern, people "
+        "The job they do. In the pattern, people "
         "in that kind of job left voluntarily more "
         "often."),
 }
@@ -1104,11 +1104,11 @@ _REASON_DEFINITIONS = {
 _REASON_MEANINGS = {
     "Their manager": (
         "that many of the people who report to the same "
-        "manager have already left voluntarily, counted "
+        "manager have already left voluntarily, worked out "
         "from the other people's rows in the file, and "
         "people leave managers"),
     "MonthlyIncome": (
-        "in the counted pattern, people with a salary "
+        "in the pattern, people with a salary "
         "like theirs left voluntarily more often, and "
         "salary is a reason people leave"),
     "CompaRatio": (
@@ -1121,21 +1121,21 @@ _REASON_MEANINGS = {
         "regular overtime is the opposite of the "
         "work-life balance that keeps employees here"),
     "BenefitsCost": (
-        "in the counted pattern, people with a benefits "
+        "in the pattern, people with a benefits "
         "dollar value like theirs left voluntarily more "
         "often, and benefits are one of the things people "
         "compare when another employer calls"),
     "YearsAtCompany": (
         "they are in the early years, when voluntary "
-        "leaving is most common in the counted pattern"),
+        "leaving is most common in the pattern"),
     "JobLevel": (
-        "in the counted pattern, people at a job level "
+        "in the pattern, people at a job level "
         "like theirs left voluntarily more often"),
     "Department": (
-        "in the counted pattern, people in their "
+        "in the pattern, people in their "
         "department left voluntarily more often"),
     "JobRole": (
-        "in the counted pattern, people in their kind of "
+        "in the pattern, people in their kind of "
         "job left voluntarily more often"),
 }
 
@@ -1152,7 +1152,7 @@ def _reason_detail(name: str, value: str, key: str,
                    department_level: bool = False) -> str:
     """The line a reasons-bar click pins: the reason, this
     person's own value for it, what the reason is, and how
-    the push was counted — patterns across the file over
+    the push was worked out — patterns across the file over
     the years in the file, applied to one person as an
     assumption (or, in the department view, averaged
     across the department's people still here)."""
@@ -1164,14 +1164,14 @@ def _reason_detail(name: str, value: str, key: str,
     if department_level:
         counted = (
             f"This is a department-level figure: the push "
-            f"is counted from patterns across the file"
+            f"is worked out from patterns across the file"
             f"{years} — everyone who left voluntarily "
             f"against everyone who stayed — then averaged "
             f"across this department's people still here. "
             f"It is not one person's reason.")
     else:
         counted = (
-            f"The push is counted from patterns across "
+            f"The push is worked out from patterns across "
             f"the file{years}: everyone who left "
             f"voluntarily against everyone who stayed, "
             f"and what the voluntary leavers had in "
@@ -1318,7 +1318,7 @@ def _panel_in_words(contrib: pd.DataFrame,
                 else str(r.name))
         bits.append(f"- {head}: {meaning}." if meaning
                     else f"- {head}.")
-    years = (f" Counted across the years in this file, "
+    years = (f" Looking across the years in this file, "
              f"{years_text}." if years_text else "")
     return ("In words, strongest push first:" + years
             + "\n\n" + "\n".join(bits))
@@ -1395,7 +1395,7 @@ def _render_shap_panel(shap_series: pd.Series,
         f"Each bar is one column this file carries in "
         f"this person's row — {columns_used}. The "
         f"manager bar is the one exception to \u201ctheir "
-        f"row\u201d: it is counted from the other "
+        f"row\u201d: it is worked out from the other "
         f"people's rows in the file, how many of their "
         f"manager's other people, not counting this "
         f"person, have already left voluntarily.\n\n"
@@ -1408,10 +1408,10 @@ def _render_shap_panel(shap_series: pd.Series,
         "are shown.\n\n"
         "Each bar's length is sized from how strongly "
         "that column pushes their percentage up in the "
-        "counted pattern. The numbers on the side axis "
+        "pattern. The numbers on the side axis "
         "are not shown, because they are not percentages "
         "or people — compare the lengths.\n\n"
-        f"These bars apply a pattern counted across the "
+        f"These bars apply a pattern across the "
         f"file, over {years_clause(df) if df is not None else 'the years in this file'}, "
         f"to this one person. That is an assumption about "
         f"this person, not a known reason.\n\n"
@@ -1658,7 +1658,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
         f"people at 10% each count as about one expected "
         f"leaver.\n\n"
         f"That is a forecast. It assumes the pattern "
-        f"counted across the file, over "
+        f"across the file, over "
         f"{years_clause(df)}, carries on over the next "
         f"12 months, and applying it to these people is "
         f"an assumption, not a known future.\n\n"
@@ -1675,7 +1675,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
     with cards[0]:
         _header_card(
             "People still here", f"{figures['headcount']:,}",
-            sub=f"counted from the Department and Left "
+            sub=f"worked out from the Department and Left "
                 f"columns in the file for {dept} — people "
                 f"whose Left column shows they have not "
                 f"left")
@@ -1711,14 +1711,14 @@ def _render_department_view(frames: dict, models: dict) -> None:
         f"strongest pushes are shown.\n\n"
         f"How each bar is worked out: for each person "
         f"still here, that column's push toward leaving "
-        f"is counted where it pushes them, and counts as "
+        f"is worked out where it pushes them, and counts as "
         f"nothing where it holds them; those pushes are "
         f"then averaged across everyone still here in "
         f"{dept}. The numbers on the side axis are not "
         f"shown, because they are not percentages or "
         f"people — compare the lengths.\n\n"
         f"These are department-level figures. They apply "
-        f"a pattern counted across the file, over "
+        f"a pattern across the file, over "
         f"{years_clause(df)}, to this department's "
         f"people still here — an assumption about the "
         f"department, not a known reason for any one "
@@ -1761,7 +1761,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
     st.markdown(
         f"Everyone who has been in this department, "
         f"grouped by how many of their manager's other "
-        f"people left voluntarily — counted from the "
+        f"people left voluntarily — worked out from the "
         f"{'Manager, Left and How they left columns' if 'VoluntaryExit' in df.columns else 'Manager and Left columns'} "
         f"in the file, over {years_clause(df)}, not a "
         f"rating.\n\n"

@@ -61,14 +61,7 @@ SNAPSHOT_DIR = "snapshots"
 SNAPSHOT_KINDS = ("year",)
 LEGACY_KINDS = ("main", "quarter", "trial")
 
-SAVING_LINE = (
-    "One saved file per year, in the cloud, privately. "
-    "Quarters are part of that file. Save again whenever "
-    "the file changes — the newer file replaces the "
-    "older one. A saved file loads when you sign in, for "
-    "everyone invited, so you do not drop a file in "
-    "every time. Pick the year on the left."
-)
+SAVING_LINE = "One file saved in the cloud."
 SAVING_OFF_LINE = (
     "Saving is not switched on yet, so a file you drop "
     "in works for this visit only."
