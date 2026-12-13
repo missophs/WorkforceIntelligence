@@ -162,6 +162,12 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
     for dept in sorted(departments.unique()):
         df[f"Department_{dept}"] = (departments == dept).astype(int)
     df["MonthlyIncome"] = _numeric(frame["Monthly pay"]).fillna(0.0)
+    # Bonus, dollars a year, only when the file carries it
+    # (Melissa, Dec 13, 2026). Blank reads as no bonus.
+    if "Bonus" in frame:
+        bonus = _numeric(frame["Bonus"])
+        if bonus.notna().any():
+            df["Bonus"] = bonus.fillna(0.0)
     df["YearsAtCompany"] = _numeric(
         frame["Years at company"]).fillna(0.0)
     df["EventObserved"] = df["Attrition"]
@@ -236,25 +242,31 @@ def processed_frame(frame: pd.DataFrame) -> pd.DataFrame:
     df["MonthlyIncome_log"] = np.log1p(df["MonthlyIncome"])
     df["YearsAtCompany_log"] = np.log1p(df["YearsAtCompany"])
     # Typical pay from the file's own pay: the middle salary
-    # per job level when the file has job levels, else per
-    # department. Position uses the app's own convention
-    # (below 80% of that middle figure, above 120% of it) —
-    # the same definition the built-in data's BandPosition
-    # column carries. Rendered wording says salary compared
-    # with typical pay for their job level, never band
-    # language outside the Pay & Equity page.
+    # a year per job level when the file has job levels, else
+    # per department. Where the file carries a Bonus column,
+    # salary plus bonus (dollars a year) is compared with
+    # typical pay; where it does not, salary alone is, and
+    # nothing about bonus is claimed. BandMidpoint stays in
+    # monthly-equivalent dollars (a year's pay divided by
+    # 12) so every figure built on it keeps its meaning;
+    # wording states salaries a year. Position uses the
+    # app's own convention (below 80% of that middle
+    # figure, above 120% of it).
+    total_monthly = df["MonthlyIncome"] + (
+        df["Bonus"] / 12.0 if "Bonus" in df else 0.0)
+    df["TotalMonthlyPay"] = total_monthly
     if "JobLevel" in df:
-        mid = df.groupby("JobLevel")["MonthlyIncome"].transform(
+        mid = total_monthly.groupby(df["JobLevel"]).transform(
             "median")
     else:
-        mid = df.groupby(departments)["MonthlyIncome"].transform(
+        mid = total_monthly.groupby(departments).transform(
             "median")
     df["BandMidpoint"] = mid
     df["CompaRatio"] = np.where(
-        mid > 0, df["MonthlyIncome"] / mid, 1.0)
+        mid > 0, total_monthly / mid, 1.0)
     df["BandPosition"] = np.select(
-        [df["MonthlyIncome"] < 0.80 * mid,
-         df["MonthlyIncome"] > 1.20 * mid],
+        [total_monthly < 0.80 * mid,
+         total_monthly > 1.20 * mid],
         ["Below band", "Above band"], default="Within band")
     return df.reset_index(drop=True)
 
@@ -928,11 +940,12 @@ def upload_board_numbers(frames: dict) -> dict:
 
 _LEVER_LABELS = {
     "pay": ("Increase pay to typical pay — raise their "
-            "salary to typical pay, the middle salary "
-            "for their job level (or their department)"),
+            "salary a year to typical pay, the middle "
+            "salary a year for their job level (or "
+            "their department)"),
     "benefits": ("Better benefits — a richer package worth "
                  "more dollars a year"),
-    "overtime": "Stop the regular overtime",
+    "overtime": "Better work-life balance — no regular overtime",
     "manager": ("Move to a manager who does not micromanage, "
                 "shows appreciation, and takes an interest "
                 "in their team and how everyone is doing"),
@@ -959,11 +972,15 @@ def _apply_lever_X(X_row, lever, emp_row, manager_target=0.04):
     from .best_fix import next_benefits_tier
     changed = X_row.copy()
     if lever == "pay":
-        changed.loc[:, "MonthlyIncome"] = float(
-            round(float(emp_row["BandMidpoint"])))
+        # Salary alone rises so salary plus bonus (where
+        # the file has a Bonus column) reaches typical pay.
+        bonus_monthly = float(emp_row.get("Bonus", 0) or 0) / 12.0
+        target = max(float(emp_row["MonthlyIncome"]),
+                     float(emp_row["BandMidpoint"]) - bonus_monthly)
+        changed.loc[:, "MonthlyIncome"] = float(round(target))
         if "MonthlyIncome_log" in changed:
             changed.loc[:, "MonthlyIncome_log"] = float(
-                np.log1p(round(float(emp_row["BandMidpoint"]))))
+                np.log1p(round(target)))
         if "CompaRatio" in changed:
             changed.loc[:, "CompaRatio"] = 1.0
     elif lever == "benefits":

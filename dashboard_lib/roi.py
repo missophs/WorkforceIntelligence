@@ -175,17 +175,27 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 who=_mgr_who, how=_mgr_how)
         if "CompaRatio" in df and "BandMidpoint" in df:
             mask = (df["CompaRatio"] < 1.0).to_numpy()
+            # Salary rises so salary plus bonus (where
+            # the file has a Bonus column) reaches
+            # typical pay; BandMidpoint is the monthly
+            # equivalent of typical pay a year.
+            _bonus_m = (df["Bonus"] / 12.0 if "Bonus" in df
+                        else 0.0)
             changed = _scaled_change(
                 cox, df, "MonthlyIncome",
-                pd.Series(np.where(mask, df["BandMidpoint"],
-                                   df["MonthlyIncome"])))
+                pd.Series(np.where(
+                    mask,
+                    np.maximum(df["MonthlyIncome"],
+                               df["BandMidpoint"] - _bonus_m),
+                    df["MonthlyIncome"])))
             changed = _scaled_change(
                 changed, df, "CompaRatio",
                 pd.Series(np.where(mask, 1.0, df["CompaRatio"])))
             _pay_who = (
                 "People still here whose salary is below "
                 "typical pay " + typical_where + ". "
-                "Typical pay is the middle salary of the "
+                "Typical pay is the middle salary a "
+                "year of the "
                 + typical_group + " in this file"
                 + ("." if has_level else
                    " — this file has no Job level column, "
@@ -194,8 +204,13 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                    "and Monthly pay columns."))
             _pay_how = (
                 "Each person is worked out again as if "
-                "their salary were increased to that "
-                "typical figure, with nothing else "
+                "their salary a year were increased to "
+                "that typical figure"
+                + (" — salary plus bonus brought up to "
+                   "typical pay, where the file has a "
+                   "Bonus column"
+                   if "Bonus" in df else "")
+                + ", with nothing else "
                 "changed. The dollars protected are the "
                 "replacement cost avoided if fewer of "
                 "them leave" + vol + " — they do not "
@@ -229,7 +244,7 @@ def lever_figures(frames, models, replacement_multiplier=1.0,
                 "employees stay, and regular overtime "
                 "is its opposite in the file, on the "
                 "leaving side.")
-            add("overtime", "Stop the regular overtime", mask,
+            add("overtime", "Better work-life balance — stop the regular overtime", mask,
                 _prob_1yr(cph, changed),
                 _ot_who + " " + _ot_how,
                 who=_ot_who, how=_ot_how)
@@ -416,7 +431,7 @@ def render_roi_calculator(frames, models=None):
         + ("everyone who left voluntarily and everyone "
            "who stayed" if has_how else
            "everyone who left and everyone who stayed")
-        + " (Risk Explorer shows one person at a "
+        + " (<u>Risk Explorer</u> shows one person at a "
         "time).\n\n"
         "Adding all those chances together gives the "
         "people expected to leave" + vol + ". The "

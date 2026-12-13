@@ -1062,7 +1062,12 @@ def noticed_bullets(df: pd.DataFrame, n: dict,
 
 FILE_COLUMNS = [
     "Name", "Department", "Manager", "Job role", "Job level",
-    "Monthly pay", "Years at company", "Left", "Year left",
+    "Monthly pay",
+    # Bonus in dollars a year, when the file carries it
+    # (Melissa, Dec 13, 2026): salary plus bonus is then
+    # compared with typical pay. Absent: salary alone.
+    "Bonus",
+    "Years at company", "Left", "Year left",
     # Which quarter of that year they left (1-4), when the
     # file carries it: quarters are read alongside years
     # (Melissa, Dec 11, 2026). Absent: years only, as before.
@@ -1273,7 +1278,10 @@ def example_file_frame(n_people: int = 300) -> pd.DataFrame:
     return frame[_EXAMPLE_COLUMNS]
 
 
-_EXAMPLE_COLUMNS = list(FILE_COLUMNS)
+# The template/demo file keeps its columns as they were:
+# no Bonus column is added to it, so its figures do not
+# move. A real file may carry Bonus; it is read when present.
+_EXAMPLE_COLUMNS = [c for c in FILE_COLUMNS if c != "Bonus"]
 
 
 def example_file_csv() -> bytes:
@@ -3569,6 +3577,6 @@ def _render_watchouts(n: dict) -> None:
         f"their job level (a salary under 80% of the middle, "
         f"median, salary among people at that job level in "
         f"this file), the highest percentage of any "
-        f"department. See the Pay & Equity page for what "
+        f"department. See the <u>Pay & Equity</u> page for what "
         f"fixing salary would cost."
     )

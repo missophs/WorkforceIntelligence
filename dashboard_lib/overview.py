@@ -321,7 +321,7 @@ def render_overview(frames: dict, models: dict) -> None:
     page_intro(
         "Who left and what they had in common."
         "\n\nEverything about who might leave next is on "
-        "the Risk Explorer page."
+        "the <u>Risk Explorer</u> page."
         + (f"\n\nShowing **{period_label}**."
            if picked else ""))
 
@@ -590,7 +590,7 @@ def _finding_how_pieces(headline: str, body: str) -> list[str]:
         pieces.append(
             "Gender, age and race are never part of a "
             "person's percentage. They are checked on the "
-            "Fairness Audit page.")
+            "<u>Fairness Audit</u> page.")
     if not pieces:
         pieces.append(
             "**How this was worked out.** Each percentage "
@@ -787,7 +787,7 @@ def period_findings_points(period_frame: pd.DataFrame,
         + " is borrowed for this period.\n\n"
         "Gender, age and race are still never part of a "
         "person's percentage. The honest test of the "
-        "prediction is on the Risk Explorer page."))
+        "prediction is on the <u>Risk Explorer</u> page."))
     return points
 
 def _salary_finding_point(df, verb: str,
@@ -849,7 +849,12 @@ def _salary_finding_point(df, verb: str,
         f"people) for people paid at or above typical "
         f"pay.\n\n"
         "**How this was worked out.** Typical pay is "
-        f"the middle salary for {basis} in this file. "
+        f"the middle salary a year for {basis} in "
+        "this file. "
+        + ("Where the file has a Bonus column, "
+           "salary plus bonus is compared with "
+           "typical pay. "
+           if "Bonus" in df.columns else "") +
         "Each percentage is the people in that group "
         f"who {verb}, out of everyone in the group.")
 

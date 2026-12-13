@@ -311,7 +311,8 @@ def _years_text(value) -> str:
 
 
 def _money_text(value) -> str:
-    return f"${float(value):,.0f} a month"
+    # MonthlyIncome in the file; stated as salary a year.
+    return f"${float(value) * 12:,.0f} a year"
 
 
 def typical_pay(emp_row: pd.Series) -> float | None:
@@ -365,8 +366,13 @@ def salary_vs_typical_text(emp_row: pd.Series,
     typical = typical_pay(emp_row)
     income = emp_row.get("MonthlyIncome")
     if typical and income is not None:
-        text += (f" (${float(income):,.0f} against typical "
-                 f"${typical:,.0f} a month)")
+        # Salary a year; where the file has a Bonus
+        # column, salary plus bonus is what is compared.
+        bonus = float(emp_row.get("Bonus", 0) or 0)
+        total_year = float(income) * 12 + bonus
+        label = "salary plus bonus " if "Bonus" in emp_row.index else ""
+        text += (f" ({label}${total_year:,.0f} against "
+                 f"typical ${typical * 12:,.0f} a year)")
     if df is not None and typical:
         counted = ""
         if "JobLevel" in emp_row.index and "JobLevel" in df:
@@ -374,7 +380,7 @@ def salary_vs_typical_text(emp_row: pd.Series,
             if n:
                 counted = (
                     f"typical pay is the middle (median) salary "
-                    f"among the {n:,} people at job level "
+                    f"a year among the {n:,} people at job level "
                     f"{int(emp_row['JobLevel'])} in this file, "
                     f"people still here and people who left "
                     f"alike")
@@ -387,7 +393,7 @@ def salary_vs_typical_text(emp_row: pd.Series,
                     counted = (
                         f"this file has no job level column, so "
                         f"typical pay is the middle (median) "
-                        f"salary among the {n:,} people in "
+                        f"salary a year among the {n:,} people in "
                         f"{dept} in this file, people still "
                         f"here and people who left alike")
         if counted:
