@@ -1779,7 +1779,7 @@ def _render_department_view(frames: dict, models: dict) -> None:
         f"each group actually left voluntarily and how "
         f"many left involuntarily, each as a count and "
         f"a percentage of the group.\n\n"
-        f"People leave managers: this table is the first "
+        f"Managers whose people left the most: this table is the first "
         f"place to look.")
     _has_kind = split[0].get("invol_left") is not None
     table = pd.DataFrame({

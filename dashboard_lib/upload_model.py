@@ -444,7 +444,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
         lo = ev[big & (df["ManagerLeaveRate"] <=
                        df.loc[big, "ManagerLeaveRate"].quantile(0.25))]
         headline = (
-            "**People leave managers — and the other big "
+            "**Managers whose people left the most — and the other big "
             "things the people who left had in common are "
             "ones a company can change.**")
         sentences.append(
@@ -463,7 +463,7 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             "actually left voluntarily, out of how many "
             "other people they had.")
     elif top_key == "Their manager":
-        headline = "**People leave managers.**"
+        headline = "**Managers whose people left the most.**"
         sentences.append(
             "The statistics point to why people leave: "
             "a pattern across the file, comparing "
@@ -531,6 +531,12 @@ def _findings_text(df: pd.DataFrame, shap_test: np.ndarray,
             f"{lo1} ({turn.loc[lo1, 'mean'] * 100:.0f}%) and "
             f"{lo2} ({turn.loc[lo2, 'mean'] * 100:.0f}%).")
     points.append(headline + " " + " ".join(sentences))
+
+    # Salary headline finding (Melissa, Dec 13, 2026).
+    from .overview import _salary_finding_point
+    _sal = _salary_finding_point(df, verb)
+    if _sal is not None:
+        points.append(_sal[0] + " " + _sal[1])
 
     # --- Finding 2: leaving early ---------------------------
     early = ev[df["YearsAtCompany"] <= 2]
@@ -921,8 +927,9 @@ def upload_board_numbers(frames: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 _LEVER_LABELS = {
-    "pay": ("Give a salary increase up to typical pay for "
-            "their job level"),
+    "pay": ("Increase pay to typical pay — raise their "
+            "salary to typical pay, the middle salary "
+            "for their job level (or their department)"),
     "benefits": ("Better benefits — a richer package worth "
                  "more dollars a year"),
     "overtime": "Stop the regular overtime",

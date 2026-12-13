@@ -219,14 +219,11 @@ def _where_numbers_come_from(df: pd.DataFrame,
     lines = [
         "**Where these numbers come from.**",
         "",
-        "- They are from the rows in the file: one row per "
-        "person, and the columns are the information in "
-        "the file about them.",
-        "- Each percentage below is the people who left "
-        "in the group it names, divided by everyone "
-        "employed in that group then.",
-        "- People still here are included in that "
-        "everyone — they are part of the group.",
+        "- From the rows in the file: one row per "
+        "person.",
+        "- Each percentage is the people who left, "
+        "out of everyone employed in that group then "
+        "— people still here included.",
         f"- Example from this file: {left:,} of the "
         f"{total:,} people employed {when} left, so "
         f"the percentage who left is {pct:.1f}%.",
@@ -276,16 +273,16 @@ def _where_numbers_come_from(df: pd.DataFrame,
     if example is not None:
         vol_left, others, mpct = example
         lines += [
-            "- The manager number is worked out the same "
-            "way: how many of that manager's other "
-            f"people actually {_left_words}, out of "
-            "how many other people they had.",
+            "- The manager number: how many of that "
+            f"manager's other people actually "
+            f"{_left_words}, out of how many other "
+            "people they had.",
             f"- Example from this file: for one person "
             f"here, {vol_left:,} of their manager's "
             f"{others:,} other people {_left_words}, "
             f"so that manager number is {mpct:.0f}%.",
             "- It is not a rating. Nobody scored the "
-            "manager — the people who left were worked out.",
+            "manager.",
         ]
     else:
         lines += [
@@ -325,12 +322,8 @@ def render_overview(frames: dict, models: dict) -> None:
         "Who left and what they had in common."
         "\n\nEverything about who might leave next is on "
         "the Risk Explorer page."
-        + (f"\n\nShowing **{period_label}**, picked in "
-           f"the sidebar. The totals, headline findings, "
-           f"departments, job roles, groups and early "
-           f"leavers below count that period. Pick All "
-           f"years together in the sidebar for "
-           f"{_every_year_label(df)}." if picked else ""))
+        + (f"\n\nShowing **{period_label}**."
+           if picked else ""))
 
     # Headline findings first, above the who-left
     # section (Melissa, Dec 12, 2026).
@@ -341,12 +334,7 @@ def render_overview(frames: dict, models: dict) -> None:
     else:
         _render_headline_findings(
             frames["findings"], columns=df.columns,
-            years_label=_every_year_label(df))
-
-    # Where the numbers came from, after the headline
-    # findings (Melissa, Dec 12, 2026).
-    st.markdown(_where_numbers_come_from(
-        pdf, period_label))
+            years_label=_every_year_label(df), df=df)
 
     # --- The past: who left ---------------------------------
     st.subheader("Who left and what they had in common")
@@ -355,6 +343,10 @@ def render_overview(frames: dict, models: dict) -> None:
         period_label=period_label))
 
     st.divider()
+    # Explanation right above the cards it explains
+    # (Melissa, Dec 13, 2026).
+    st.markdown(_where_numbers_come_from(
+        pdf, period_label))
     _render_kpis(pdf, prisk, period_label)
 
     st.divider()
@@ -664,7 +656,7 @@ def period_findings_points(period_frame: pd.DataFrame,
             lo = ev[eligible & (rate <= lo_cut)]
             if len(hi) and len(lo):
                 points.append((
-                    "**People leave managers.**",
+                    "**Managers whose people left the most.**",
                     f"In {period_label}, the group whose "
                     f"managers lost the most other people "
                     f"{verb} at "
@@ -798,12 +790,76 @@ def period_findings_points(period_frame: pd.DataFrame,
         "prediction is on the Risk Explorer page."))
     return points
 
+def _salary_finding_point(df, verb: str,
+                          period_label: str | None = None):
+    """Salary headline finding (Melissa, Dec 13, 2026):
+    people paid below typical pay against people paid
+    at or above it, real numbers from the file.
+    Typical pay is the middle salary for their job
+    level, or their department where there is no job
+    level. None where the file cannot support it."""
+    if df is None or len(df) == 0:
+        return None
+    ev_col = ("VoluntaryExit" if "VoluntaryExit" in df.columns
+              else "Attrition" if "Attrition" in df.columns
+              else None)
+    if ev_col is None:
+        return None
+    ev = pd.to_numeric(df[ev_col], errors="coerce").fillna(0)
+    basis = "their job level"
+    if "CompaRatio" in df.columns:
+        ratio = pd.to_numeric(df["CompaRatio"],
+                              errors="coerce")
+        below = ratio < 1.0
+        known = ratio.notna()
+        if "JobLevel" not in df.columns and \
+                "Job level" not in df.columns:
+            basis = "their department"
+    elif "MonthlyIncome" in df.columns:
+        pay = pd.to_numeric(df["MonthlyIncome"],
+                            errors="coerce")
+        group_col = ("JobLevel" if "JobLevel" in df.columns
+                     else "Department"
+                     if "Department" in df.columns else None)
+        if group_col is None:
+            return None
+        if group_col == "Department":
+            basis = "their department"
+        typical = pay.groupby(df[group_col]).transform(
+            "median")
+        below = pay < typical
+        known = pay.notna() & typical.notna()
+    else:
+        return None
+    below = below & known
+    above = (~below) & known
+    if int(below.sum()) < 10 or int(above.sum()) < 10:
+        return None
+    b_ev, a_ev = ev[below], ev[above]
+    when = f"In {period_label}, " if period_label else ""
+    return (
+        "**People paid below typical pay left more.**",
+        f"{when}people paid below typical pay for "
+        f"{basis} {verb} at "
+        f"{float(b_ev.mean()) * 100:.0f}% "
+        f"({int(b_ev.sum()):,} of {int(below.sum()):,} "
+        f"people), against "
+        f"{float(a_ev.mean()) * 100:.0f}% "
+        f"({int(a_ev.sum()):,} of {int(above.sum()):,} "
+        f"people) for people paid at or above typical "
+        f"pay.\n\n"
+        "**How this was worked out.** Typical pay is "
+        f"the middle salary for {basis} in this file. "
+        "Each percentage is the people in that group "
+        f"who {verb}, out of everyone in the group.")
+
 
 def _render_headline_findings(findings_text: str = "",
                               period_label: str | None = None,
                               period_frame: pd.DataFrame | None = None,
                               columns=None,
-                              years_label: str | None = None
+                              years_label: str | None = None,
+                              df=None
                               ) -> None:
     """The headline findings as clickable cards: one card
     per finding, its headline line showing and its figures
@@ -821,29 +877,41 @@ def _render_headline_findings(findings_text: str = "",
         points = period_findings_points(
             period_frame, period_label,
             years_label=years_label)
-        scope = (
-            f"These findings count **{period_label}** "
-            "only — the period you picked in the sidebar.")
+        scope = ""
     else:
         points = findings_points(findings_text, has_reasons)
-        scope = ("These findings count "
-                 + (years_label
-                    or "every year in the file together")
-                 + ".")
+        scope = ""
+    _salary = _salary_finding_point(
+        period_frame if period_frame is not None else df,
+        "left voluntarily"
+        if (period_frame is not None
+            and "VoluntaryExit" in period_frame.columns)
+        or (df is not None
+            and "VoluntaryExit" in df.columns)
+        else "left",
+        period_label)
+    if _salary is not None and not any(
+            "below typical pay" in h for h, _b in points):
+        points.insert(min(1, len(points)), _salary)
     if not points:
         return
+    _cols = (period_frame.columns
+             if period_frame is not None else columns)
+    _voluntary = (_cols is None
+                  or "VoluntaryExit" in _cols)
+    _left = "left voluntarily" if _voluntary else "left"
     st.subheader("Headline findings")
     st.markdown(
-        scope + "\n\n"
-        "The statistics point to why people leave: each "
-        "finding is a pattern across the file — "
-        "what the people who left voluntarily had in "
-        "common, compared with the people who stayed.\n\n"
-        "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\n\n"
+        (scope + "\n\n" if scope else "") +
+        "The statistics point to why people leave: "
+        f"what the people who {_left} had in common, "
+        "compared with the people who stayed — from "
+        "the columns in the file. Nobody was surveyed "
+        "and nobody gave an opinion.\n\n"
         "Each percentage is the share of the group it "
-        "names who left voluntarily. The manager figure "
+        f"names who {_left}. The manager figure "
         "is worked out — how many of that manager's other "
-        "people actually left voluntarily — not a "
+        f"people actually {_left} — not a "
         "rating.\n\n"
         "Click a finding to see the figures behind it and "
         "how they were worked out.")
@@ -872,13 +940,11 @@ def _render_kpis(df: pd.DataFrame, risk: pd.DataFrame,
     st.markdown(
         f"**Employees** is everyone who worked here "
         f"{_when}, including the people who left.\n\n"
-        f"**Percentage who left** is the {left_n:,} "
-        f"people who left {_when}, divided by those "
-        f"{total:,} people.\n\n"
-        f"**Typical time here** is the middle (median) "
-        f"years at the company, from the "
-        f"years-at-the-company column in each person's "
-        f"row in the file.\n\n"
+        f"**Percentage who left** is {left_n:,} people "
+        f"out of those {total:,} people.\n\n"
+        f"**Typical time here** is the middle years at "
+        f"the company, from the years-at-the-company "
+        f"column.\n\n"
         f"**High Risk, still here** counts people still "
         f"here whose chance of leaving voluntarily "
         f"within a year is above 35%, as a percentage of "
@@ -2555,12 +2621,10 @@ DRIVERS_PROVENANCE = (
     "pushed the prediction toward leaving or toward "
     "staying. It then averages that push across people. "
     "A bigger average push makes a longer bar.\n\n"
-    "**Where it comes from.** The statistics are "
-    "from the rows in the file: everyone who left "
-    "voluntarily, everyone who stayed, and what the "
-    "leavers had in common. Applying a pattern to one "
-    "person is an assumption, not a known "
-    "reason.\n\n"
+    "**Where it comes from.** The rows in the file — "
+    "people who left voluntarily and people who "
+    "stayed. Applying a pattern to one person is an "
+    "assumption, not a known reason.\n\n"
     "There are no ratings and no survey scores anywhere "
     "in it. Gender, age and race are never shown as "
     "reasons.")
