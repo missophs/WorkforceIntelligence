@@ -124,7 +124,7 @@ def _typical_words(context: dict) -> list[str]:
             f"Half the people at that {basis} earn more "
             "than it, and half earn less.",
             f"Everyone in the file at that {basis} is "
-            "counted in that middle figure — people still "
+            "included in that middle figure — people still "
             "here and people who left together.",
         ]
     return [
@@ -242,7 +242,7 @@ def _render_band_position(df: pd.DataFrame,
         "still here.",
         "Still here means the Left column in the file "
         "does not mark them as left.",
-        "How it is counted: each person still here has "
+        "How it is worked out: each person still here has "
         "their Monthly pay in the file compared with "
         f"typical pay for their {basis}.",
         "This counts the people still here whose "
@@ -252,7 +252,7 @@ def _render_band_position(df: pd.DataFrame,
     if context["upload"]:
         pieces.append(
             "Where Monthly pay was blank for someone, it "
-            "is counted as 0 in these workings, so that "
+            "is worked out as 0 in these workings, so that "
             "person counts as paid below typical pay.")
         if basis == "job level":
             pieces.append(
@@ -267,7 +267,7 @@ def _render_band_position(df: pd.DataFrame,
                     "department_none") for c in dept_cols):
                 pieces.append(
                     "People with no department written "
-                    "are counted together for the middle "
+                    "are worked out together for the middle "
                     "Monthly pay in their group, because "
                     "the file does not say which "
                     "department they are in.")
@@ -289,15 +289,15 @@ def _render_pay_and_leaving(df: pd.DataFrame,
     st.subheader("Salary and why people left")
     pieces = [
         "The statistics point to why people leave. "
-        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.",
-        "Applying a counted pattern across the file to "
+        "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.",
+        "Applying a pattern across the file to "
         "one person is an assumption about that person, "
         "not a known reason they left or would leave.",
     ]
     pattern = _below_typical_pattern(df, context)
     if pattern:
         pieces.append(
-            "Counted across the file, people paid below "
+            "Looking across the file, people paid below "
             f"typical pay for their {basis} "
             f"{left_words} at a higher rate than people "
             "paid at or above typical pay.")
@@ -307,7 +307,7 @@ def _render_pay_and_leaving(df: pd.DataFrame,
             "salary is checked here.")
     elif pattern is False:
         pieces.append(
-            "Counted across the file, people paid below "
+            "Looking across the file, people paid below "
             f"typical pay for their {basis} did not "
             f"{'leave voluntarily' if voluntary else 'leave'} "
             "at a higher rate than people paid at or "
@@ -319,7 +319,7 @@ def _render_pay_and_leaving(df: pd.DataFrame,
             "this file.")
     else:
         pieces.append(
-            "Salary is one of the columns counted across "
+            "Salary is one of the columns across "
             "the file when the app looks at what the "
             f"people who {left_words} had in common.")
     pieces.append(

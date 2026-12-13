@@ -5,9 +5,9 @@ the information in the file about them. Nothing is in the
 file unless the company put that column there.
 
 The statistics point to why people leave. That comes from
-counted patterns across the file: everyone who left
+what the people who left had in common: everyone who left
 voluntarily, everyone who stayed, and what the leavers had
-in common. Applying a counted pattern to one person is an
+in common. Applying a pattern to one person is an
 assumption about that person, labelled as such — never a
 known reason for that person.
 
@@ -16,7 +16,7 @@ file — years in the job, salary, salary compared with
 typical pay for their job level (typical pay is the middle,
 or median, salary among people at that job level in this
 file), department, role, level, overtime, benefits cost in
-dollars, and each manager's counted leaving rate (how many
+dollars, and each manager's leaving rate (how many
 of that manager's other people left voluntarily). There are
 no ratings or feeling scores anywhere.
 
@@ -42,8 +42,8 @@ PUSH_EXCLUDED_KEYS = ("Age",)
 PERCENTAGE_REASONS_SENTENCE = (
     "The percentage tells you how likely someone is to leave "
     "voluntarily in the next 12 months.\n\n"
-    "The statistics point to why: the reasons are counted "
-    "patterns across the file — what the people who left "
+    "The statistics point to why: the reasons are what "
+    "the people who left had in common — what the people who left "
     "voluntarily had in common, compared with the people who "
     "stayed.\n\n"
     "For one person, those patterns are applied to the "
@@ -65,7 +65,7 @@ HOW_WE_KNOW_REASONS = (
     "The file has one row per person. The columns are the "
     "information in the file about them.\n\n"
     "The statistics point to why people leave: these reasons "
-    "are counted patterns across the file — everyone who "
+    "are what the people who left had in common — everyone who "
     "left voluntarily, everyone who stayed, and what the "
     "leavers had in common.\n\n"
     "Each reason is a column this file carries in the "
@@ -73,9 +73,9 @@ HOW_WE_KNOW_REASONS = (
     "in the job, and — only where the file carries those "
     "columns — their overtime, what their benefits cost, "
     "their department and job level, and how many of each "
-    "manager's other people left voluntarily, counted from "
+    "manager's other people left voluntarily, worked out from "
     "the other people's rows in the file.\n\n"
-    "Applying a counted pattern to one person is an "
+    "Applying a pattern to one person is an "
     "assumption about that person, not a known reason. "
     "There are no ratings and no survey scores."
 )
@@ -110,7 +110,7 @@ def reasons_column_sentence(columns) -> str:
         "not used in the percentages or in the reasons shown "
         "here.\n\n"
         "The percentages and reasons here are patterns "
-        "counted across the file, as set out above, from the "
+        "across the file, as set out above, from the "
         "columns named there.")
 
 
@@ -135,7 +135,7 @@ def years_in_file_text(df) -> str:
 
 
 def years_clause(df) -> str:
-    """A clause naming the years the counted pattern covers,
+    """A clause naming the years the pattern covers,
     for use mid-sentence; plain when the file names none."""
     years = years_in_file_text(df)
     if years:
@@ -187,7 +187,7 @@ def present_column_phrases(source) -> list[str]:
     if "ManagerLeaveRate" in cols:
         phrases.append(
             "how many of their manager's other people left "
-            "voluntarily, counted from the other people's "
+            "voluntarily, worked out from the other people's "
             "rows in the file")
     return phrases
 
@@ -352,7 +352,7 @@ def salary_vs_typical_text(emp_row: pd.Series,
     words with the dollars: e.g. "92% of typical pay for
     their job level ($3,830 against typical $4,165 a
     month)". Where the frame is given, the line also says
-    who was counted for the typical figure — everyone in
+    who was worked out for the typical figure — everyone in
     the file at that job level (or, with no job level
     column, in that department), people still here and
     people who left alike."""
@@ -420,7 +420,7 @@ def _humanise(name: str) -> str:
 def manager_counts(emp_row: pd.Series) -> tuple[int, int] | None:
     """(how many of the manager's other people left
     voluntarily, how many other people there are), counted
-    from the file. The counted rate leaves this person
+    from the file. The rate leaves this person
     out, so the count is the rate times the other people.
     ``None`` when there is no manager column or the team is
     too small to count."""
@@ -442,12 +442,12 @@ def manager_counts(emp_row: pd.Series) -> tuple[int, int] | None:
 
 def manager_rate_text(emp_row: pd.Series,
                       years_text: str = "") -> str:
-    """The counted manager fact for one person, in plain words
+    """The manager fact for one person, in plain words
     with the counts stated: e.g. "10 of their manager's 13
-    other people (not counting this person) left voluntarily
+    other people (not including this person) left voluntarily
     (77%)". Empty when the file has no manager column; a
     plain too-small line, naming the fewer-than-five
-    threshold, when the team cannot be counted.
+    threshold, when the team cannot be worked out.
     ``years_text`` names the years in the file the count
     covers, where the caller has the frame."""
     if "ManagerLeaveRate" not in emp_row.index:
@@ -457,14 +457,14 @@ def manager_rate_text(emp_row: pd.Series,
         return ("their manager had fewer than five other "
                 "people in this file, so no manager count is "
                 "shown — a count needs at least five other "
-                "people, not counting this person")
+                "people, not including this person")
     left, others = counts
     pct = left / others * 100 if others else 0.0
     text = (f"{left} of their manager's {others} other people "
-            f"(not counting this person) left voluntarily "
+            f"(not including this person) left voluntarily "
             f"({pct:.0f}%)")
     if years_text:
-        text += f", counted across the years in this file, {years_text}"
+        text += f", over the years in this file, {years_text}"
     return text
 
 

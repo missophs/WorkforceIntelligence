@@ -12,8 +12,8 @@ app doesn't show.
 
 Wording follows the file: the voluntary/involuntary split
 is only ever shown when the file has a How they left
-column, and then blank answers in that column are counted
-and stated. Without that column every count counts
+column, and then blank answers in that column are worked out
+and stated. Without that column every number counts
 everyone who left. Spreadsheet cells that are numbers stay
 numbers, so they sort and add up in a spreadsheet.
 
@@ -60,13 +60,13 @@ def _blank_how_count(df: pd.DataFrame) -> int:
 def _split_text(df: pd.DataFrame) -> str:
     """The voluntary/involuntary split in plain words, or
     the plain no-split sentence when the file does not say
-    how people left. Blank answers are counted."""
+    how people left. Blank answers are worked out."""
     if not _has_how(df):
         return (
             "This file has no How they left column, so it "
             "does not say whether people left voluntarily "
             "or involuntarily, and no split is shown — "
-            "every count here counts everyone who left.")
+            "every number here counts everyone who left.")
     leavers = df[df["Attrition"] == 1]
     vol = int((leavers["LeftKind"] == "Voluntary").sum()) \
         if "LeftKind" in df.columns else 0
@@ -143,7 +143,7 @@ def _years_text(df: pd.DataFrame) -> str:
                 bit += (f", and for {entry['blank']:,} the "
                         f"How they left column is blank")
         parts.append(bit)
-    text = ("Each year on its own, counted from the Year "
+    text = ("Each year on its own, worked out from the Year "
             "left column in the file: "
             + "; ".join(parts) + ".")
     undated = _undated_leavers(df)
@@ -178,7 +178,7 @@ def _period_phrase(df: pd.DataFrame) -> str:
         return f"in {entries[0]['year']}, the only leaving year in the file"
     return (f"across {entries[0]['year']}–"
             f"{entries[-1]['year']}, the leaving years "
-            f"in the file, each year counted on its own "
+            f"in the file, each year on its own "
             f"in the one-page summary")
 
 
@@ -259,7 +259,7 @@ def _group_text(df: pd.DataFrame) -> str:
         text = (
             "Group here means "
             + ", ".join(g.lower() for g in present)
-            + " — nothing else. The same group tables as "
+            + ". The same group tables as "
             "the People who left and why people might "
             "leave page.\n\n"
             + ", ".join(present)
@@ -281,7 +281,7 @@ def _group_text(df: pd.DataFrame) -> str:
         "Each row counts the people in the group, how "
         "many left, and the percentage who left — the "
         "people who left in the group divided by "
-        "everyone in the group. The leavers counted "
+        "everyone in the group. The leavers included "
         "are the people who left "
         + _period_phrase(df) + ".")
     if _has_how(df) and present:
@@ -387,7 +387,7 @@ def department_summary_frame(frames: dict) -> pd.DataFrame:
     Overview's own per-department aggregation
     (skyline_data), with numbers kept as numbers. When
     the file does not say how people left, the left count
-    is everyone who left, counted from the Left column,
+    is everyone who left, worked out from the Left column,
     and the headings say so."""
     df, risk = frames["df"], frames["risk"]
     rows = skyline_data(df, risk)
@@ -492,7 +492,7 @@ def _fair_plain(text: str) -> str:
 def summary_document(frames: dict) -> str:
     """The one-page summary as a simple HTML document the
     browser can print: the headline numbers, the leavers
-    year by year, how each number was counted, and the
+    year by year, how each number was worked out, and the
     findings with their supporting figures."""
     df, risk = frames["df"], frames["risk"]
     if frames.get("counts_only"):
@@ -571,18 +571,18 @@ in the next 12 months, putting about
 <span class="figure">${n['dollars_at_risk']:,.0f}</span> of
 replacement cost at risk.</p>
 <p>That is what the money looks like {FORECAST_ASSUMPTION}</p>
-<p>The statistics point to why people leave. Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey. The findings
-are counted patterns across the file: everyone who left{vol},
+<p>The statistics point to why people leave. Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion. The findings
+are what the people who left had in common: everyone who left{vol},
 everyone who stayed, and what the leavers
 had in common.</p>
-<p>The columns counted are the ones this file carries:
+<p>The columns used are the ones this file carries:
 {_html.escape(_columns_text(df))}.</p>
-<p>Applying a counted pattern to one person is an
+<p>Applying a pattern to one person is an
 assumption about that person, not a known reason. There
 are no ratings and no survey scores behind any of it.</p>
-<p>How the numbers above are counted: the people and
-leaver counts are counted from the file, one row per
-person{", split voluntary and involuntary from the How they left column" if has_how else ", counting everyone who left because the file has no How they left column"}.</p>
+<p>How the numbers above are worked out: the people and
+leaver counts are from the rows in the file, one row per
+person{", split voluntary and involuntary from the How they left column" if has_how else ", including everyone who left because the file has no How they left column"}.</p>
 <p>Replacement cost is priced at one year's salary for
 each person who left, from the Monthly pay column in
 their row in the file. That one year's salary is a
@@ -638,8 +638,8 @@ left divided by everyone in the file).</p>
 <span class="figure">${n['total_cost']:,.0f}</span> in
 replacement costs.</p>
 <p>{_html.escape(_counts_only_line(df).replace(chr(10) + chr(10), ' '))}</p>
-<p>How the numbers above are counted: the people and
-leaver counts are counted from the file, one row per
+<p>How the numbers above are worked out: the people and
+leaver counts are from the rows in the file, one row per
 person, from {_html.escape(_columns_text(df))}. The
 percentage who left is the people who left divided by
 everyone in the file.</p>
@@ -724,13 +724,13 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "spreadsheets stay numbers, so they sort and "
         "add up.\n\n"
         "The statistics point to why people leave: the "
-        "reasons in these downloads are counted "
+        "reasons in these downloads are worked out "
         "patterns across the file — everyone who left"
         + vol + ", everyone who stayed, and what the "
         "leavers had in common. Applying a pattern to "
         "one person is an assumption about that "
         "person, not a known reason.\n\n"
-        "Statistics here means counting what happened in the file — comparing the people who left with the people who stayed. It is not opinions and not a survey.\n\n"
+        "Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\n\n"
         + _split_text(df))
     _reasons = reasons_column_sentence(df.columns)
     if _reasons:
@@ -757,13 +757,13 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
                "left column, so leavers cannot be split "
                "into voluntary and involuntary")
             + ".\n\n"
-            "Counted straight from the file's rows: "
+            "Straight from the rows in the file: "
             "department from the Department column, "
             "leaving from the Left column"
             + (", and how they left from the How they "
                "left column" if has_how else "")
             + ". The "
-            "leavers counted are the people who left "
+            "leavers included are the people who left "
             + _period_phrase(df) + "."
         )
         departments = _counts_department_frame(frames)
@@ -794,7 +794,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
             "the voluntary/involuntary split where "
             "the file says how people left, and what "
             "replacing them costs — with a plain note "
-            "on how each number was counted and where "
+            "on how each number was worked out and where "
             "it came from.\n\n"
             "A simple document your browser can print."
         )
@@ -822,7 +822,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "named \u201cChance of leaving" + vol + " "
         "within 1 year (%)\u201d and holds the "
         "percentage as a number.\n\n"
-        "That chance applies a pattern counted across "
+        "That chance applies a pattern across "
         "the file — everyone who left" + vol + " and "
         "everyone who stayed — to the columns in "
         "their row in the file. For one person that "
@@ -853,13 +853,13 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "the next 12 months.\n\n"
         "The counts come from the Department and Left "
         "columns"
-        + (", with voluntary and involuntary counted "
+        + (", with voluntary and involuntary worked out "
            "from the How they left column" if has_how else
            "; this file has no How they left column, "
            "so the counts count everyone who left and "
            "cannot be split into voluntary and "
            "involuntary")
-        + ". The leavers counted are the people who "
+        + ". The leavers included are the people who "
         "left " + _period_phrase(df) + ".\n\n"
         "The money adds up, for everyone still here "
         "in the department, their chance of leaving"
@@ -899,7 +899,7 @@ def render_export_page(frames: dict, role: str = "hr") -> None:
         "the years together with the span named; "
         "where the file does not say which years "
         "people left in, the summary says so. Plain "
-        "notes say how each number was counted and "
+        "notes say how each number was worked out and "
         "where it came from.\n\n"
         "A simple document your browser can print."
     )

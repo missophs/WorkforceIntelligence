@@ -12,11 +12,11 @@ worked out, with a worked example using the actual numbers
 on the page.
 
 Wording follows the data on screen: where the file says how
-people left, the percentage and the actual leaving counted
+people left, the percentage and the actual leaving included
 are voluntary leaving; an uploaded file with no How they
 left column is checked on leaving at all. The predicted
 chance is always within one year, while actually leaving is
-counted at any point in the file — that difference in span
+included at any point in the file — that difference in span
 is stated wherever a predicted-vs-actual gap is shown. A
 check that could not run is labelled Not checked and left
 out of the pass/flag counts.
@@ -114,7 +114,7 @@ def _with_blank_groups(risk: pd.DataFrame) -> pd.DataFrame:
 
 
 def _infer_voluntary(risk: pd.DataFrame) -> bool:
-    """Whether the actual leaving counted in this risk frame
+    """Whether the actual leaving included in this risk frame
     is voluntary leaving, read from the frame itself: a
     voluntary-exit column, or an event column that counts
     fewer people than the Left column, means voluntary."""
@@ -250,7 +250,7 @@ def _span_words(voluntary: bool) -> str:
         "The predicted chance is a chance of "
         f"{_leaving_words(voluntary)} within one year. "
         f"The percentage who actually "
-        f"{_left_words(voluntary)} is counted at any "
+        f"{_left_words(voluntary)} is worked out at any "
         "point in the file, over a longer span than one "
         "year. So a gap between the two is a prompt to "
         "look closer, not proof on its own that the "
@@ -289,8 +289,8 @@ def _accuracy_values(risk: pd.DataFrame, group_col: str,
                      values: list[str]) -> dict:
     """Each group's accuracy score, or None where the score
     could not be worked out: fewer than 20 people in the
-    group, or no score the counting can produce. The score
-    itself is counted exactly as before."""
+    group, or no score the working out can produce. The score
+    itself is worked out exactly as before."""
     out = {}
     for v in values:
         sub = risk[risk[group_col] == v]
@@ -478,7 +478,7 @@ def fairness_takeaway(risk: pd.DataFrame,
                 "No check that ran is flagged: every "
                 "average predicted chance, every "
                 "predicted-vs-actual gap and every accuracy "
-                "gap that could be counted sits inside its "
+                "gap that could be worked out sits inside its "
                 "flag line.")
         pieces.append(pass_words)
         return "\n\n".join(pieces)
@@ -614,7 +614,7 @@ def _worked_example(risk: pd.DataFrame,
         pieces.append(
             f"The biggest \"points\" gap on the page is for "
             f"{_display_group(group)} ({label.lower()}) in "
-            f"the {tier} group, counted from {count:,} "
+            f"the {tier} group, worked out from {count:,} "
             f"{'person' if count == 1 else 'people'} in "
             "that group and risk group.")
         pieces.append(
@@ -649,8 +649,11 @@ def render_fairness_audit(frames: dict) -> None:
     if context["years_line"]:
         intro_pieces.append(context["years_line"])
     intro_pieces += [
-        "This page still checks the predictions group by "
-        "group.",
+        "This page checks, group by group, that the "
+        "prediction does not treat any group unfairly: "
+        "for each group it compares the predicted "
+        "chance of leaving with how many people in "
+        "that group actually left.",
         "Other columns in the file can quietly rebuild "
         "group patterns, even when gender, age and race "
         "themselves are left out.",
@@ -687,7 +690,7 @@ def render_fairness_audit(frames: dict) -> None:
         who_pieces.append(
             "How they left comes from the How they left "
             "column in the file. A person who left with "
-            "that cell blank is counted as not having "
+            "that cell blank is worked out as not having "
             "left voluntarily, because the file does not "
             "say they decided to go.")
     elif upload:
@@ -695,7 +698,7 @@ def render_fairness_audit(frames: dict) -> None:
             "This file has no How they left column, so "
             "leaving here means leaving at all: the "
             "percentage is a chance of leaving within "
-            "one year, and actually leaving is counted "
+            "one year, and actually leaving is worked out "
             "from the Left column in the file.")
     st.markdown("\n\n".join(who_pieces))
 
@@ -911,7 +914,7 @@ def _render_parity_section(risk: pd.DataFrame,
         "**People** is how many people in the file are "
         "in the group, one row per person, including "
         "people who have already left.",
-        f"**{actual_heading}** is counted from the "
+        f"**{actual_heading}** is worked out from the "
         "file."
         + (" **Left voluntarily** and **left "
            "involuntarily** are the counts behind it, "
@@ -1030,7 +1033,7 @@ def calibration_data(risk: pd.DataFrame) -> list[dict]:
     grouping: for every group, the percentage who actually
     left at any point in the file and the average predicted
     chance of leaving within one year, inside each risk
-    group, the people counted in each risk group, and the
+    group, the people included in each risk group, and the
     largest gap in percentage points. A risk group with no
     people in it carries no percentage at all — never 0%."""
     risk = _with_blank_groups(risk)
@@ -1075,7 +1078,7 @@ def _calibration_echarts_options(group: dict,
     on the bars; the biggest gap is printed under the title
     with the flag line named, so the meaning never rests on
     colour alone. A risk group with no people draws no bar
-    and says so on hover, with the people counted named."""
+    and says so on hover, with the people included named."""
     gap = group["max_gap_pp"]
     flagged = gap is not None and gap > CALIBRATION_GAP_FLAG_PP
     group_name = _display_group(group["group"])
@@ -1116,7 +1119,7 @@ def _calibration_echarts_options(group: dict,
                 "var out = '" + group_name.replace("'", "\\'") +
                 ", ' + ps[0].name + ' Risk group: ' + "
                 "counts[idx] + (counts[idx] == 1 ? ' person' "
-                ": ' people') + ' counted'; "
+                ": ' people') + ' included'; "
                 "if (counts[idx] == 0) { return out + "
                 "'<br/>No people in this risk group, so "
                 "there is no percentage to show.'; } "
@@ -1199,7 +1202,7 @@ def _render_calibration_section(risk: pd.DataFrame,
         f"Low Risk is at or below {_MOD_PCT}%.",
         "For each risk group, one bar is the percentage "
         f"who actually {_left_words(voluntary)} at any "
-        "point in the file, counted from the file.",
+        "point in the file, from the rows in the file.",
         "The other bar is that risk group's average "
         f"predicted chance of {_leaving_words(voluntary)} "
         "within one year.",
@@ -1220,7 +1223,7 @@ def _render_calibration_section(risk: pd.DataFrame,
             f"who actually {_left_words(voluntary)}, the "
             "average predicted chance, and how many "
             "people in that group and risk group were "
-            "counted.")
+            "included.")
         echarts_multi_html(
             [{"options": _calibration_echarts_options(g, voluntary)}
              for g in grouping["groups"]],
@@ -1256,7 +1259,7 @@ def _render_calibration_section(risk: pd.DataFrame,
             f"{worst['max_gap_pp']:.1f} percentage points.",
             f"It is for {_display_group(worst['group'])} "
             f"in the {_TIER_ORDER[worst_tier]} group, "
-            f"counted from "
+            f"worked out from "
             f"{worst['counts'][worst_tier]:,} "
             f"{'person' if worst['counts'][worst_tier] == 1 else 'people'}.",
             f"That gap is {verdict}.",
