@@ -398,6 +398,8 @@ def _columns_present(df: pd.DataFrame) -> list[str]:
         present.append("Manager")
     if "MonthlyIncome" in cols:
         present.append("Monthly pay")
+    if "Bonus" in cols:
+        present.append("Bonus")
     if "YearsAtCompany" in cols:
         present.append("Years at company")
     if "Attrition" in cols:
@@ -461,8 +463,11 @@ def _chance_columns_text(df: pd.DataFrame) -> str:
     parts = []
     if "MonthlyIncome" in df.columns:
         parts.append(
-            "Monthly pay (their salary, compared with "
-            "typical pay " + _typical_where(df) + ")")
+            "Monthly pay (their salary a year, compared "
+            "with typical pay " + _typical_where(df) + ")"
+            + (", plus Bonus in dollars a year — salary "
+               "plus bonus compared with typical pay"
+               if "Bonus" in df.columns else ""))
     if "OverTime" in df.columns:
         parts.append("Works overtime")
     if "YearsAtCompany" in df.columns:
@@ -547,11 +552,14 @@ def _howto_answers(frames: dict | None = None) -> dict:
             "everyone invited.\n\n"
             "The people file has one row per person. "
             "The columns the app reads are Name, "
-            "Department, Monthly pay (their salary), "
+            "Department, Monthly pay (their salary a "
+            "year, the column times 12), "
             "Years at company, and Left (whether "
             "they left).\n\n"
             "When the people file has them, the app "
-            "also reads Job role, Job level, "
+            "also reads Bonus (dollars a year; then "
+            "salary plus bonus is compared with "
+            "typical pay), Job role, Job level, "
             "Manager, Gender, Age, Race, Works "
             "overtime, Benefits cost in dollars a "
             "year, Year left, Quarter left (Q1, Q2, "
@@ -603,11 +611,17 @@ def _howto_answers(frames: dict | None = None) -> dict:
             "the same list can be downloaded on "
             "the Export page."),
         "typical_pay": (
-            "Typical pay is the middle salary "
+            "Typical pay is the middle salary a year "
             + typical_where + " — the middle "
-            "(median) salary among the "
+            "(median) salary a year among the "
             + typical_group + " in this file, "
-            "worked out from the Monthly pay column."
+            "worked out from the Monthly pay column "
+            "(times 12)"
+            + (", with salary plus bonus compared "
+               "with typical pay where the file has "
+               "a Bonus column"
+               if df is not None and "Bonus" in df.columns
+               else "") + "."
             + ("\n\nThis file has no Job level "
                "column, so typical pay is worked "
                "out within each department."

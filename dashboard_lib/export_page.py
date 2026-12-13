@@ -202,6 +202,8 @@ def _columns_present(df: pd.DataFrame) -> list[str]:
         present.append("Manager")
     if "MonthlyIncome" in cols:
         present.append("Monthly pay")
+    if "Bonus" in cols:
+        present.append("Bonus")
     if "YearsAtCompany" in cols:
         present.append("Years at company")
     if "Attrition" in cols:

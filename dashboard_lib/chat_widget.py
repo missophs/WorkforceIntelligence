@@ -417,9 +417,12 @@ const HOWTO_FALLBACK = {
     "under the upload box, saves it for everyone " +
     "invited.\\n\\nThe people file has one row " +
     "per person. The columns the app reads are " +
-    "Name, Department, Monthly pay, Years at " +
+    "Name, Department, Monthly pay (salary a " +
+    "year, the column times 12), Years at " +
     "company, and Left, plus — when the file has " +
-    "them — Job role, Job level, Manager, Gender, " +
+    "them — Bonus (dollars a year; salary plus " +
+    "bonus compared with typical pay), Job role, " +
+    "Job level, Manager, Gender, " +
     "Age, Race, Works overtime, Benefits cost, " +
     "Year left, Quarter left, and How they left.",
   export: "The Export page is where the lists " +
@@ -431,9 +434,11 @@ const HOWTO_FALLBACK = {
     "15% up to 35% is Moderate Risk, and 15% or " +
     "below is Low Risk.",
   typical_pay: "Typical pay is the middle " +
-    "salary among the people in that group in " +
-    "this file, worked out from the Monthly pay " +
-    "column.",
+    "salary a year among the people in that " +
+    "group in this file, worked out from the " +
+    "Monthly pay column (times 12). Where the " +
+    "file has a Bonus column, salary plus bonus " +
+    "is compared with typical pay.",
   prediction: "The statistics point to why. Statistics here means looking at everyone who left and everyone who stayed, and what the people who left had in common. Nobody was surveyed and nobody gave an opinion.\\n\\n" +
     "The people file has one row per person, and " +
     "the app counts patterns across those rows: " +
